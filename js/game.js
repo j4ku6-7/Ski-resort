@@ -641,15 +641,26 @@ const Net = {
   // ---------- flattening (the Flatten tool) ----------
   // A brush stroke along pts, levelling the ground to height y: flat within `half`, blending back
   // to the natural slope over `margin`. Stored with the other earthworks, so it is saved and replayed.
-  flattenOp(pts, y, r) {
+  // The Flatten brush: 'level' to the start height, 'slope' from the start height down/up to the end's
+  // in an even ramp (a lift track), or 'smooth' the bumps away and keep the hill's lie.
+  flattenOp(pts, y, r, mode = 'level') {
     const P = pts.length === 1 ? [pts[0], pts[0]] : pts;
-    return { pts: P.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +y.toFixed(2) })), half: +(r * 0.65).toFixed(1), margin: +(r * 0.55).toFixed(1) };
+    let ys = P.map(() => y);
+    if (mode === 'slope' && pts.length > 1) {
+      const end = P[P.length - 1], y1 = Terrain.height(end.x, end.z), d = [0];
+      for (let k = 1; k < P.length; k++) d.push(d[k - 1] + Math.hypot(P[k].x - P[k - 1].x, P[k].z - P[k - 1].z));
+      const L = d[d.length - 1] || 1;
+      ys = d.map((s) => y + (y1 - y) * (s / L));
+    }
+    const op = { pts: P.map((p, k) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +ys[k].toFixed(2) })), half: +(r * 0.65).toFixed(1), margin: +(r * 0.55).toFixed(1) };
+    if (mode === 'smooth') op.smooth = Math.round(r * 0.5);
+    return op;
   },
   flattenPlan(op) {
     const ew = Terrain.computeEarthwork(op), trees = Terrain.treesNear(op.pts, op.half).length;
     const volume = ew.cut + ew.fill, cost = volume * EARTH_COST + trees * TREE_COST;
     const out = { op, ew, trees, volume, cost, ok: false };
-    if (volume < 1) return { ...out, msg: 'The ground here is already level' };
+    if (volume < 1) return { ...out, msg: op.smooth ? 'The ground here is already smooth' : 'The ground here is already level' };
     if (cost > Game.money) return { ...out, msg: `Not enough money (${money(cost)})` };
     return { ...out, ok: true, msg: null };
   },

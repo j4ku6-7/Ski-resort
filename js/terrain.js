@@ -158,6 +158,33 @@ const Terrain = {
     }
   },
 
+  // The ground over grid patch [i0..i1] x [j0..j1], blurred (two box passes of radius r cells each way,
+  // close to a Gaussian): bumps and steps go, the overall slope stays.
+  blurred(i0, i1, j0, j1, r) {
+    const { nx, nz, H } = this, pad = 2 * r;
+    const a0 = Math.max(0, i0 - pad), a1 = Math.min(nx - 1, i1 + pad), b0 = Math.max(0, j0 - pad), b1 = Math.min(nz - 1, j1 + pad);
+    const w = a1 - a0 + 1, h = b1 - b0 + 1;
+    let g = new Float64Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) g[j * w + i] = H[(j + b0) * nx + i + a0];
+    const pass = (src, dx, dy) => {
+      const out = new Float64Array(w * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        let sum = 0, n = 0;
+        for (let k = -r; k <= r; k++) {
+          const ii = i + dx * k, jj = j + dy * k;
+          if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue;
+          sum += src[jj * w + ii]; n++;
+        }
+        out[j * w + i] = sum / n;
+      }
+      return out;
+    };
+    for (let p = 0; p < 2; p++) g = pass(pass(g, 1, 0), 0, 1);
+    const ow = i1 - i0 + 1, out = new Float64Array(ow * (j1 - j0 + 1));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) out[(j - j0) * ow + (i - i0)] = g[(j - b0) * w + (i - a0)];
+    return out;
+  },
+
   // Cut-and-fill along a graded piste. op.pts = centreline with target heights {x, z, y}.
   // Flat across the piste, blending back to natural ground over `margin`. Returns m³ moved.
   // Height change per grid vertex for a graded piste (does not modify the terrain).
@@ -179,6 +206,7 @@ const Terrain = {
       }
     }
     const ks = [], dhs = [];
+    const soft = op.smooth ? this.blurred(i0, i1, j0, j1, Math.max(1, Math.round(op.smooth / c))) : null;
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = i * c, z = j * c, cbx = Math.floor(x / B), cbz = Math.floor(z / B);
@@ -194,6 +222,7 @@ const Terrain = {
         }
         if (best > reach) continue;
         const w = best <= half ? 1 : 1 - smoothstep(half, reach, best);
+        if (soft) ty = soft[(j - j0) * (i1 - i0 + 1) + (i - i0)];      // smoothing: towards the blurred ground
         const k = j * nx + i, dh = (ty - H[k]) * w;
         if (Math.abs(dh) < 0.01) continue;
         ks.push(k); dhs.push(dh);
@@ -205,6 +234,33 @@ const Terrain = {
       else { fill += dh * c * c; maxFill = Math.max(maxFill, dh); }
     }
     return { ks, dhs, cut, fill, maxCut, maxFill };
+  },
+
+  // The ground over grid patch [i0..i1] x [j0..j1], blurred (two box passes of radius r cells each way,
+  // close to a Gaussian): bumps and steps go, the overall slope stays.
+  blurred(i0, i1, j0, j1, r) {
+    const { nx, nz, H } = this, pad = 2 * r;
+    const a0 = Math.max(0, i0 - pad), a1 = Math.min(nx - 1, i1 + pad), b0 = Math.max(0, j0 - pad), b1 = Math.min(nz - 1, j1 + pad);
+    const w = a1 - a0 + 1, h = b1 - b0 + 1;
+    let g = new Float64Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) g[j * w + i] = H[(j + b0) * nx + i + a0];
+    const pass = (src, dx, dy) => {
+      const out = new Float64Array(w * h);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        let sum = 0, n = 0;
+        for (let k = -r; k <= r; k++) {
+          const ii = i + dx * k, jj = j + dy * k;
+          if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue;
+          sum += src[jj * w + ii]; n++;
+        }
+        out[j * w + i] = sum / n;
+      }
+      return out;
+    };
+    for (let p = 0; p < 2; p++) g = pass(pass(g, 1, 0), 0, 1);
+    const ow = i1 - i0 + 1, out = new Float64Array(ow * (j1 - j0 + 1));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) out[(j - j0) * ow + (i - i0)] = g[(j - b0) * w + (i - a0)];
+    return out;
   },
 
   // Cut-and-fill along a graded piste. op.pts = centreline with target heights {x, z, y}.

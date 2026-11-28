@@ -408,6 +408,7 @@ const App = {
 
     this.bindInput();
     this.bindLiftPanel();
+    this.bindFlatOptions();
     this.bindPylonPanel();
     this.bindProfile();
     this.bindRunOptions();
@@ -559,6 +560,7 @@ const App = {
     if (t === 'food') this.buildFoodPicker();
     this.clearFoodVis();
     $('#run-options').hidden = t !== 'run';
+    $('#flat-options').hidden = t !== 'flatten';
     $('#pylon-panel').hidden = t !== 'pylons';
     $('#profile-dock').hidden = t !== 'pylons';
     for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === t);
@@ -712,8 +714,9 @@ const App = {
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
     else if (t === 'flatten') {
       const fs = this.stroke && this.stroke.flat, fp = this.flatPlan;
-      hint = fs && fp ? (fp.ok ? `Levelling to <b>${fmt(Terrain.elev(fs.y))} m</b> · cut ${fmt(fp.ew.cut)} m³ · fill ${fmt(fp.ew.fill)} m³${fp.trees ? ` · ${fp.trees} trees` : ''} · <b>${money(fp.cost)}</b> · release to build` : `<span class="neg">${fp.msg}</span>`)
-        : `<b>Flatten</b>: drag to level the ground to the height where you start, or click to level one spot${h ? ` (here ${fmt(Terrain.elev(Terrain.height(h.x, h.z)))} m)` : ''}. ` +
+      const doing = this.flatMode === 'smooth' ? '<b>Smoothing</b>' : this.flatMode === 'slope' && fp ? `Even slope <b>${fmt(Terrain.elev(fs.y))} → ${fmt(Terrain.elev(fp.op.pts[fp.op.pts.length - 1].y))} m</b>` : fs ? `Levelling to <b>${fmt(Terrain.elev(fs.y))} m</b>` : '';
+      hint = fs && fp ? (fp.ok ? `${doing} · cut ${fmt(fp.ew.cut)} m³ · fill ${fmt(fp.ew.fill)} m³${fp.trees ? ` · ${fp.trees} trees` : ''} · <b>${money(fp.cost)}</b> · release to build` : `<span class="neg">${fp.msg}</span>`)
+        : `<b>${{ level: 'Level', slope: 'Even slope', smooth: 'Smooth' }[this.flatMode]}</b>: ${{ level: 'drag to level the ground to the height where you start, or click to level one spot', slope: 'drag from one end of the track to the other to grade one even ramp', smooth: 'drag or click over bumps to smooth them' }[this.flatMode]}${h ? ` (here ${fmt(Terrain.elev(Terrain.height(h.x, h.z)))} m)` : ''}. ` +
           `Brush ${this.brush} m, <span class="dim">[ ] to resize</span> · earthworks ${money(EARTH_COST)}/m³, trees ${money(TREE_COST)} · ${at}`;
     }
     else if (t === 'food') {
@@ -945,7 +948,7 @@ const App = {
     this.flatTimer = setTimeout(() => {
       const st = this.stroke && this.stroke.flat;
       if (!st) return;
-      this.flatPlan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush));
+      this.flatPlan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, this.flatMode));
       this.clearEarthPreview(false);
       const ew = this.flatPlan.ew;
       this.earthMesh = Terrain.earthOverlay(new Map(ew.ks.map((k, n) => [k, ew.dhs[n]])));
@@ -955,11 +958,13 @@ const App = {
   },
   applyFlatten(st) {
     clearTimeout(this.flatTimer);
-    const plan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush));
+    const mode = st.pts.length > 1 ? this.flatMode : this.flatMode === 'slope' ? 'level' : this.flatMode;
+    const plan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, mode));
     this.flatPlan = null; this.clearEarthPreview();
     if (!plan.ok) { UI.toast(plan.msg); this.updateHover(); return; }
     Net.flatten(plan);
-    UI.toast(`Levelled the ground to ${fmt(Terrain.elev(st.y))} m: ${fmt(plan.volume)} m³ of earthworks${plan.trees ? ` and ${plan.trees} trees` : ''} for ${money(plan.cost)}`);
+    const what = mode === 'smooth' ? 'Smoothed the ground' : mode === 'slope' ? `Graded an even slope from ${fmt(Terrain.elev(st.y))} m to ${fmt(Terrain.elev(plan.op.pts[plan.op.pts.length - 1].y))} m` : `Levelled the ground to ${fmt(Terrain.elev(st.y))} m`;
+    UI.toast(`${what}: ${fmt(plan.volume)} m³ of earthworks${plan.trees ? ` and ${plan.trees} trees` : ''} for ${money(plan.cost)}`);
     Save.write(); this.updateHover();
   },
 
@@ -1020,6 +1025,22 @@ const App = {
       out.push({ ...h });
     }
     return out;
+  },
+
+  bindFlatOptions() {
+    const notes = {
+      level: 'Drag to level the ground to the height where you start (or click one spot). For station platforms and flat tracks.',
+      slope: 'Drag along a line: the ground becomes one even ramp from the height where you start to the height where you let go. Use it on a surface lift\'s track.',
+      smooth: 'Drag over bumps and steps: they are shaved off and filled in, and the hill keeps its overall slope. Go over it again to smooth more.',
+    };
+    const sync = () => {
+      for (const b of document.querySelectorAll('[data-flat]')) b.classList.toggle('active', b.dataset.flat === this.flatMode);
+      $('#flat-note').textContent = notes[this.flatMode];
+      this.updateHover();
+    };
+    this.flatMode = 'level';
+    for (const b of document.querySelectorAll('[data-flat]')) b.onclick = () => { this.flatMode = b.dataset.flat; sync(); };
+    sync();
   },
 
   bindRunOptions() {
