@@ -589,6 +589,14 @@ const Lifts = {
     return pts;
   },
 
+  // Surface lifts and carpets can be built on any slope, but fail inspection where it's too steep for them.
+  gradeIssues(T, P) {
+    if (!T.maxGrade || !P.hl) return [];
+    const g = this.maxGroundGrade(P);
+    if (g <= T.maxGrade) return [];
+    return [`Too steep: ${Math.round(g * 100)}% in places (max ${Math.round(T.maxGrade * 100)}%).` +
+      (T.bends ? ' Bend the line across the slope (a traverse) to make it gentler.' : ' Move it to gentler ground.')];
+  },
   maxGroundGrade(P) {
     let g = 0;
     for (let s = 0; s + 20 <= P.hl; s += 10) g = Math.max(g, Math.abs(P.ground(s + 20) - P.ground(s)) / 20);
@@ -2006,7 +2014,8 @@ const Lifts = {
     const P = this.profile(T, a, a.y, b, b.y, l.customTowers || null);
     const { hl, ux, uz, px, pz, prof } = P;
     l.profileP = P;
-    l.issues = l.customTowers ? this.inspect(T, P, a).issues : [];   // automatic layouts are certified
+    // automatic pylon layouts are certified; the slope is checked for every surface lift and carpet
+    l.issues = (l.customTowers ? this.inspect(T, P, a).issues : []).concat(this.gradeIssues(T, P));
     const rotY = Math.atan2(ux, uz);
     l.towers = P.towers;
     l.quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);

@@ -440,13 +440,14 @@ const Net = {
     else if (hl < ((section || (joinWith && T.bends)) ? 40 : T.minLen)) msg = `Too short. ${aName} needs at least ${T.minLen} m${T.bends ? ' (40 m beyond a bend)' : ''}`;
     else if (len > T.maxLen) msg = `Too long. ${aName} can be at most ${fmt(T.maxLen)} m`;
     else if (vert < ((section || (joinWith && T.bends)) ? 2 : T.minVert)) msg = `${aName} needs at least ${T.minVert} m of climb`;
-    else if (T.maxGrade && grade > T.maxGrade) msg = `Too steep for ${aName.toLowerCase()} (${Math.round(grade * 100)}% here, max ${Math.round(T.maxGrade * 100)}%)`;
     else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
     // one station building instead of two terminals; a bend has no station at all, just a curve pylon
     let shared = joinWith ? (T.bends ? T.baseCost * 0.6 - T.bendCost : T.baseCost * 0.4) : 0;
     if (!msg && !free && cost - shared > Game.money) msg = 'Not enough money';
-    return { ok: !msg, msg, a, b, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
+    // too steep is no longer a refusal: it builds, and fails inspection until it's made gentler (bent)
+    const steep = T.maxGrade && grade > T.maxGrade ? `Too steep: ${Math.round(grade * 100)}% in places (max ${Math.round(T.maxGrade * 100)}%), it will fail inspection${T.bends ? ' until you bend it across the slope' : ''}` : null;
+    return { ok: !msg, msg, steep, grade, a, b, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
              manual: manual && T.kind !== 'belt', joinWith, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
   },
 
@@ -892,32 +893,60 @@ const Net = {
     this.version++;
     return { ok: true, cost: plan.cost, node: M, upper: l2 };
   },
-  // Bend a Poma line through (x, z): the lift becomes two sections meeting at a curve pylon there.
-  bendPlan(l, x, z) {
-    const T = l.T, out = { ok: false, x, z };
-    if (!T.bends) return { ...out, msg: `${T.name}s can't bend` };
-    const hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), rx = x - l.a.x, rz = z - l.a.z;
-    const s = rx * l.dir.ux + rz * l.dir.uz, off = Math.abs(rx * l.dir.px + rz * l.dir.pz);
-    if (off > 160) return { ...out, msg: 'Point beside the line, where the curve pylon should stand' };
-    if (s < 50 || s > hl - 50) return { ...out, msg: 'A bend needs at least 50 m of line on both sides' };
+  // Check a curve pylon at (x, z) on a Poma line running A -> B (through it), between the section below
+  // (or null) and the one above. Each section must climb, turn at most maxBend at every curve pylon,
+  // and (now) may be steep: that's reported (g1, g2) and checked by the inspection instead.
+  bendCheck(T, type, A, B, x, z, below, above, oldLen, extraCost, planned) {
+    const out = { ok: false, x, z };
+    const hl = Math.hypot(B.x - A.x, B.z - A.z) || 1, ux = (B.x - A.x) / hl, uz = (B.z - A.z) / hl;
+    const s = (x - A.x) * ux + (z - A.z) * uz, off = Math.abs((x - A.x) * -uz + (z - A.z) * ux);
+    if (off > 300) return { ...out, msg: 'Too far from the line' };
+    if (Math.hypot(x - A.x, z - A.z) < 40 || Math.hypot(x - B.x, z - B.z) < 40 || s < 0 || s > hl) return { ...out, msg: 'A curve pylon needs at least 40 m of line on both sides' };
     const y = Terrain.height(x, z);
-    if (y < l.a.y + 3 || y > l.b.y - 3) return { ...out, msg: 'Each section must climb: the bend has to be higher than the bottom and lower than the top' };
+    if (y < A.y + 3 || y > B.y - 3) return { ...out, msg: 'Each section must climb: the curve pylon has to be higher than the bottom and lower than the top' };
     const dir = (p, q) => { const d = Math.hypot(q.x - p.x, q.z - p.z) || 1; return { ux: (q.x - p.x) / d, uz: (q.z - p.z) / d }; };
     const ang = (u, v) => Math.acos(clamp(u.ux * v.ux + u.uz * v.uz, -1, 1)) * 180 / Math.PI;
-    const d1 = dir(l.a, { x, z }), d2 = dir({ x, z }, l.b), deg = ang(d1, d2);
-    const below = Lifts.partnerBelow(l), above = Lifts.partnerAbove(l);
+    const d1 = dir(A, { x, z }), d2 = dir({ x, z }, B), deg = ang(d1, d2);
     if (deg > T.maxBend) return { ...out, deg, msg: `Too sharp: the line would turn ${Math.round(deg)}° here (max ${T.maxBend}° at one curve pylon)` };
-    if (below && ang(below.dir, d1) > T.maxBend) return { ...out, deg, msg: `That makes the bend at the bottom of this section sharper than ${T.maxBend}°` };
-    if (above && ang(d2, above.dir) > T.maxBend) return { ...out, deg, msg: `That makes the bend at the top of this section sharper than ${T.maxBend}°` };
+    if (below && ang(below.dir, d1) > T.maxBend) return { ...out, deg, msg: `That makes the bend below sharper than ${T.maxBend}°` };
+    if (above && ang(d2, above.dir) > T.maxBend) return { ...out, deg, msg: `That makes the bend above sharper than ${T.maxBend}°` };
     const P = (n) => ({ x: n.x, z: n.z, node: n });
-    const p1 = this.liftPlan(l.type, P(l.a), { x, z }, true, false, false, true);
-    const p2 = this.liftPlan(l.type, { x, z }, P(l.b), true, false, false, true);
+    const p1 = this.liftPlan(type, P(A), { x, z }, true, false, false, true);
+    const p2 = this.liftPlan(type, { x, z }, P(B), true, false, false, true);
     for (const pp of [p1, p2]) if (!pp.ok) return { ...out, deg, msg: pp.msg };
-    const trees = Terrain.treesNear([l.a, { x, z }, l.b], T.gauge + 8).length;
-    const extra = Math.max(0, p1.len + p2.len - l.len);
-    const cost = l.planned ? 0 : T.bendCost + T.perM * extra + trees * TREE_COST;
-    if (cost > Game.money) return { ...out, deg, cost, msg: `Not enough money (${money(cost)})` };
-    return { ok: true, x, z, y, s, deg, cost, trees, msg: null, line: [l.a, { x, y, z }, l.b] };
+    const trees = Terrain.treesNear([A, { x, z }, B], T.gauge + 8).length;
+    const cost = planned ? 0 : extraCost + T.perM * Math.max(0, p1.len + p2.len - oldLen) + trees * TREE_COST;
+    const g1 = p1.grade, g2 = p2.grade, steep = T.maxGrade && Math.max(g1, g2) > T.maxGrade;
+    if (cost > Game.money) return { ...out, deg, cost, g1, g2, msg: `Not enough money (${money(cost)})` };
+    return { ok: true, x, z, y, s, deg, cost, trees, g1, g2, steep, msg: null, line: [A, { x, y, z }, B] };
+  },
+  // Bend a Poma section l through (x, z): it becomes two sections meeting at a curve pylon there.
+  bendPlan(l, x, z) {
+    if (!l.T.bends) return { ok: false, x, z, msg: `${l.T.name}s can't bend` };
+    return { ...this.bendCheck(l.T, l.type, l.a, l.b, x, z, Lifts.partnerBelow(l), Lifts.partnerAbove(l), l.len, l.T.bendCost, l.planned), l };
+  },
+  // Move the curve pylon at node M to (x, z): both sections next to it follow.
+  moveBendPlan(M, x, z) {
+    const up = Lifts.bendAt(M), low = up && Lifts.partnerBelow(up);
+    if (!up || !low) return { ok: false, x, z, msg: 'That is not a curve pylon' };
+    return { ...this.bendCheck(up.T, up.type, low.a, up.b, x, z, Lifts.partnerBelow(low), Lifts.partnerAbove(up), low.len + up.len, 0, up.planned), node: M, low, up };
+  },
+  moveBend(M, x, z) {
+    const plan = this.moveBendPlan(M, x, z);
+    if (!plan.ok) return plan;
+    const { low, up } = plan, Pn = (n) => ({ x: n.x, z: n.z, node: n });
+    this.evacuate(low); this.evacuate(up);
+    M.x = x; M.z = z; M.y = Terrain.height(x, z); M.vis.position.set(x, M.y, z);
+    const reset = !!(low.customTowers || up.customTowers);
+    for (const [sec, A, B] of [[low, low.a, M], [up, M, up.b]]) {
+      const pp = this.liftPlan(sec.type, Pn(A), Pn(B), true, false, false, true);
+      sec.len = pp.len; sec.vert = pp.vert; sec.customTowers = null;
+      if (!sec.planned) sec.cost += Math.max(0, plan.cost / 2);
+    }
+    for (const sec of [Lifts.partnerBelow(low), low, up, Lifts.partnerAbove(up)]) if (sec) this.rebuildLift(sec);
+    if (!up.planned) { Terrain.clearTrees([low.a, M, up.b], up.T.gauge + 8); Game.spend(plan.cost); }
+    this.version++;
+    return { ...plan, reset };
   },
   addBend(l, x, z) {
     const plan = this.bendPlan(l, x, z);

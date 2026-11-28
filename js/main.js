@@ -446,7 +446,9 @@ const App = {
     el.addEventListener('pointerdown', (e) => {
       down = { x: e.clientX, y: e.clientY, b: e.button, moved: false };
       this.mouse = { x: e.clientX, y: e.clientY }; this.updateHover();
-      if (e.button === 0 && this.tool === 'pylons' && this.edit && this.edit.hover != null) {
+      if (e.button === 0 && this.tool === 'station' && this.bendGrab) {
+        this.stroke = { bend: this.bendGrab }; this.controls.enabled = false; this.updateHover();
+      } else if (e.button === 0 && this.tool === 'pylons' && this.edit && this.edit.hover != null) {
         this.edit.sel = this.edit.hover; this.stroke = { pylon: this.edit.hover }; this.controls.enabled = false; this.drawPylonOverlay();
       } else if (e.button === 0 && (this.tool === 'run' || this.tool === 'cut') && this.hover) {
         this.stroke = { cut: 0, last: null }; this.controls.enabled = false;
@@ -626,20 +628,34 @@ const App = {
     if (this.tool === 'pylons' && this.edit) this.hoverPylons(hit);
     if (this.tool === 'move' && this.moving) this.hoverMove(hit);
     if (this.tool === 'station' && this.stationLift && this.stationLift.T.bends) {
-      // bending a Poma: the curve pylon goes where the pointer is, the line runs through it
-      const l = this.stationLift;
-      this.bend = hit ? Net.bendPlan(l, hit.x, hit.z) : null;
-      const b = this.bend, pts = [];
-      if (b && hit) {
-        const H = l.T.towerH, y = Terrain.height(hit.x, hit.z) + H;
-        pts.push(l.a.x, l.a.y + H, l.a.z, hit.x, y, hit.z, hit.x, y, hit.z, l.b.x, l.b.y + H, l.b.z, hit.x, y - H, hit.z, hit.x, y + 3, hit.z);
-        this.snapRing.visible = true; this.snapRing.position.set(hit.x, Terrain.height(hit.x, hit.z) + 3, hit.z);
-        this.snapRing.material.color.set(b.ok ? 0x3dff9a : 0xff4d4d);
+      // bending a Poma: grab a curve pylon and drag it, or grab the line and pull a new bend out of it;
+      // a click beside the line also bends it there
+      const line = Net.lineOf(this.stationLift).filter((x) => Net.lifts.includes(x)), drag = this.stroke && this.stroke.bend;
+      let plan = null, grab = null;
+      if (hit && drag) plan = drag.node ? Net.moveBendPlan(drag.node, hit.x, hit.z) : Net.bendPlan(drag.lift, hit.x, hit.z);
+      else if (hit) {
+        const node = line.slice(1).map((x) => x.a).find((n) => Math.hypot(n.x - hit.x, n.z - hit.z) < 24);
+        if (node) grab = { node };
+        else {
+          let best = null, bd = Infinity;
+          for (const x of line) { const d = segDist(hit.x, hit.z, x.a.x, x.a.z, x.b.x, x.b.z); if (d < bd) { bd = d; best = x; } }
+          if (best) { plan = Net.bendPlan(best, hit.x, hit.z); if (bd < 30) grab = { lift: best }; }
+        }
+      }
+      this.bendGrab = drag ? null : grab;
+      this.bend = plan; if (plan) plan.dragging = !!drag; if (plan && drag) plan.kind = drag.node ? 'move' : 'add';
+      const pts = [], H = this.stationLift.T.towerH;
+      if (plan && plan.line) for (let k = 0; k < 2; k++) { const p = plan.line[k], q = plan.line[k + 1]; pts.push(p.x, (p.y != null ? p.y : Terrain.height(p.x, p.z)) + H, p.z, q.x, (q.y != null ? q.y : Terrain.height(q.x, q.z)) + H, q.z); }
+      else if (plan && hit) { const y = Terrain.height(hit.x, hit.z); pts.push(hit.x, y, hit.z, hit.x, y + H + 3, hit.z); }
+      const ring = grab && grab.node ? grab.node : hit;
+      if (ring) {
+        this.snapRing.visible = true; this.snapRing.position.set(ring.x, Terrain.height(ring.x, ring.z) + 3, ring.z);
+        this.snapRing.material.color.set(grab && grab.node ? 0x35e0ff : plan && plan.ok ? 0x3dff9a : 0xff4d4d);
       }
       this.liftLine.geometry.dispose();
       this.liftLine.geometry = new THREE.BufferGeometry();
       this.liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      this.liftLine.material.color.set(b && b.ok ? 0x3dff9a : 0xff4d4d);
+      this.liftLine.material.color.set(plan && plan.ok ? (plan.steep ? 0xffb347 : 0x3dff9a) : 0xff4d4d);
       this.liftLine.visible = pts.length > 0;
     } else if (this.tool === 'station' && this.stationLift) {
       const l = this.stationLift, hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
@@ -721,11 +737,13 @@ const App = {
         (mp.crossings.length ? ` · <span class="warn">⚠ crosses ${mp.crossings.map((x) => x.name).join(', ')}</span>` : '') + ' · Esc to cancel';
     }
     else if (t === 'station' && this.stationLift && this.stationLift.T.bends) {
-      const l = this.stationLift, b = this.bend;
-      hint = !b ? `Point beside ${l.name}'s line where the curve pylon should stand · Esc to cancel` :
-        b.ok ? `Click to bend the line here (turns ${Math.round(b.deg)}°, max ${l.T.maxBend}°) · <b>${money(b.cost)}</b>` +
-          (b.trees ? ` incl. ${fmt(b.trees)} trees` : '') + (l.customTowers ? ' · <span class="warn">its hand-placed pylons are replaced by automatic ones</span>' : '') + ' · Esc to cancel'
-          : `<span class="neg">${b.msg}</span>`;
+      const l = this.stationLift, b = this.bend, pct = (g) => `${Math.round(g * 100)}%`;
+      const grades = (q) => `sections ${pct(q.g1)} / ${pct(q.g2)} steep (max ${pct(l.T.maxGrade)})` + (q.steep ? ' <span class="warn">⚠ still too steep</span>' : ' ✓');
+      hint = this.bendGrab && this.bendGrab.node ? 'Drag the curve pylon to move it · Esc to finish'
+        : !b ? `Drag ${l.name}'s line to pull a bend out of it, drag a curve pylon to move it, or click beside the line · Esc to finish`
+        : !b.ok ? `<span class="neg">${b.msg}</span>`
+        : `${b.dragging ? 'Release' : this.bendGrab ? 'Drag to pull the line, or click' : 'Click'} to ${b.kind === 'move' ? 'move the curve pylon here' : 'bend the line here'} · turns ${Math.round(b.deg)}° (max ${l.T.maxBend}°) · ${grades(b)} · <b>${money(b.cost)}</b>` +
+          (b.trees ? ` incl. ${fmt(b.trees)} trees` : '') + ((b.kind === 'move' ? (b.low.customTowers || b.up.customTowers) : b.l && b.l.customTowers) ? ' · <span class="warn">hand-placed pylons are replaced by automatic ones</span>' : '') + ' · Esc to finish';
     }
     else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, sp = this.stationS != null ? Net.midStationPlan(l, this.stationS) : null;
@@ -764,6 +782,7 @@ const App = {
           (plan.crossed && plan.crossed.length ? `<span class="warn">⚠ crosses ${plan.crossed.map((x) => x.name).join(', ')}</span> · ` : '') +
           `${fmt(plan.len)} m · climbs ${fmt(plan.vert)} m · ${plan.towers} towers · ${fmt(cap)} skiers/h · ride ${(plan.len / T.speed / 60).toFixed(1)} min · <b>${money(plan.cost)}</b>` +
           (plan.trees ? ` <span class="dim">(incl. ${plan.trees} trees to fell)</span>` : '') +
+          (plan.ok && plan.steep ? ` · <span class="warn">⚠ ${plan.steep}</span>` : '') +
           (plan.ok ? ' — click to build' : ` — <span class="neg">${plan.msg}</span>`) + ' · Esc to cancel';
       }
     } else if (t === 'run') {
@@ -851,13 +870,8 @@ const App = {
       this.endMove(); Save.write(); this.setTool('select'); this.openLiftPanel(l);
       return;
     } else if (t === 'station' && this.stationLift && this.stationLift.T.bends) {
-      if (!this.bend || !this.bend.ok) { if (this.bend) UI.toast(this.bend.msg); return; }
-      const l = this.stationLift, r = Net.addBend(l, this.bend.x, this.bend.z);
-      if (!r.ok) return UI.toast(r.msg);
-      UI.toast(`${l.name} now bends ${Math.round(r.deg)}° round a curve pylon${r.cost ? ` (${money(r.cost)})` : ''}. Riders stay on through it.` +
-        (r.reset ? ' Its hand-placed pylons were replaced by automatic ones.' : ''));
-      this.stationLift = null; this.bend = null; this.liftLine.visible = false; Save.write(); this.setTool('select'); this.openLiftPanel(l);
-      return;
+      if (this.bendGrab && this.bendGrab.node) return UI.toast('Drag the curve pylon to move it');
+      return this.applyBend();
     } else if (t === 'station' && this.stationLift) {
       if (this.stationS == null) return;
       const l = this.stationLift, r = Net.addMidStation(l, this.stationS);
@@ -1714,7 +1728,7 @@ const App = {
     const line = Net.lineOf(l), sec = line.indexOf(l) + 1;
     $('#lp-type').textContent = `${T.icon} ${T.name}${l.planned ? ' · 📐 planned' : ''}${line.length > 1 ? ` · section ${sec} of ${line.length}` : ''}`;
     $('#lp-station').hidden = !Lifts.canHaveStations(T) && !T.bends;
-    $('#lp-station').textContent = T.bends ? '↪ Bend this line (curve pylon)' : '＋ Add a station on this line';
+    $('#lp-station').textContent = T.bends ? '↪ Bend this line · move its curve pylons' : '＋ Add a station on this line';
     $('#lp-next').hidden = !!Lifts.partnerAbove(l);
     $('#lp-unstation').hidden = !Lifts.partnerAbove(l);
     if (Lifts.partnerAbove(l)) {
@@ -1804,7 +1818,21 @@ const App = {
     };
   },
 
+  // add a bend (a plan on one section) or move a curve pylon, from the current bend plan; stay in the tool
+  applyBend() {
+    const b = this.bend;
+    if (!b) return;
+    if (!b.ok) return UI.toast(b.msg);
+    const r = b.kind === 'move' ? Net.moveBend(b.node, b.x, b.z) : Net.addBend(b.l, b.x, b.z);
+    if (!r.ok) return UI.toast(r.msg);
+    const l = this.stationLift;
+    UI.toast((b.kind === 'move' ? `Moved the curve pylon on ${l.name}` : `${l.name} now bends ${Math.round(r.deg)}° round a curve pylon`) +
+      (r.cost ? ` (${money(r.cost)})` : '') + (b.steep ? '. It is still too steep in places and stays closed until it passes inspection.' : '.') +
+      (r.reset ? ' Hand-placed pylons were replaced by automatic ones.' : ''));
+    this.bend = null; Save.write(); this.updateHover();
+  },
   strokeMove() {
+    if (this.stroke.bend) return;                      // the preview follows the pointer in updateHover
     const h = this.hover, st = this.stroke;
     if (st.pylon != null) {
       const e = this.edit, hl = Math.hypot(e.l.b.x - e.l.a.x, e.l.b.z - e.l.a.z);
@@ -1834,6 +1862,7 @@ const App = {
 
   strokeEnd() {
     if (this.stroke.pylon != null) return;
+    if (this.stroke.bend) return this.applyBend();
     if (this.stroke.flat) return this.applyFlatten(this.stroke.flat);
     if (this.tool === 'cut') {
       if (this.stroke.cut) { UI.toast(`Felled ${this.stroke.cut} trees for ${money(this.stroke.cut * TREE_COST)}`); Save.write(); }
