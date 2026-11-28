@@ -235,7 +235,7 @@ function makeRibbon(pts, color, opacity = 0.62, width = RUN_WIDTH, colors = null
 }
 
 function disposeGroup(obj) {
-  const shared = new Set([...Object.values(GEO), MAT.tower, MAT.cable, MAT.node, MAT.lodge, MAT.roof, ...Object.values(makeFoodVisual.M || {})]);
+  const shared = new Set([...Object.values(GEO), MAT.tower, MAT.cable, MAT.node, MAT.lodge, MAT.roof, ...Object.values(makeFoodVisual.M || {}), ...Object.values(makeVillageVisual.M || {})]);
   obj.traverse((o) => {
     if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose();
     if (o.material && !shared.has(o.material)) o.material.dispose();
@@ -259,32 +259,62 @@ function makeNodeVisual(n) {
   return g;
 }
 
-// A village: a square with a fountain, a church with a steeple, and chalets scattered around it
+// A village: a paved square with a fountain, a church with a steeple, and chalets scattered around it
 // (decoration only: lifts and runs may be built between them). Laid out from the name, so it never changes.
+// Every building stands on a stone plinth down to the lowest ground under it, so nothing floats on a
+// slope; houses keep apart, and skip ground too steep to build on.
 function makeVillageVisual(n) {
   const g = new THREE.Group(), M = makeVillageVisual.M || (makeVillageVisual.M = {
     wall: new THREE.MeshLambertMaterial({ color: 0xe9e1d2 }), wood: new THREE.MeshLambertMaterial({ color: 0x8a5a33 }),
     roof: new THREE.MeshLambertMaterial({ color: 0x5b3b2a }), slate: new THREE.MeshLambertMaterial({ color: 0x4a4f57 }),
-    square: new THREE.MeshLambertMaterial({ color: 0xb9b1a4 }),
+    stone: new THREE.MeshLambertMaterial({ color: 0x9a948a }), square: new THREE.MeshLambertMaterial({ color: 0xb9b1a4 }),
+    disc: new THREE.CylinderGeometry(1, 1, 1, 28).translate(0, 0.5, 0),       // unit cylinder standing on y = 0
   });
   let seed = 7; for (const c of n.name) seed = (seed * 31 + c.charCodeAt(0)) | 0;
   const rnd = mulberry32(seed);
   const add = (mat, w, h, d, x, y, z, geo = GEO.box, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
   const at = (x, z) => Terrain.height(n.x + x, n.z + z) - n.y;
-  add(M.square, 26, 0.6, 26, 0, 0.1, 0, GEO.disc);
-  add(M.wall, 2.4, 3, 2.4, 0, 1.5, 0);
+  // lowest and highest ground under a w x d footprint centred at (x, z), turned by ry
+  const span = (x, z, w, d, ry) => {
+    let lo = Infinity, hi = -Infinity;
+    const c = Math.cos(ry), s = Math.sin(ry);
+    for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const lx = (u * w) / 2, lz = (v * d) / 2, y = at(x + lx * c + lz * s, z - lx * s + lz * c);
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    return [lo, hi];
+  };
+  // a building: plinth from below the lowest ground up to the floor, which is at the highest ground
+  const building = (x, z, w, d, ry, floors, roofH, roofMat) => {
+    const [lo, hi] = span(x, z, w, d, ry), base = hi + 0.4;
+    add(M.stone, w + 0.6, base - lo + 1.5, d + 0.6, x, (base + lo - 1.5) / 2, z, GEO.box, ry);
+    let y = base;
+    for (const [mat, h] of floors) { add(mat, w, h, d, x, y + h / 2, z, GEO.box, ry); y += h; }
+    // the roof overhangs the walls by about 10 % (the pyramid's base is √2 × its scale wide) and its
+    // base sits a little inside them, so no faces touch (no flicker)
+    add(roofMat, w * 0.78, roofH, d * 0.78, x, y - 0.25, z, GEO.roof, ry);
+    return y;
+  };
+  // the square: a paved round terrace, the fountain in the middle
+  const [slo, shi] = span(0, 0, 26, 26, 0);
+  add(M.square, 13, shi - slo + 1.6, 13, 0, slo - 1.2, 0, M.disc);
+  add(M.stone, 2.6, 1.4, 2.6, 0, shi + 0.4 + 0.7, 0);
+  const placed = [[0, 0, 16], [0, -36, 14]];             // square and church: [x, z, radius kept clear]
   // church: nave and steeple at the top of the square
-  const cy = at(0, -30);
-  add(M.wall, 12, 10, 22, 0, cy + 5, -36); add(M.slate, 10, 7, 20, 0, cy + 10, -36, GEO.roof);
-  add(M.wall, 6, 24, 6, 0, cy + 12, -22); add(M.slate, 5, 12, 5, 0, cy + 24, -22, GEO.roof);
+  const floor = building(0, -36, 12, 22, 0, [[M.wall, 10]], 7, M.slate) - 10;
+  const [tl] = span(0, -22, 6, 6, 0), ph = Math.max(0.5, floor - tl + 1.5);       // steeple: on the nave's floor
+  add(M.stone, 6.6, ph, 6.6, 0, floor - ph / 2, -22);
+  add(M.wall, 6, 24, 6, 0, floor + 12, -22); add(M.slate, 4.7, 12, 4.7, 0, floor + 23.8, -22, GEO.roof);
   const count = 9 + Math.round((n.beds || 1) * 6);
-  for (let k = 0; k < count; k++) {
-    const a = rnd() * Math.PI * 2, r = 34 + rnd() * (40 + count * 3), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (Math.abs(x) < 14 && z < -10) continue;                     // keep clear of the church
-    const w = 10 + rnd() * 6, d = 8 + rnd() * 5, h = 6 + rnd() * 3, y = at(x, z), ry = Math.round(rnd() * 4) * Math.PI / 2 + (rnd() - 0.5) * 0.3;
-    add(M.wall, w, h * 0.55, d, x, y + h * 0.27, z, GEO.box, ry);
-    add(M.wood, w, h * 0.45, d, x, y + h * 0.77, z, GEO.box, ry);
-    add(M.roof, w * 0.85, 5, d * 0.85, x, y + h, z, GEO.roof, ry);
+  for (let k = 0, tries = 0; k < count && tries < count * 8; tries++) {
+    const a = rnd() * Math.PI * 2, r = 30 + rnd() * (40 + count * 3), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const w = 10 + rnd() * 6, d = 8 + rnd() * 5, h = 6 + rnd() * 3, ry = Math.round(rnd() * 4) * Math.PI / 2 + (rnd() - 0.5) * 0.3;
+    const rad = Math.hypot(w, d) / 2 + 3;
+    if (placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + rad)) continue;     // keep apart
+    const [lo, hi] = span(x, z, w, d, ry);
+    if (hi - lo > Math.max(w, d) * 0.6) continue;                                       // too steep here
+    building(x, z, w, d, ry, [[M.wall, h * 0.55], [M.wood, h * 0.45]], 5, M.roof);
+    placed.push([x, z, rad]); k++;
   }
   return g;
 }
@@ -784,6 +814,10 @@ const Net = {
   refreshHeights() {
     for (const n of this.nodes) {
       n.y = Terrain.height(n.x, n.z); n.vis.position.y = n.y;
+      if (n.village) {                                 // its houses sit on the ground around it: lay them out again
+        this.group.remove(n.vis); disposeGroup(n.vis);
+        n.vis = makeNodeVisual(n); this.group.add(n.vis);
+      }
       if (n.label) n.label.pos.y = n.y + 40;
     }
     for (const p of this.paths.splice(0)) {          // footpaths follow the new ground
