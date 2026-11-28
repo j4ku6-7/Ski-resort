@@ -461,7 +461,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       }
     }
     const count = pts.length / 3;
-    const geo = new THREE.ConeGeometry(5.5, 22, 7).translate(0, 11, 0);
+    const geo = new THREE.ConeGeometry(3.4, 22, 7).translate(0, 11, 0);            // a spruce: 15-30 m tall, 5-9 m across
     const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), count);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
     const colA = new THREE.Color(0x26442f), colB = new THREE.Color(0x3d5c3f), tmp = new THREE.Color();
