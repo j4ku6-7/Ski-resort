@@ -130,6 +130,8 @@ const LIFT_ALIASES = { chair: 'chair4' };   // saves from before the lift overha
 const POMA_RISE = 3;                         // a Poma's return rope runs this much higher on its pylons
 // a Poma pylon's wheels: radius, half the spacing along the rope, and how far each one deflects it
 const POMA_WHEEL = { R: 0.85, d: 1.15, e: 0.3 };
+const POMA_STATION_H = 7;                    // rope height at a Poma station (the photos' stations are low)
+const POMA_RELAX = 35;                       // near a station the rope may come down to it
 const CS = 3.5;                             // carriers drawn 3.5x real size so they read at map scale
 const MAX_BEND = 4.5;                       // max rope deflection per sheave, degrees (inspection rule)
 const WHEEL_R = 0.3 * CS, WHEEL_SP = WHEEL_R * 2.2;
@@ -313,8 +315,11 @@ const Lifts = {
     const hl = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / hl, uz = (b.z - a.z) / hl;
     const ground = (s) => Terrain.height(a.x + ux * s, a.z + uz * s), H = T.towerH, minClear = 9.5;
     const cy = (p, q, s) => { const span = q.s - p.s, u = (s - p.s) / span; return p.y + (q.y - p.y) * u - 4 * T.sag * span * u * (1 - u); };
-    const out = { hl, ux, uz, px: -uz, pz: ux, ground, prof: [], towers: 0, sag: T.sag, drop: 0, saddles: false, trains: [], poma: true, cableY: cy };
-    const prof = [{ s: 0, y: ya + H }, { s: hl, y: yb + H }];
+    // a station end brings the rope down low; a curve pylon (a bent line) keeps it at pylon height
+    const isBend = (n) => !!(n && n.lifts && this.bendAt(n)), bA = isBend(a), bB = isBend(b);
+    const relax = [bA ? 0 : POMA_RELAX, bB ? 0 : POMA_RELAX];
+    const out = { hl, ux, uz, px: -uz, pz: ux, ground, prof: [], towers: 0, sag: T.sag, drop: 0, saddles: false, trains: [], poma: true, cableY: cy, relax };
+    const prof = [{ s: 0, y: ya + (bA ? H : POMA_STATION_H) }, { s: hl, y: yb + (bB ? H : POMA_STATION_H) }];
     if (custom) {
       for (const t of custom) if (t.s > 0 && t.s < hl) prof.push({ s: t.s, foot: t.s, y: ground(t.s) + t.h, type: t.type, dip: t.type === 'pomaDip', src: t });
       out.custom = true;
@@ -329,6 +334,7 @@ const Lifts = {
           if (q.s - p.s > T.maxSpan) long = (p.s + q.s) / 2;
           if (q.s - p.s < 30) continue;
           for (let s = p.s + 10; s < q.s - 10; s += 10) {
+            if (s < relax[0] || s > hl - relax[1]) continue;
             const c = cy(p, q, s) - ground(s);
             if (c < lowC) { lowC = c; low = s; }
             if (c > highC) { highC = c; high = s; }
@@ -505,7 +511,8 @@ const Lifts = {
       for (let s = p.s; s <= q.s; s += 5) {
         const y = P.cableY(p, q, s), g = P.ground(s), clear = y - hang - g;
         let st;
-        if (T.kind === 'surface') st = clear < 8 ? 'hit' : clear > T.maxClear ? 'high' : 'ok';
+        if (P.relax && (s < P.relax[0] || s > P.hl - P.relax[1])) st = 'ok';           // coming down into a Poma station
+        else if (T.kind === 'surface') st = clear < 8 ? 'hit' : clear > T.maxClear ? 'high' : 'ok';
         else st = clear < 1 ? 'hit' : clear < 3 ? 'low' : y - g > T.maxClear ? 'high' : 'ok';
         if (st === 'hit' && !inHit) hitRuns++;
         inHit = st === 'hit';
@@ -782,44 +789,47 @@ const Lifts = {
     parts.add(key, g, F);
   },
   // horizontal bullwheel with rim, hub and spokes
-  // Poma bottom (drive) station, after a photo, in station frame F (x across, y up from the node, z along
-  // the line; the line runs off towards -o*z). Each line: the bullwheel on a box column with the gearbox
-  // and motor on top, and a big guide wheel over the uphill rope where it comes in. Beside it the
-  // magazine: a beam on two columns with the stored poles hanging from a rail under it, platters at the
-  // bottom, and an inclined launch rail down to the boarding point. A wooden hut with a tiled roof.
+  // Poma bottom (drive) station, after a photo: one compact steel frame under the rope, which comes in
+  // low (H). Per line, along the uphill rope from the line end back: a big vertical guide wheel the
+  // rope runs under, the magazine (a beam on two columns along the uphill rope, the stored poles hanging
+  // from a rail under it, platters at the bottom) with a launch rail down to the boarding mat, and at
+  // the back the drive: the bullwheel on its column, gearbox and motor on top. A wooden hut beside it.
+  // Station frame F: x across, y up from the node, z along the line (the line runs off towards -o*z).
   _pomaDrive(parts, F, o, lines, H, T) {
-    const zc = o * 2;
+    const zc = o * 2, zF = zc - o * 9;                          // bullwheel centre; the frame's line end
     for (const [cx, r, xu] of lines) {
-      this._box(parts, 'concrete', F, 2.4, 1.4, 2.4, cx, -0.6, zc);
-      this._box(parts, 'galv', F, 0.8, H - 0.3, 0.8, cx, (H - 0.3) / 2, zc);
-      this._bullwheel(parts, F, r, cx, H, zc);
-      this._box(parts, 'dark', F, 1.4, 1.0, 1.8, cx, H + 0.9, zc);                                  // gearbox
-      const m = new THREE.CylinderGeometry(0.42, 0.42, 1.3, 12); m.rotateZ(Math.PI / 2); m.translate(cx + 1.25, H + 0.9, zc); parts.add('accent', m, F);
-      const zIn = zc - o * (r + 2.6), sx = Math.sign(xu - cx) || -1, post = xu + sx * 1.3;
-      this._box(parts, 'concrete', F, 1.2, 0.8, 1.2, post, -0.2, zIn);
-      this._box(parts, 'galv', F, 0.4, H + 2.2, 0.4, post, (H + 2.2) / 2, zIn);
-      this._strut(parts, 'galv', F, [post, H + 2, zIn], [xu, H + 2, zIn], 0.3);
-      this._strut(parts, 'galv', F, [xu, H + 2, zIn], [xu, H + 0.95, zIn], 0.2);
-      this._spokedWheel(parts, F, [xu, H + 0.95, zIn], 0.9, 'x');                                 // rope runs under it
+      const side = Math.sign(xu - cx) || -1, xc = xu + side * 1.1;    // columns just outboard of the uphill rope
+      // the drive at the back
+      this._box(parts, 'concrete', F, 2.2, 1.2, 2.2, cx, -0.5, zc);
+      this._box(parts, 'galv', F, 0.7, H - 0.5, 0.7, cx, (H - 0.5) / 2, zc);
+      this._spokedWheel(parts, F, [cx, H, zc], r, 'y', 0.16);                                     // the bullwheel
+      this._strut(parts, 'dark', F, [cx, H - 0.2, zc], [cx, H + 0.4, zc], 0.3);
+      this._box(parts, 'dark', F, 1.3, 0.9, 1.6, cx, H + 0.85, zc);                               // gearbox
+      const m = new THREE.CylinderGeometry(0.38, 0.38, 1.2, 12); m.rotateZ(Math.PI / 2); m.translate(cx + side * -1.15, H + 0.85, zc); parts.add('accent', m, F);
+      // the magazine frame along the uphill rope: two columns, a beam over the rope, a rail under it
+      const zA = zc - o * (r + 0.6), hb = H + 0.9;
+      for (const zz of [zA, zF]) {
+        this._box(parts, 'concrete', F, 1.1, 0.8, 1.1, xc, -0.2, zz);
+        this._box(parts, 'galv', F, 0.45, hb, 0.45, xc, hb / 2, zz);
+        this._strut(parts, 'galv', F, [xc, hb, zz], [xu, hb, zz], 0.3);
+      }
+      this._box(parts, 'galv', F, 0.4, 0.4, Math.abs(zF - zA) + 0.5, xu, hb, (zA + zF) / 2);
+      this._strut(parts, 'galv', F, [xc, hb, zA], [cx, H + 0.4, zc], 0.25);                       // tied to the drive
+      const yr = H - 0.7;
+      this._box(parts, 'dark', F, 0.16, 0.18, Math.abs(zF - zA) - 0.4, xu + side * 0.35, yr, (zA + zF) / 2);   // the rail
+      for (let k = 0, zz = zA - o * 0.6; o * (zz - zF) > 0.5; k++, zz -= o * 0.32) {               // stored poles
+        const yb = 1.1 + 0.12 * (k % 3);
+        this._strut(parts, 'galv', F, [xu + side * 0.35, yr, zz], [xu + side * 0.35, yb, zz], 0.05);
+        const d = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12); d.rotateX(Math.PI / 2); d.translate(xu + side * 0.35, yb - 0.15, zz); parts.add('platter', d, F);
+      }
+      // the guide wheel at the line end (the rope runs under it), and the launch rail down to the mat
+      this._strut(parts, 'galv', F, [xu, hb, zF], [xu, H + 0.9, zF - o * 0.4], 0.2);
+      this._spokedWheel(parts, F, [xu, H + 0.85, zF - o * 0.4], 0.85, 'x');
+      this._strut(parts, 'galv', F, [xu + side * 0.35, yr, zF], [xu + side * 0.35, 0.9, zF - o * 3.2], 0.2);
+      this._strut(parts, 'galv', F, [xu + side * 0.75, yr - 0.5, zF], [xu + side * 0.75, 0.6, zF - o * 2.6], 0.12);
     }
-    const g = T.gauge, xm = T.dual ? 0 : -(g + 3.4), hm = 6.5, zA = zc - o * 1, zB = zc + o * 9;   // low, as in the photo
-    for (const zz of [zA, zB]) {
-      this._box(parts, 'concrete', F, 1.2, 0.8, 1.2, xm, -0.2, zz);
-      this._box(parts, 'galv', F, 0.6, hm, 0.6, xm, hm / 2, zz);
-    }
-    this._box(parts, 'galv', F, 0.5, 0.5, Math.abs(zB - zA) + 0.6, xm, hm, (zA + zB) / 2);
-    this._box(parts, 'dark', F, 0.18, 0.2, Math.abs(zB - zA) - 0.6, xm, hm - 0.5, (zA + zB) / 2);  // the rail
-    if (!T.dual) this._strut(parts, 'galv', F, [xm, hm, zA], [0, hm, zc], 0.35);
-    for (let k = 0, zz = zA + o * 0.7; o * (zB - zz) > 0.6; k++, zz += o * 0.34) {                 // stored poles
-      this._strut(parts, 'galv', F, [xm, hm - 0.6, zz], [xm, 1.1 + 0.15 * (k % 3), zz], 0.05);
-      const d = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12); d.rotateX(Math.PI / 2); d.translate(xm, 0.95 + 0.15 * (k % 3), zz); parts.add('platter', d, F);
-    }
-    for (const xu of lines.map((q) => q[2])) {           // launch rails: the poles run up them onto the rope
-      this._strut(parts, 'galv', F, [xm, hm - 0.5, zA], [xu, H - 0.4, zA - o * 4.5], 0.22);
-      this._strut(parts, 'galv', F, [xm, hm - 1.1, zA], [xu, H - 1.0, zA - o * 4.5], 0.12);
-      this._box(parts, 'galv', F, 0.3, H - 0.4, 0.3, xu + (xm - xu) * 0.08, (H - 0.4) / 2, zA - o * 4.5);   // its post
-    }
-    const hx = T.dual ? -(g + T.ropes[1] + 5.5) : xm - 4.4, hz = zc + o * 4;                     // operator hut
+    // operator hut beside the frame, tiled roof
+    const g = T.gauge, hx = T.dual ? -(g + T.ropes[1] + 5) : -(g + 5.5), hz = zc - o * 5;
     this._box(parts, 'concrete', F, 4.2, 0.5, 4.6, hx, 0.05, hz);
     this._box(parts, 'wood', F, 3.8, 2.7, 4.2, hx, 1.6, hz);
     this._box(parts, 'glass', F, 0.05, 1.0, 2.4, hx + 1.92, 1.9, hz);
@@ -850,7 +860,7 @@ const Lifts = {
       this._strut(parts, 'galv', F, [cx, H + 1.7, zT], [cx, H + 1.7, zc], 0.32);
       this._strut(parts, 'galv', F, [cx + 0.2, hT, zT], [cx, H + 1.7, zc], 0.12);
       this._strut(parts, 'dark', F, [cx, H + 1.7, zc], [cx, H, zc], 0.24);
-      this._bullwheel(parts, F, r, cx, H, zc);
+      this._spokedWheel(parts, F, [cx, H, zc], r, 'y', 0.16);
       // tension cable over the top sheave to the counterweight
       const cw = [cx, 3.2, zT + o * 1.6];
       this._tube(parts, 'dark', F, [cx, H + 1.8, zc + o * 0.5], [cx, hT + 1.5, zT + o * 0.2], 0.05);
@@ -860,8 +870,8 @@ const Lifts = {
   },
   // Poma boarding (bottom) or arrival (top) area on the uphill tracks `ups` (local x): a rubber mat, a
   // striped gate over each track, and fences along the corridor.
-  _pomaBoarding(parts, F, o, drive, ups, edge) {
-    const z0 = -o * 2, z1 = -o * 12;                           // the first metres of the line
+  _pomaBoarding(parts, F, o, drive, ups, edge, from = 2) {
+    const z0 = -o * from, z1 = -o * (from + 10);               // the first metres of the line, beyond the station
     for (const x of ups) {
       this._box(parts, drive ? 'rubber' : 'grate', F, 2.4, 0.12, 10, x, 0.05, (z0 + z1) / 2);
       if (drive) {                                             // start gate: two posts and a striped bar
@@ -1246,8 +1256,8 @@ const Lifts = {
   },
 
   // A spoked wheel at c (frame F): axis 'x' turns in the line's vertical plane, 'y' lies flat.
-  _spokedWheel(parts, F, c, R, axis) {
-    const [x, y, z] = c, rim = new THREE.TorusGeometry(R, Math.max(0.06, R * 0.1), 6, 28);
+  _spokedWheel(parts, F, c, R, axis, rimT = Math.max(0.06, R * 0.1)) {
+    const [x, y, z] = c, rim = new THREE.TorusGeometry(R, rimT, 6, Math.max(28, Math.round(R * 14)));
     if (axis === 'x') rim.rotateY(Math.PI / 2); else rim.rotateX(Math.PI / 2);
     rim.translate(x, y, z); parts.add('rubber', rim, F);
     for (let k = 0; k < 6; k++) {
@@ -1535,11 +1545,12 @@ const Lifts = {
     const accent = 'accent';
     if (T.model === 'poma') {
       // after photos. Each line: [bullwheel centre x, its radius, the uphill rope's x]. On a dual Poma
-      // each line's bullwheel takes its inner (uphill) and outer (return) rope.
-      const r2 = T.dual ? T.ropes[1] / 2 : 0;
+      // each line's bullwheel takes its inner (uphill) and outer (return) rope. The rope is low here.
+      const r2 = T.dual ? T.ropes[1] / 2 : 0, Hs = POMA_STATION_H;
       const lines = T.dual ? [[-(g + r2), r2, -g], [g + r2, r2, g]] : [[0, g, -g]];
-      if (drive) this._pomaDrive(parts, F, o, lines, H, T); else this._pomaReturn(parts, F, o, lines, H);
-      this._pomaBoarding(parts, F, o, drive, lines.map((q) => q[2]), T.dual ? g + T.ropes[1] + 2.5 : g + 2.5);
+      if (node.vis) node.vis.visible = false;                // an open station: no node disc on the snow
+      if (drive) this._pomaDrive(parts, F, o, lines, Hs, T); else this._pomaReturn(parts, F, o, lines, Hs);
+      this._pomaBoarding(parts, F, o, drive, lines.map((q) => q[2]), T.dual ? g + T.ropes[1] + 2.5 : g + 2.5, drive ? 10 : 2);
       return;
     }
     if (T.kind === 'surface') {

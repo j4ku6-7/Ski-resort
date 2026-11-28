@@ -805,6 +805,10 @@ const Net = {
     this.group.add(l.vis);
     l.label = Labels.add('', 'queue', { x: A.x, y: A.y + Math.max(T.towerH, 6) + 26, z: A.z });
     A.lifts.push(l); B.lifts.push(l); this.lifts.push(l);
+    if (T.bends && l.line) {                          // now that it's registered, its ends know which are curve pylons
+      this.rebuildLift(l);
+      for (const x of [Lifts.partnerBelow(l), Lifts.partnerAbove(l)]) if (x) this.rebuildLift(x);
+    }
     if (!free) Terrain.clearTrees([A, B], T.gauge + 8);
     if (!free) Game.spend(plan.cost);
     this.version++;
