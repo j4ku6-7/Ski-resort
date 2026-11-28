@@ -679,17 +679,18 @@ const App = {
     const tt = $('#tooltip');
     if (!e || !this.mouse) return;
     if (e.kind === 'lift') {
-      tt.innerHTML = `<b>${e.name} · ${e.T.name}</b>${e.opt.open ? '' : ' <span class="neg">CLOSED</span>'}${e.issues && e.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
-        ${fmt(e.len)} m long · climbs ${fmt(e.vert)} m · ${e.towers} towers<br>
-        ${fmt(Lifts.capacity(e))} skiers/h · ride ${(Lifts.rideTime(e) / 60).toFixed(1)} min<br>
-        queue ${e.queue.length}${e.queue.length ? ` · wait ~${Math.round(Lifts.waitTime(e) / 60)} min` : ''}` +
+      const w = Net.lineInfo(e), h = w.head;            // a bent Poma shows as the one lift it is
+      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
+        ${fmt(w.len)} m long · climbs ${fmt(w.vert)} m · ${w.towers} towers${w.bends ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : ''}<br>
+        ${fmt(Lifts.capacity(h))} skiers/h · ride ${(w.ride / 60).toFixed(1)} min<br>
+        queue ${h.queue.length}${h.queue.length ? ` · wait ~${Math.round(Lifts.waitTime(h) / 60)} min` : ''}` +
         (this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : '');
     } else {
       tt.innerHTML = `<b style="color:${e.diff === 2 ? '#fff' : DIFF[e.diff].css}">${e.name} · ${DIFF[e.diff].name}</b><br>
         ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%`;
     }
     if (e.planned) tt.innerHTML += `<br><span class="plan-tag">📐 plan · about ${money(Net.planCost(e).total)} to build</span>`;
-    if (this.tool === 'bulldoze') tt.innerHTML += e.planned ? '<br><span class="neg">Click to delete this plan</span>' : `<br><span class="neg">Click to remove · refund ${money(e.cost / 2)}</span>`;
+    if (this.tool === 'bulldoze') tt.innerHTML += e.planned ? '<br><span class="neg">Click to delete this plan</span>' : `<br><span class="neg">Click to remove · refund ${money((e.kind === 'lift' ? Net.lineInfo(e).cost : e.cost) / 2)}</span>`;
     tt.style.left = this.mouse.x + 16 + 'px'; tt.style.top = this.mouse.y + 16 + 'px';
     tt.hidden = false;
   },
@@ -819,14 +820,17 @@ const App = {
 
   // the Remove tool and the Plans list ask first: one stray click shouldn't cost a cable car
   askRemove(e) {
-    const lift = e.kind === 'lift', what = lift ? `${e.name} (${e.T.name}, ${fmt(e.len)} m)` : `${e.name} (${DIFF[e.diff].name.toLowerCase()} piste, ${fmt(e.len)} m)`;
-    const line = lift && Net.lineOf(e).length > 1 ? `<p>This is one section of a line with ${Net.lineOf(e).length} sections; the others stay.</p>` : '';
+    const lift = e.kind === 'lift';
+    if (lift) e = Net.head(e);
+    const w = lift ? Net.lineInfo(e) : null;
+    const what = lift ? `${e.name} (${e.T.name}, ${fmt(w.len)} m)` : `${e.name} (${DIFF[e.diff].name.toLowerCase()} piste, ${fmt(e.len)} m)`;
+    const line = lift && !w.bends && Net.lineOf(e).length > 1 ? `<p>This is one section of a line with ${Net.lineOf(e).length} sections; the others stay.</p>` : '';
     const body = e.planned ? `<p>The plan is deleted. Nothing was paid for it yet.</p>`
-      : `<p>${lift ? 'The lift, its stations and pylons are' : 'The piste is'} removed and you get back ${money(e.cost / 2)}, half of what it cost.</p>${line}<p class="danger">This can't be undone.</p>`;
+      : `<p>${lift ? `The lift, its stations${w.bends ? ', curve pylons' : ''} and pylons are` : 'The piste is'} removed and you get back ${money((lift ? w.cost : e.cost) / 2)}, half of what it cost.</p>${line}<p class="danger">This can't be undone.</p>`;
     UI.ask(e.planned ? `Delete the plan for ${what}?` : `Remove ${what}?`, body, e.planned ? 'Delete plan' : 'Remove', () => {
       if (!(lift ? Net.lifts : Net.runs).includes(e)) return;           // already gone
       if (e === this.panelLift) this.closeLiftPanel();
-      Net.remove(e); UI.toast(e.planned ? `Deleted the plan for ${e.name}` : `Removed ${e.name}. Refund ${money(e.cost / 2)}`);
+      Net.remove(e); UI.toast(e.planned ? `Deleted the plan for ${e.name}` : `Removed ${e.name}. Refund ${money((lift ? w.cost : e.cost) / 2)}`);
       Save.write(); this.refreshPlans(); this.updateHover();
     });
   },
@@ -1050,7 +1054,7 @@ const App = {
     if (this.earthOn) this.refreshEarthworks();
     Save.write();
     this.refreshPlans();
-    if (this.panelLift === e) this.openLiftPanel(e);
+    if (this.panelLift === Net.head(e)) this.openLiftPanel(e);
   },
 
   buildAllPlans() {
@@ -1074,15 +1078,15 @@ const App = {
     $('#plans-list').innerHTML = plans.length ? '' : '<p class="dim small">No plans yet. Switch on <b>📐 Plan only</b> in the toolbar and place lifts or runs. Nothing is paid until you build them here.</p>';
     plans.forEach((e, i) => {
       const c = Net.planCost(e); total += c.total;
-      const what = e.kind === 'lift' ? `${e.T.icon} ${e.T.name} · ${fmt(e.len)} m` : `${DIFF[e.diff].name} run · ${fmt(e.len)} m${e.gradeDeg ? ` · graded ≤ ${e.gradeDeg}°` : ''}`;
-      const warn = e.kind === 'lift' && e.issues && e.issues.length ? `<span class="neg small">⚠ would fail inspection</span>` : '';
+      const what = e.kind === 'lift' ? `${e.T.icon} ${e.T.name} · ${fmt(Net.lineInfo(e).len)} m` : `${DIFF[e.diff].name} run · ${fmt(e.len)} m${e.gradeDeg ? ` · graded ≤ ${e.gradeDeg}°` : ''}`;
+      const warn = e.kind === 'lift' && Net.lineInfo(e).issues.length ? `<span class="neg small">⚠ would fail inspection</span>` : '';
       const row = document.createElement('div');
       row.className = 'plan-row';
       row.innerHTML = `<div><b>${e.name}</b> <span class="dim small">${what}</span><br>${money(c.total)} ${warn}</div>
         <div class="plan-btns"><button data-a="show" title="Show">◎</button><button data-a="build">Build</button><button data-a="del" title="Delete plan">✕</button></div>`;
       row.querySelector('[data-a="show"]').onclick = () => {
-        const m = e.kind === 'lift' ? { x: (e.a.x + e.b.x) / 2, z: (e.a.z + e.b.z) / 2 } : e.dense[e.dense.length >> 1];
-        this.flyTo({ x: m.x, y: Terrain.height(m.x, m.z), z: m.z }, Math.max(500, e.len * 0.9));
+        const t = e.kind === 'lift' ? Net.lineInfo(e).tail : e, m = e.kind === 'lift' ? { x: (e.a.x + t.b.x) / 2, z: (e.a.z + t.b.z) / 2 } : e.dense[e.dense.length >> 1];
+        this.flyTo({ x: m.x, y: Terrain.height(m.x, m.z), z: m.z }, Math.max(500, (e.kind === 'lift' ? Net.lineInfo(e).len : e.len) * 0.9));
         if (e.kind === 'lift') this.openLiftPanel(e);
       };
       row.querySelector('[data-a="build"]').onclick = () => this.buildPlan(e);
@@ -1339,6 +1343,12 @@ const App = {
   refreshPylonPanel() {
     const e = this.edit, l = e.l, T = l.T;
     $('#pp-title').textContent = `${l.name} · ${T.name} pylons${l.planned ? ' (plan)' : ''}`;
+    const secs = Net.whole(l), k = secs.indexOf(l);       // a bent line: one stretch between curve pylons at a time
+    $('#pp-part').hidden = secs.length < 2;
+    if (secs.length > 1) {
+      $('#pp-part-of').textContent = `Stretch ${k + 1} of ${secs.length} · ${k === 0 ? 'bottom station' : 'curve pylon'} → ${k === secs.length - 1 ? 'top station' : 'curve pylon'}`;
+      $('#pp-part-prev').disabled = k === 0; $('#pp-part-next').disabled = k === secs.length - 1;
+    }
     $('#pp-count').textContent = e.towers.length;
     const diff = l.planned ? 0 : Lifts.towersValue(T, e.towers, Lifts.pylonType(l)) - e.origValue;
     $('#pp-cost').innerHTML = Math.abs(diff) < 1 ? '—' : diff > 0 ? `<span class="neg">${money(-diff)}</span>` : `<span class="pos">refund ${money(-diff / 2)}</span>`;
@@ -1595,7 +1605,7 @@ const App = {
     this.applyPylons();
   },
 
-  finishPylons() {
+  finishPylons(next = null) {
     const e = this.edit, l = e.l, T = l.T;
     const diff = l.planned ? 0 : Lifts.towersValue(T, e.towers, Lifts.pylonType(l)) - e.origValue;
     if (diff > 0 && diff > Game.money) return UI.toast(`Not enough money for these pylons (${money(diff)}).`);
@@ -1610,6 +1620,7 @@ const App = {
       UI.toast(`${l.name} passed the safety inspection${e.wasOpen ? ' and is open' : ''}.`);
     }
     Save.write();
+    if (next) return this.openPylons(next);         // on to the next part of a bent line
     this.setTool('select');
     this.openLiftPanel(l);
   },
@@ -1628,6 +1639,9 @@ const App = {
   },
 
   bindPylonPanel() {
+    const part = (d) => { const e = this.edit; if (!e) return; const secs = Net.whole(e.l), x = secs[secs.indexOf(e.l) + d]; if (x) this.finishPylons(x); };
+    $('#pp-part-prev').onclick = () => part(-1);
+    $('#pp-part-next').onclick = () => part(1);
     $('#pp-h').oninput = (ev) => { const e = this.edit; if (e && e.sel != null) { e.towers[e.sel].h = +ev.target.value; this.applyPylons(); } };
     $('#pp-del').onclick = () => this.removePylon();
     $('#pp-prev').onclick = () => this.stepPylon(-1);
@@ -1687,6 +1701,7 @@ const App = {
   },
 
   openLiftPanel(l) {
+    l = Net.head(l);                                  // a bent Poma opens as one lift
     this.panelLift = l;
     const p = $('#lift-panel'), T = l.T;
     $('#lp-name').value = l.name;
@@ -1695,7 +1710,8 @@ const App = {
     $('#lp-density-row').hidden = T.kind === 'tram' || T.kind === 'belt';
     const shared = Net.sharesSpeed(l);
     $('#lp-shared').hidden = !shared;
-    if (shared) $('#lp-shared').textContent = `The carriers ride through the stations, so all ${Net.lineOf(l).length} sections of this line run at the same speed and with the same carriers.`;
+    if (shared && T.bends) $('#lp-shared').hidden = true;
+    else if (shared) $('#lp-shared').textContent = `The carriers ride through the stations, so all ${Net.lineOf(l).length} sections of this line run at the same speed and with the same carriers.`;
     $('#lp-open').checked = l.opt.open;
     const st = $('#lp-style'), styled = T.kind === 'aerial' && T.station3d !== 'fixed';
     $('#lp-style-row').hidden = !styled;
@@ -1725,13 +1741,14 @@ const App = {
     const l = this.panelLift;
     if (!l || !Net.lifts.includes(l)) return this.closeLiftPanel();
     const T = l.T;
-    const line = Net.lineOf(l), sec = line.indexOf(l) + 1;
-    $('#lp-type').textContent = `${T.icon} ${T.name}${l.planned ? ' · 📐 planned' : ''}${line.length > 1 ? ` · section ${sec} of ${line.length}` : ''}`;
+    const line = Net.lineOf(l), sec = line.indexOf(l) + 1, w = Net.lineInfo(l), bent = w.bends > 0;
+    $('#lp-type').textContent = `${T.icon} ${T.name}${l.planned ? ' · 📐 planned' : ''}${bent ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : line.length > 1 ? ` · section ${sec} of ${line.length}` : ''}`;
     $('#lp-station').hidden = !Lifts.canHaveStations(T) && !T.bends;
-    $('#lp-station').textContent = T.bends ? '↪ Bend this line · move its curve pylons' : '＋ Add a station on this line';
-    $('#lp-next').hidden = !!Lifts.partnerAbove(l);
+    $('#lp-station').textContent = T.bends ? (bent ? '↪ Bend this line · move its curve pylons' : '↪ Bend this line') : '＋ Add a station on this line';
+    $('#lp-next').hidden = !!Lifts.partnerAbove(w.tail);
     $('#lp-unstation').hidden = !Lifts.partnerAbove(l);
-    if (Lifts.partnerAbove(l)) {
+    if (bent) $('#lp-unstation').textContent = `Straighten the line (remove ${w.bends === 1 ? 'its bend' : `all ${w.bends} bends`})`;
+    else if (Lifts.partnerAbove(l)) {
       const up = Lifts.partnerAbove(l), bend = Lifts.bendAngle(l, up);
       $('#lp-unstation').textContent = T.bends ? `Remove the bend (${Math.round(bend)}°) at the top of this section`
         : `Remove the ${bend > 3 ? `angle station (${Math.round(bend)}°)` : 'station'} at the top of this section`;
@@ -1739,25 +1756,26 @@ const App = {
     $('#lp-speed-v').textContent = `${(Lifts.speed(l)).toFixed(1)} m/s`;
     $('#lp-density-v').textContent = `${Math.round(l.opt.density * 100)}%`;
     $('#lp-stats').innerHTML = `
-      <div class="row"><span>Length / climb</span><b>${fmt(l.len)} m / ${fmt(l.vert)} m</b></div>
-      <div class="row"><span>Pylons</span><b>${l.towers}${l.customTowers ? ' <small>(placed by you)</small>' : ''}</b></div>
+      <div class="row"><span>Length / climb</span><b>${fmt(w.len)} m / ${fmt(w.vert)} m</b></div>
+      <div class="row"><span>Pylons</span><b>${w.towers}${bent ? ` <small>(${w.bends} curve)</small>` : ''}${w.custom ? ' <small>(placed by you)</small>' : ''}</b></div>
       <div class="row"><span>Capacity</span><b>${fmt(Lifts.capacity(l))} skiers/h</b></div>
-      <div class="row"><span>Ride time</span><b>${(Lifts.rideTime(l) / 60).toFixed(1)} min</b></div>
+      <div class="row"><span>Ride time</span><b>${(w.ride / 60).toFixed(1)} min</b></div>
       <div class="row"><span>Queue</span><b>${l.queue.length}${l.queue.length ? ` · ~${Math.round(Lifts.waitTime(l) / 60)} min` : ''}</b></div>
       <div class="row"><span>Rides today</span><b>${fmt(l.ridesToday)}${l.ridesYesterday != null ? ` <small>(yesterday ${fmt(l.ridesYesterday)})</small>` : ''}</b></div>` +
       (T.enclosed ? `<div class="row"><span>Riding down</span><b>${fmt(l.downsToday || 0)} today${(l.downQueue || []).length ? ` · ${l.downQueue.length} waiting at the top` : ''}</b></div>` : '') + `
-      <div class="row"><span>Running cost</span><b class="neg">${money(-Lifts.dailyCost(l))}/day${l.planned ? ' <small>(once built)</small>' : ''}</b></div>`;
+      <div class="row"><span>Running cost</span><b class="neg">${money(-w.daily)}/day${l.planned ? ' <small>(once built)</small>' : ''}</b></div>`;
     const plan = Net.upgradePlan(l, $('#lp-up').value);
     $('#lp-up-go').textContent = plan.ok ? (l.planned ? 'Change type' : `Upgrade · ${money(plan.cost)}`) : 'Upgrade';
     $('#lp-up-go').disabled = !plan.ok;
     $('#lp-up-msg').textContent = plan.ok ? '' : plan.msg;
-    $('#lp-remove').textContent = `Remove lift (refund ${money(l.cost / 2)})`;
+    $('#lp-remove').textContent = `Remove lift (refund ${money(w.cost / 2)})`;
     const sp = Net.pylonStylePlan(l, $('#lp-pylon').value);
     $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
-    $('#lp-inspect').innerHTML = (l.issues && l.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${l.issues.join('; ')}</p>` : '') +
-      ['a', 'b'].filter((e) => Net.isolatedEnd(l, e)).map((e) => `<p class="danger">⚠ The ${e === 'a' ? 'bottom' : 'top'} station isn't connected to any run, lodge or footpath, so skiers can't ${e === 'a' ? 'get to it' : 'leave it'}.</p>`).join('');
+    const endOf = (e) => (e === 'a' ? l : w.tail);
+    $('#lp-inspect').innerHTML = (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
+      ['a', 'b'].filter((e) => Net.isolatedEnd(endOf(e), e)).map((e) => `<p class="danger">⚠ The ${e === 'a' ? 'bottom' : 'top'} station isn't connected to any run, lodge or footpath, so skiers can't ${e === 'a' ? 'get to it' : 'leave it'}.</p>`).join('');
     $('#lp-path-a').hidden = !Net.isolatedEnd(l, 'a');
-    $('#lp-path-b').hidden = !Net.isolatedEnd(l, 'b');
+    $('#lp-path-b').hidden = !Net.isolatedEnd(w.tail, 'b');
     $('#lp-plan').hidden = !l.planned;
     $('#lp-open-row').hidden = !!l.planned;
     if (l.planned) $('#lp-build').textContent = `Build it · ${money(Net.planCost(l).total)}`;
@@ -1769,7 +1787,7 @@ const App = {
   bindLiftPanel() {
     const L = () => this.panelLift;
     $('#lp-close').onclick = () => this.closeLiftPanel();
-    $('#lp-name').oninput = (e) => { if (L()) L().name = e.target.value.slice(0, 24) || L().name; };
+    $('#lp-name').oninput = (e) => { if (L()) Net.rename(L(), e.target.value.slice(0, 24) || L().name); };
     $('#lp-name').onchange = () => Save.write();
     $('#lp-speed').oninput = (e) => { L().opt.speed = e.target.value / 100; Net.syncLine(L()); this.refreshLiftPanel(); };
     $('#lp-density').oninput = (e) => { L().opt.density = e.target.value / 100; Net.syncLine(L()); this.refreshLiftPanel(); };
@@ -1798,13 +1816,20 @@ const App = {
     };
     $('#lp-build').onclick = () => this.buildPlan(L());
     $('#lp-move-a').onclick = () => this.startMove(L(), 'a');
-    $('#lp-move-b').onclick = () => this.startMove(L(), 'b');
-    $('#lp-next').onclick = () => this.startNextSection(L());
+    const tail = () => Net.lineInfo(L()).tail;          // a bent line's top station is on its last section
+    $('#lp-move-b').onclick = () => this.startMove(tail(), 'b');
+    $('#lp-next').onclick = () => this.startNextSection(tail());
     $('#lp-path-a').onclick = () => this.startMove(L(), 'a', true);
-    $('#lp-path-b').onclick = () => this.startMove(L(), 'b', true);
+    $('#lp-path-b').onclick = () => this.startMove(tail(), 'b', true);
     $('#lp-station').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.setTool('station'); };
     $('#lp-unstation').onclick = () => {
-      const l = L(), r = Net.removeStation(l.b);
+      const l = L();
+      if (Net.lineInfo(l).bends) {
+        const r = Net.straighten(l);
+        if (!r.ok) return UI.toast(r.msg);
+        UI.toast(`${l.name} runs straight again`); Save.write(); this.openLiftPanel(r.lift); return;
+      }
+      const r = Net.removeStation(l.b);
       if (!r.ok) return UI.toast(r.msg);
       UI.toast(l.T.bends ? 'Bend removed: the line runs straight again' : 'Station removed: the two sections are one lift again'); Save.write(); this.openLiftPanel(l);
     };

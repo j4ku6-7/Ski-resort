@@ -37,7 +37,7 @@ const LIFT_TYPES = {
   poma: {
     name: 'Poma (button lift)', icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1200, minVert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
@@ -176,7 +176,8 @@ const Lifts = {
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
   waitTime(l) { return l.opt.open ? Math.ceil(l.queue.length / l.T.seats) * this.interval(l) : Infinity; },
   dailyCost(l) {
-    const T = l.T, full = T.opBase + T.opPerM * l.len + (l.towers || 0) * T.towerCost * 0.002;
+    const T = l.T, base = T.bends && this.partnerBelow(l) ? 0 : T.opBase;   // a bent Poma is one lift: one crew
+    const full = base + T.opPerM * l.len + (l.towers || 0) * T.towerCost * 0.002;
     if (!l.opt.open) return full * 0.25;
     return full * (0.6 + 0.4 * l.opt.speed) * (T.kind === 'tram' ? 1 : 0.7 + 0.3 * l.opt.density);
   },

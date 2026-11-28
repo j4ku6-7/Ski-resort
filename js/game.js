@@ -850,6 +850,28 @@ const Net = {
     this.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); this.group.add(l.vis);
   },
 
+  // A bent Poma is one lift, stored as sections between its curve pylons: these see it whole.
+  whole(l) { return l && l.kind === 'lift' && l.T.bends && l.line ? this.lineOf(l) : [l]; },
+  head(l) { return this.whole(l)[0]; },
+  lineInfo(l) {
+    const secs = this.whole(l), sum = (f) => secs.reduce((a, x) => a + f(x), 0), h = secs[0];
+    return { secs, head: h, tail: secs[secs.length - 1], bends: secs.length - 1,
+      len: sum((x) => x.len), vert: sum((x) => x.vert), towers: sum((x) => x.towers || 0) + secs.length - 1,
+      ride: sum((x) => Lifts.rideTime(x)), cost: sum((x) => x.cost), daily: sum((x) => Lifts.dailyCost(x)),
+      issues: secs.flatMap((x) => x.issues || []), custom: secs.some((x) => x.customTowers),
+      queue: h.queue, open: secs.every((x) => x.opt.open), planned: secs.some((x) => x.planned) };
+  },
+  // Take every bend out of a bent line, from the top down: it becomes one straight lift again.
+  straighten(l) {
+    const secs = this.whole(l);
+    for (let i = secs.length - 2; i >= 0; i--) {
+      const r = this.removeStation(secs[i].b);
+      if (!r.ok) return r;
+    }
+    return { ok: true, lift: secs[0] };
+  },
+  rename(l, name) { for (const x of this.whole(l)) x.name = name; },
+
   lineOf(l) {
     if (!l.line) return [l];
     let first = l; while (Lifts.partnerBelow(first)) first = Lifts.partnerBelow(first);
@@ -1054,6 +1076,16 @@ const Net = {
     return { diff, charge: diff > 0 ? diff : diff / 2, tooTall };
   },
   setPylonStyle(l, style) {
+    const secs = this.whole(l);
+    if (secs.length > 1 && !this._styling) {          // one style for the whole bent line
+      const plans = secs.map((x) => this.pylonStylePlan(x, style)), charge = plans.reduce((a, p) => a + p.charge, 0);
+      if (plans.some((p) => p.tooTall)) return { ok: false, msg: `Some pylons are taller than ${PYLONS[style].name.toLowerCase()} pylons allow (${Lifts.maxPylonH(l.T, style)} m)` };
+      if (charge > Game.money) return { ok: false, msg: 'Not enough money' };
+      this._styling = true;
+      for (const x of secs) this.setPylonStyle(x, style);
+      this._styling = false;
+      return { ok: true, charge };
+    }
     if (PYLONS[style] && PYLONS[style].perPylon) return { ok: false, msg: `${PYLONS[style].name} is chosen per pylon in the pylon editor` };
     const p = this.pylonStylePlan(l, style);
     if (p.tooTall) return { ok: false, msg: `Some pylons are taller than ${PYLONS[style].name.toLowerCase()} pylons allow (${Lifts.maxPylonH(l.T, style)} m)` };
@@ -1206,10 +1238,14 @@ const Net = {
   },
 
   // What confirming a plan costs right now (trees and earthworks are counted on today's terrain).
-  planCost(e) {
+  planCost(e, one = false) {
+    if (e.kind === 'lift' && !one && this.whole(e).length > 1) {   // a bent line: all its sections
+      const cs = this.whole(e).map((x) => this.planCost(x, true));
+      return { build: cs.reduce((a, c) => a + c.build, 0), total: cs.reduce((a, c) => a + c.total, 0) };
+    }
     if (e.kind === 'lift') {
       const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, e.a.y, e.b, e.b.y);
-      const build = T.baseCost + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e));
+      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e));
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
     let earth = 0;
@@ -1218,18 +1254,33 @@ const Net = {
     return { build, total: build + Terrain.treesNear(e.dense, RUN_WIDTH * 0.65).length * TREE_COST };
   },
 
-  plans() { return [...this.lifts, ...this.runs].filter((e) => e.planned); },
+  plans() { return [...this.lifts, ...this.runs].filter((e) => e.planned && !(e.kind === 'lift' && atCurve(e))); },
 
   // Turn a plan into the real thing: pay, fell, dig, and open it.
   confirmPlan(e) {
+    const secs = this.whole(e);
+    if (secs.length > 1) {                            // a bent line is built in one go
+      const c = this.planCost(e);
+      if (c.total > Game.money) return { ok: false, msg: `Not enough money to build ${e.name} (${money(c.total)})` };
+      this._buildingLine = true;
+      for (const x of secs) this.confirmPlan1(x);
+      this._buildingLine = false;
+      for (const x of secs) this.rebuildLift(x);
+      const issues = secs.flatMap((x) => x.issues || []);
+      this.setLiftOpen(secs[0], !issues.length);
+      return { ok: true, cost: c.total, issues };
+    }
+    return this.confirmPlan1(e);
+  },
+  confirmPlan1(e) {
     if (!e.planned) return { ok: true };
-    const c = this.planCost(e);
+    const c = this.planCost(e, true);
     if (c.total > Game.money) return { ok: false, msg: `Not enough money to build ${e.name} (${money(c.total)})` };
     if (e.kind === 'lift') {
       Terrain.clearTrees([e.a, e.b], e.T.gauge + 8);
       e.planned = false; e.cost = c.build;
       this.group.remove(e.vis); Lifts.dispose(e.vis); Lifts.build(e); this.group.add(e.vis);
-      if (!e.issues.length) e.opt.open = true;
+      if (!e.issues.length && !this._buildingLine) e.opt.open = true;
     } else {
       if (e.gradeDeg) {
         const op = { pts: e.dense.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2) })), half: GRADE_HALF, margin: GRADE_MARGIN };
@@ -1287,6 +1338,11 @@ const Net = {
   },
 
   remove(e) {
+    const secs = this.whole(e);
+    if (secs.length > 1) { for (const x of secs.reverse()) this.remove1(x); return; }
+    this.remove1(e);
+  },
+  remove1(e) {
     const partners = e.kind === 'lift' ? [Lifts.partnerBelow(e), Lifts.partnerAbove(e)].filter(Boolean) : [];
     const list = e.kind === 'lift' ? this.lifts : this.runs, key = e.kind === 'lift' ? 'lifts' : 'runs';
     list.splice(list.indexOf(e), 1);
@@ -1299,7 +1355,7 @@ const Net = {
       s.node = e.kind === 'lift' ? e.a : e.b;
     }
     if (e.kind === 'lift') { e.queue.length = 0; e.carriers.length = 0; e.downQueue = []; e.downCarriers = []; }
-    for (const x of partners) { if (!this.lineOf(x).some((y) => y !== x)) x.line = null; this.rebuildLift(x); }
+    for (const x of partners) { if (!this.lifts.includes(x)) continue; if (!this.lineOf(x).some((y) => y !== x)) x.line = null; this.rebuildLift(x); }
     this.pruneNodes();
     this.version++;
   },
