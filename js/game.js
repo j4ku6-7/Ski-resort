@@ -447,7 +447,12 @@ const Net = {
     if (!msg && !free && cost - shared > Game.money) msg = 'Not enough money';
     // too steep is no longer a refusal: it builds, and fails inspection until it's made gentler (bent)
     const steep = T.maxGrade && grade > T.maxGrade ? `Too steep: ${Math.round(grade * 100)}% in places (max ${Math.round(T.maxGrade * 100)}%), it will fail inspection${T.bends ? ' until you bend it across the slope' : ''}` : null;
-    return { ok: !msg, msg, steep, grade, a, b, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
+    let rough = null;                                 // a drag lift's track: how much of it needs grading
+    if (T.kind === 'surface' && !msg) {
+      const tc = Lifts.trackCheck(T, P, a), k = tc.tracks.length || 1, m = Math.round((tc.lean + tc.bumps) / k);
+      if (m >= 10) rough = `${m} m of the riders' track needs grading (red/orange on the line) before it opens`;
+    }
+    return { ok: !msg, msg, steep, rough, grade, a, b, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
              manual: manual && T.kind !== 'belt', joinWith, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
   },
 
@@ -804,6 +809,7 @@ const Net = {
     if (l.planned) { l.opt.open = false; l.cost = 0; free = true; }
     if (plan.manual) l.opt.open = false;           // opens once the pylons pass inspection
     l.name = name || `L${l.id}`;
+    if (plan.oldTrack) l.oldTrack = true;          // built before tracks had to be graded
     if (plan.joinWith) {
       const j = plan.joinWith;
       l.line = j.line = j.line || this.newLine();
@@ -814,6 +820,7 @@ const Net = {
     Lifts.build(l);
     if (plan.joinWith) this.rebuildLift(plan.joinWith);   // its terminal at the shared node becomes the station
     if (l.issues.length || l.planned) l.opt.open = false;
+    if (l.issues.length && !l.planned && l.track) l.awaitTrack = true;   // opens by itself once the track is graded
     this.group.add(l.vis);
     l.label = Labels.add('', 'queue', { x: A.x, y: A.y + Math.max(T.towerH, 6) + 26, z: A.z });
     A.lifts.push(l); B.lifts.push(l); this.lifts.push(l);
@@ -853,6 +860,34 @@ const Net = {
       Lifts.build(l); this.group.add(l.vis);
       l.label.pos.y = l.a.y + Math.max(l.T.towerH, 6) + 26;
     }
+    for (const l of this.lifts) if (l.awaitTrack && !l.planned && this.lifts.includes(l)) {   // the ground changed: does it pass now?
+      if (this.lineInfo(l).issues.length) continue;
+      for (const x of this.whole(l)) x.awaitTrack = false;
+      if (this.setLiftOpen(l, true) && typeof UI !== 'undefined' && UI.toast) UI.toast(`${l.name} passed the inspection of its track and is open`);
+    }
+  },
+
+  // Grade the riders' track of a drag lift (all of a bent line): what it takes, and doing it.
+  gradeTrackPlan(l) {
+    const ops = this.whole(l).flatMap((x) => Lifts.trackGradeOps(x));
+    let volume = 0, cost = 0, trees = 0;
+    for (const op of ops) { const p = this.flattenPlan(op); volume += p.volume; cost += p.cost; trees += p.trees; }
+    if (l.planned) return { ok: ops.length > 0, ops, volume, cost, trees, later: true };
+    const out = { ops, volume, cost, trees, ok: false };
+    if (!ops.length) return { ...out, msg: 'This lift has no track to grade' };
+    if (volume < 1) return { ...out, msg: 'The track is already graded' };
+    if (cost > Game.money) return { ...out, msg: `Not enough money (${money(cost)})` };
+    return { ...out, ok: true };
+  },
+  gradeTrack(l) {
+    const plan = this.gradeTrackPlan(l);
+    if (!plan.ok || plan.later) return plan;
+    for (const op of plan.ops) { Terrain.clearTrees(op.pts, op.half); Terrain.applyEarthwork(op); Game.earthworks.push(op); }
+    Game.spend(plan.cost);
+    for (const x of this.whole(l)) { x.oldTrack = false; if (!x.opt.open) x.awaitTrack = true; }
+    this.refreshHeights();
+    this.version++;
+    return { ...plan, issues: this.lineInfo(l).issues };
   },
 
   newLine() { return 'ln-' + Math.random().toString(36).slice(2, 10); },
@@ -1067,6 +1102,7 @@ const Net = {
       this._openingLine = false;
       return true;
     }
+    l.awaitTrack = false;                                            // the player decides from here
     if (open && l.planned) return false;                             // still only a plan
     if (open && l.issues && l.issues.length) return false;        // failed safety inspection
     if (l.opt.open === open) return true;
@@ -1292,6 +1328,7 @@ const Net = {
       e.planned = false; e.cost = c.build;
       this.group.remove(e.vis); Lifts.dispose(e.vis); Lifts.build(e); this.group.add(e.vis);
       if (!e.issues.length && !this._buildingLine) e.opt.open = true;
+      if (e.issues.length && e.track) e.awaitTrack = true;
     } else {
       if (e.gradeDeg) {
         const op = { pts: e.dense.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2) })), half: GRADE_HALF, margin: GRADE_MARGIN };
@@ -2168,7 +2205,9 @@ const Game = {
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
       bases: Net.nodes.filter((n) => n.base).map((n) => ({ id: n.id, name: n.name })),
-      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined })),
+      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined,
+        oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
+      tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
       runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, gradeDeg: r.gradeDeg, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined })),
       trees: Terrain.treeMask(),
       earthworks: this.earthworks,
@@ -2189,7 +2228,9 @@ const Game = {
       if (l.towers) plan.customTowers = l.towers;
       plan.planned = !!l.planned;
       plan.joinWith = null; plan.line = l.line || null;
-      Net.buildLift(plan, true, l.opt, l.name);
+      plan.oldTrack = l.oldTrack || (!d.tracks && LIFT_TYPES[l.type].kind === 'surface');
+      const built = Net.buildLift(plan, true, l.opt, l.name);
+      if (l.awaitTrack) built.awaitTrack = true;
     }
     for (const r of d.runs) {
       const pts = r.points.map((p) => ({ ...p }));

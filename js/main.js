@@ -787,6 +787,7 @@ const App = {
           `${fmt(plan.len)} m · climbs ${fmt(plan.vert)} m · ${plan.towers} towers · ${fmt(cap)} skiers/h · ride ${(plan.len / T.speed / 60).toFixed(1)} min · <b>${money(plan.cost)}</b>` +
           (plan.trees ? ` <span class="dim">(incl. ${plan.trees} trees to fell)</span>` : '') +
           (plan.ok && plan.steep ? ` · <span class="warn">⚠ ${plan.steep}</span>` : '') +
+          (plan.ok && plan.rough ? ` · <span class="warn">⚠ ${plan.rough}</span>` : '') +
           (plan.ok ? ' — click to build' : ` — <span class="neg">${plan.msg}</span>`) + ' · Esc to cancel';
       }
     } else if (t === 'run') {
@@ -1803,6 +1804,22 @@ const App = {
     $('#lp-remove').hidden = false;
     if (l.planned) $('#lp-remove').textContent = 'Delete plan';
     $('#lp-pylons').hidden = l.T.kind === 'belt';
+    // the riders' track of a drag lift
+    const tr = w.secs.filter((x) => x.track), tk = tr.reduce((a, x) => a + x.track.tracks.length, 0);
+    $('#lp-track').hidden = !tr.length;
+    if (tr.length) {
+      const lean = tr.reduce((a, x) => a + x.track.lean, 0) / tk, bumps = tr.reduce((a, x) => a + x.track.bumps, 0) / tk;
+      const rough = lean >= 5 || bumps >= 5, gp = rough ? Net.gradeTrackPlan(l) : null;
+      $('#lp-track-note').innerHTML = !rough ? '<span class="ok">✓ Track graded</span> <span class="dim">· riders are pulled up the grey-blue line</span>'
+        : `<span class="${w.secs.some((x) => x.oldTrack) ? 'dim' : 'neg'}">Track: ${Math.round(lean)} m leans sideways (orange), ${Math.round(bumps)} m bumps (red)</span>` +
+          (w.secs.some((x) => x.oldTrack) ? ' <span class="dim">· built before tracks had to be graded, so it may run anyway</span>' : '');
+      $('#lp-grade').hidden = !rough;
+      if (gp) {
+        $('#lp-grade').disabled = !gp.ok;
+        $('#lp-grade').textContent = gp.later ? `🚜 Grade the track · ~${money(gp.cost)} (needs it built first)` : gp.ok ? `🚜 Grade the track · ${fmt(gp.volume)} m³ · ${money(gp.cost)}` : `🚜 ${gp.msg}`;
+        if (gp.later) $('#lp-grade').disabled = true;
+      }
+    }
   },
 
   bindLiftPanel() {
@@ -1836,6 +1853,13 @@ const App = {
       Save.write(); this.openLiftPanel(l);
     };
     $('#lp-build').onclick = () => this.buildPlan(L());
+    $('#lp-grade').onclick = () => {
+      const l = L(), r = Net.gradeTrack(l);
+      if (!r.ok) return UI.toast(r.msg);
+      UI.toast(`Graded ${l.name}'s track: ${fmt(r.volume)} m³ of earthworks for ${money(r.cost)}${r.issues.length ? `. Still failing: ${r.issues[0]}` : ''}`);
+      if (this.earthOn) this.refreshEarthworks();
+      Save.write(); this.openLiftPanel(l);
+    };
     $('#lp-move-a').onclick = () => this.startMove(L(), 'a');
     const tail = () => Net.lineInfo(L()).tail;          // a bent line's top station is on its last section
     $('#lp-move-b').onclick = () => this.startMove(tail(), 'b');

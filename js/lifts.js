@@ -594,13 +594,109 @@ const Lifts = {
     return pts;
   },
 
+  // ---------- the riders' track ----------
+  // A drag lift pulls its riders up a prepared track under the uphill rope. It has to be graded: level
+  // side to side (or riders slide off it) and free of bumps and steps (or the pull jerks them off).
+  TRACK: { step: 5, cross: 0.15, bump: 0.15, half: 2.5 },
+  trackOffsets(T) { return T.kind !== 'surface' ? [] : T.dual ? [T.gauge, -T.gauge] : [T.gauge]; },
+  // samples along each track: {x, y, z, s, bad} with bad 0 = fine, 1 = leans sideways, 2 = bump or step
+  trackCheck(T, P, a) {
+    const { step, cross, bump, half } = this.TRACK, out = { tracks: [], lean: 0, bumps: 0, worstLean: 0, worstBump: 0 };
+    if (!P.hl) return out;
+    const n = Math.max(2, Math.ceil(P.hl / step)), ds = P.hl / n;
+    for (const off of this.trackOffsets(T)) {
+      const pts = [];
+      for (let k = 0; k <= n; k++) {
+        const s = k * ds, x = a.x + P.ux * s + P.px * off, z = a.z + P.uz * s + P.pz * off;
+        const lean = Math.abs(Terrain.height(x + P.px * half, z + P.pz * half) - Terrain.height(x - P.px * half, z - P.pz * half)) / (2 * half);
+        pts.push({ x, y: Terrain.height(x, z), z, s, lean, bad: 0 });
+      }
+      const w = Math.max(1, Math.round(10 / ds));                    // grade over 10 m, compared with the next 10 m
+      for (let k = 0; k <= n; k++) {
+        const p = pts[k];
+        if (p.lean > cross) { p.bad = 1; out.worstLean = Math.max(out.worstLean, p.lean); }
+        if (k >= w && k + w <= n) {
+          const g1 = (p.y - pts[k - w].y) / (w * ds), g2 = (pts[k + w].y - p.y) / (w * ds), d = Math.abs(g2 - g1);
+          if (d > bump) { p.bad = 2; out.worstBump = Math.max(out.worstBump, d); }
+        }
+      }
+      for (const p of pts) { if (p.bad === 1) out.lean += ds; else if (p.bad === 2) out.bumps += ds; }
+      out.tracks.push(pts);
+    }
+    return out;
+  },
+  trackIssues(l, tc) {
+    if (l.oldTrack || !tc.tracks.length) return [];
+    const k = tc.tracks.length, lean = Math.round(tc.lean / k), bumps = Math.round(tc.bumps / k);
+    if (lean < 5 && bumps < 5) return [];
+    const what = [];
+    if (lean >= 5) what.push(`${lean} m of it leans sideways (up to ${Math.round(tc.worstLean * 100)}%, max ${Math.round(this.TRACK.cross * 100)}%)`);
+    if (bumps >= 5) what.push(`${bumps} m has bumps or steps (the slope changes by up to ${Math.round(tc.worstBump * 100)}% in 10 m, max ${Math.round(this.TRACK.bump * 100)}%)`);
+    return [`The riders' track isn't graded: ${what.join(' and ')}. Grade it from the lift panel, or with the Flatten tool (Even slope, Smooth).`];
+  },
+  // the track drawn on the snow: packed grey-blue where it's fine, orange where it leans, red at bumps
+  trackMesh(tc) {
+    const g = new THREE.Group(), cols = [new THREE.Color(0x7f93ad), new THREE.Color(0xff8a1a), new THREE.Color(0xe0393e)];
+    for (const pts of tc.tracks) {
+      const n = pts.length, across = 3, w = 2.2, pos = new Float32Array(n * across * 3), col = new Float32Array(n * across * 3), idx = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+        let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        const bad = pts[i].bad || (pts[i - 1] && pts[i - 1].bad) || 0, c = cols[bad];
+        for (let c2 = 0; c2 < across; c2++) {
+          const o = (c2 / (across - 1) - 0.5) * w, x = pts[i].x - dz * o, z = pts[i].z + dx * o, k = (i * across + c2) * 3;
+          pos[k] = x; pos[k + 1] = Terrain.height(x, z) + 0.12; pos[k + 2] = z;
+          col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
+        }
+      }
+      for (let i = 0; i < n - 1; i++) for (let c2 = 0; c2 < across - 1; c2++) {
+        const a = i * across + c2, b = a + 1, d = a + across, e = d + 1;
+        idx.push(a, d, b, b, d, e);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide }));
+      m.renderOrder = 2; m.userData.track = true;
+      g.add(m);
+    }
+    return g;
+  },
+  // Earthworks that grade the track: a narrow strip along it to a smoothed copy of its own profile,
+  // level side to side. Station ends keep their height.
+  trackGradeOps(l) {
+    const T = l.T, P = l.profileP, a = l.a;
+    if (!P || T.kind !== 'surface') return [];
+    const n = Math.max(2, Math.ceil(P.hl / 5)), ds = P.hl / n, off = T.dual ? 0 : T.gauge;
+    let ys = [];
+    const pts = [];
+    for (let k = 0; k <= n; k++) {
+      const s = k * ds, x = a.x + P.ux * s + P.px * off, z = a.z + P.uz * s + P.pz * off;
+      pts.push({ x, z }); ys.push(Terrain.height(x, z));
+    }
+    const ends = [ys[0], ys[n]], r = Math.max(1, Math.round(12 / ds));
+    const bumpy = (v) => { const w = Math.max(1, Math.round(10 / ds)); let m = 0; for (let k = w; k + w <= n; k++) m = Math.max(m, Math.abs((v[k + w] - v[k]) - (v[k] - v[k - w])) / (w * ds)); return m; };
+    const w10 = Math.max(1, Math.round(20 / ds)), steepest = (v) => { let m = 0; for (let k = 0; k + w10 <= n; k++) m = Math.max(m, Math.abs(v[k + w10] - v[k]) / (w10 * ds)); return m; };
+    const canEase = T.maxGrade && Math.abs(ends[1] - ends[0]) / P.hl < T.maxGrade * 0.95;   // spread a steep pitch over the gentler parts
+    for (let it = 0; it < 400 && (bumpy(ys) > this.TRACK.bump * 0.6 || (canEase && steepest(ys) > T.maxGrade * 0.97)); it++) {
+      const next = ys.slice();
+      for (let k = 1; k < n; k++) { let sum = 0, c = 0; for (let j = -r; j <= r; j++) { const q = clamp(k + j, 0, n); sum += ys[q]; c++; } next[k] = sum / c; }
+      next[0] = ends[0]; next[n] = ends[1]; ys = next;
+    }
+    const half = (T.dual ? T.gauge : 0) + Terrain.cell + 1;          // wide enough to set the grid points either side
+    return [{ pts: pts.map((p, k) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +ys[k].toFixed(2) })), half, margin: 10 }];
+  },
+
   // Surface lifts and carpets can be built on any slope, but fail inspection where it's too steep for them.
   gradeIssues(T, P) {
     if (!T.maxGrade || !P.hl) return [];
     const g = this.maxGroundGrade(P);
     if (g <= T.maxGrade) return [];
     return [`Too steep: ${Math.round(g * 100)}% in places (max ${Math.round(T.maxGrade * 100)}%).` +
-      (T.bends ? ' Bend the line across the slope (a traverse) to make it gentler.' : ' Move it to gentler ground.')];
+      (T.bends ? ' Bend the line across the slope (a traverse) to make it gentler' : ' Move it to gentler ground') +
+      (T.kind === 'surface' ? ', or grade the track to an even slope.' : '.')];
   },
   maxGroundGrade(P) {
     let g = 0;
@@ -2064,7 +2160,8 @@ const Lifts = {
     const { hl, ux, uz, px, pz, prof } = P;
     l.profileP = P;
     // automatic pylon layouts are certified; the slope is checked for every surface lift and carpet
-    l.issues = (l.customTowers ? this.inspect(T, P, a).issues : []).concat(this.gradeIssues(T, P));
+    l.track = T.kind === 'surface' ? this.trackCheck(T, P, a) : null;
+    l.issues = (l.customTowers ? this.inspect(T, P, a).issues : []).concat(this.gradeIssues(T, P), l.track ? this.trackIssues(l, l.track) : []);
     const rotY = Math.atan2(ux, uz);
     l.towers = P.towers;
     l.quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
@@ -2140,6 +2237,7 @@ const Lifts = {
       l.upPath = new Path(up);
       l.downPath = new Path(down);
     }
+    if (l.track) g.add(this.trackMesh(l.track));          // where the riders are pulled up the snow
     l.vis = g;
     if (l.planned) this.ghostify(g);
   },
@@ -2153,7 +2251,7 @@ const Lifts = {
     }
     g.traverse((o) => {
       if (o.isLine) o.material = this.M.ghostLine;
-      else if (o.isMesh) { if (o.material && !this.shared.has(o.material)) o.material.dispose(); o.material = this.M.ghost; }
+      else if (o.isMesh && !o.userData.track) { if (o.material && !this.shared.has(o.material)) o.material.dispose(); o.material = this.M.ghost; }
     });
   },
 
