@@ -5,15 +5,26 @@ A 3D ski-resort builder on real mountains, built with Three.js (vendored, no bui
 **Run:** open `index.html` in a browser. Everything is loaded with plain script tags, so double-clicking the file works.
 
 ## Resorts
+Each card in the menu shows the resort's level, its vertical drop, how much of the map is gentle enough for blue runs, and how much is cliff.
+
+**Easy**
 - **Jasná – Chopok** (Nízke Tatry)
 - **Tatranská Lomnica** (Vysoké Tatry)
+
+**Hard**
 - **Hintertuxer Gletscher** (Zillertal, Tirol): valley station at 1 500 m, up to Olperer 3 476 m
 - **Mölltaler Gletscher** (Hohe Tauern): skiers arrive at 2 200 m by the underground Gletscher Express from Innerfragant
 - **Ankogel – Mallnitz** (Hohe Tauern): from the Ankogelbahn valley station at 1 280 m
 
-Each map has its own treeline (about 1 550 m in the Tatras, about 2 000 m in the Alps), and glaciers get an icy tint. Positions of the Austrian lift stations and peaks come from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+**Expert**: steep, big mountains with little gentle ground. Expect to build in stages and to grade your blues.
+- **Chamonix – Grands Montets** (Mont Blanc massif): from Argentière at 1 250 m under the Aiguille Verte (4 122 m), with Lognan at 1 970 m and the Aiguille des Grands Montets at 3 295 m. Glaciers and 3 000 m of vertical.
+- **Engelberg – Titlis** (Uri Alps): from Engelberg at 1 000 m, via Trübsee and Stand, to Klein Titlis at 3 028 m under the Titlis (3 238 m). A second base at Brunni across the valley.
+- **St. Anton – Valluga** (Arlberg): bases in St. Anton, Nasserein and St. Christoph, with Galzig, Kapall, Rendl and the Valluga (2 811 m) above them. Almost no flat ground and few trees above 1 900 m.
+- **La Grave – La Meije** (Écrins): one base in La Grave at 1 460 m and 2 400 m of steep ground up to the Girose glacier below La Meije (3 983 m).
 
-The terrain is real elevation data (AWS Terrain Tiles, about 20 m resolution), baked into `data/<resort>.js` by `tools/fetch_dem.py`.
+Each map has its own treeline (about 1 550 m in the Tatras, 1 850–2 100 m in the Alps), and glaciers get an icy tint. Positions of the Alpine lift stations and peaks come from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+
+The terrain is real elevation data (AWS Terrain Tiles), sampled every 10 m and baked into `data/<resort>.js` by `tools/fetch_dem.py`. Saves made when the maps had 20 m cells load as before: the forest is laid out on the same 20 m grid, so felled trees stay felled. Where a hand-placed pylon line now touches a bump the old map smoothed over, those pylons are raised by up to 4 m, free of charge.
 
 ## Saving and playing on another computer
 Progress saves automatically in your browser every 20 seconds, after every change you build, at the end of each day and when you close the tab. The top bar shows when it last saved.

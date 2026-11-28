@@ -93,9 +93,12 @@ const App = {
       const save = Save.read(key), best = Save.best(key), other = conflicts[key];
       const b = document.createElement('div');
       b.className = 'card';
-      b.innerHTML = `<span class="card-name">${m.name}</span><span class="card-region">${m.region}</span>
+      const pct = (v) => `${Math.round(v * 100)} %`, g = m.grades;
+      b.innerHTML = `<span class="card-name">${m.name}${m.level ? ` <span class="card-level level-${m.level.toLowerCase()}">${m.level}</span>` : ''}</span>
+        <span class="card-region">${m.region}</span>
         <span class="card-meta">▲ ${top.name} ${top.elev} m · ${((m.w * m.cell) / 1000).toFixed(1)} × ${((m.h * m.cell) / 1000).toFixed(1)} km of real terrain` +
         (best ? ` · best: ${best.days} days` : '') + `</span>` +
+        (g ? `<span class="card-meta">${m.vertical.toLocaleString('en').replace(/,/g, ' ')} m vertical · gentle enough for blue runs: ${pct(g.blue)} · cliffs: ${pct(g.cliff)}</span>` : '') +
         (other ? `<span class="card-note">This resort was also played on another computer. Pick which progress to keep; the other is replaced.</span>` : '') +
         `<span class="card-actions">` +
         (save ? `<button class="primary" data-act="continue">Continue · Day ${save.day} · ${money(save.money)}${other ? ' (this computer)' : ''}</button>` : '') +
@@ -319,6 +322,7 @@ const App = {
     if (un && un.moved) UI.toast(`Moved ${un.moved} overlapping station${un.moved > 1 ? 's' : ''} to free ground nearby, free of charge. Footpaths connect them to their old spots.` +
       (un.reset.length ? ` ${un.reset.join(', ')} got automatic pylons again, because the hand-placed ones no longer passed inspection.` : ''));
     else UI.toast('Build a lift from a lodge (⌂) up the mountain, then draw a run back down to open the resort.');
+    if (save && Game.raised.length) UI.toast(`The mountain is now mapped every 10 m instead of 20 m. Some hand-placed pylons on ${Game.raised.join(', ')} were raised a few metres, free of charge, so the carriers clear bumps the old map smoothed over.`);
     setInterval(() => Save.write(), 20000);
     addEventListener('beforeunload', () => Save.write(true));
     // the tab going to the background (or a phone locking) may be the last chance to upload

@@ -9,17 +9,21 @@ import numpy as np
 from PIL import Image
 
 ZOOM = 14
-CELL = 20.0  # metres between grid samples
+CELL = 10.0  # metres between grid samples (zoom-14 tiles are about 6.5 m per pixel in the Alps)
+TREE_CELL = 20.0  # trees are laid out on this coarser grid, the resolution maps were first baked at,
+                  # so felled-tree masks in older saves keep pointing at the same trees
 TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.environ.get("DEM_CACHE", os.path.join(ROOT, ".dem-cache"))
 
 # Place coordinates are approximate; peaks get snapped to the summit in the DEM.
-# "real" = official elevation shown on labels (the 20 m DEM smooths sharp peaks).
+# "real" = official elevation shown on labels (the DEM smooths sharp peaks).
+# "level" = how hard the mountain is to build on (shown on the menu card with the grade shares).
 RESORTS = {
     "jasna": {
         "name": "Jasná – Chopok",
         "region": "Nízke Tatry, Slovakia",
+        "level": "Easy",
         "bbox": [48.925, 19.548, 48.992, 19.660],  # south, west, north, east
         "places": [
             {"name": "Chopok", "real": 2024, "lat": 48.9436, "lon": 19.5925, "kind": "peak"},
@@ -34,6 +38,7 @@ RESORTS = {
     "lomnica": {
         "name": "Tatranská Lomnica",
         "region": "Vysoké Tatry, Slovakia",
+        "level": "Easy",
         "bbox": [49.152, 20.170, 49.212, 20.292],
         "places": [
             {"name": "Lomnický štít", "real": 2634, "lat": 49.1953, "lon": 20.2133, "kind": "peak"},
@@ -48,6 +53,7 @@ RESORTS = {
     "hintertux": {
         "name": "Hintertuxer Gletscher",
         "region": "Zillertal, Tirol, Austria",
+        "level": "Hard",
         "bbox": [47.040, 11.632, 47.112, 11.722],
         "treeline": 2000, "glacier": 2700,
         "places": [
@@ -65,6 +71,7 @@ RESORTS = {
     "ankogel": {
         "name": "Ankogel – Mallnitz",
         "region": "Hohe Tauern, Austria",
+        "level": "Hard",
         "bbox": [47.005, 13.168, 47.062, 13.262],
         "treeline": 1950, "glacier": 2750,
         "places": [
@@ -80,6 +87,7 @@ RESORTS = {
     "moelltal": {
         "name": "Mölltaler Gletscher",
         "region": "Hohe Tauern, Austria",
+        "level": "Hard",
         "bbox": [46.995, 12.972, 47.056, 13.062],
         "treeline": 1950, "glacier": 2650,
         "places": [
@@ -91,6 +99,83 @@ RESORTS = {
             {"name": "Mittlerer Murauerkopf", "real": 2988, "lat": 47.02238, "lon": 13.04912, "kind": "peak", "snap": 120},
             # skiers arrive by the underground Gletscher Express funicular from Innerfragant
             {"name": "Gletscher Express (from Innerfragant)", "lat": 47.01601, "lon": 13.01571, "kind": "base"},
+        ],
+    },
+    # The steep ones. Coordinates of stations/peaks from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+    "grandsmontets": {
+        "name": "Chamonix – Grands Montets",
+        "region": "Mont Blanc massif, France",
+        "level": "Expert",
+        "bbox": [45.928, 6.900, 45.990, 7.008],
+        "treeline": 2050, "glacier": 2650,
+        "places": [
+            {"name": "Aiguille Verte", "real": 4122, "lat": 45.93459, "lon": 6.97002, "kind": "peak", "snap": 80},
+            {"name": "Les Droites", "real": 4000, "lat": 45.93068, "lon": 6.98931, "kind": "peak", "snap": 80},
+            {"name": "Aiguille de Chardonnet", "real": 3824, "lat": 45.96831, "lon": 7.00155, "kind": "peak", "snap": 80},
+            {"name": "Aiguille des Grands Montets", "real": 3295, "lat": 45.94820, "lon": 6.96055, "kind": "peak", "snap": 80},
+            {"name": "Aiguille à Bochard", "real": 2655, "lat": 45.94734, "lon": 6.93394, "kind": "peak", "snap": 80},
+            {"name": "Lognan", "real": 1972, "lat": 45.96882, "lon": 6.94328, "kind": "spot"},
+            {"name": "Argentière – Grands Montets", "lat": 45.97901, "lon": 6.92822, "kind": "base"},
+        ],
+    },
+    "titlis": {
+        "name": "Engelberg – Titlis",
+        "region": "Uri Alps, Switzerland",
+        "level": "Expert",
+        "bbox": [46.762, 8.370, 46.835, 8.462],
+        "treeline": 1850, "glacier": 2750,
+        "places": [
+            {"name": "Titlis", "real": 3238, "lat": 46.77203, "lon": 8.43781, "kind": "peak", "snap": 80},
+            {"name": "Gross Wendenstock", "real": 3042, "lat": 46.76159, "lon": 8.38033, "kind": "peak", "snap": 80},
+            {"name": "Reissend Nollen", "real": 3003, "lat": 46.76648, "lon": 8.40091, "kind": "peak", "snap": 80},
+            {"name": "Rotstöckli", "real": 2901, "lat": 46.77761, "lon": 8.42569, "kind": "peak", "snap": 80},
+            {"name": "Hahnen", "real": 2606, "lat": 46.82389, "lon": 8.45561, "kind": "peak", "snap": 80},
+            {"name": "Jochstock", "real": 2564, "lat": 46.77147, "lon": 8.39536, "kind": "peak", "snap": 80},
+            {"name": "Klein Titlis", "real": 3028, "lat": 46.77069, "lon": 8.42288, "kind": "spot"},
+            {"name": "Stand", "real": 2428, "lat": 46.78246, "lon": 8.41709, "kind": "spot"},
+            {"name": "Jochpass", "real": 2207, "lat": 46.77875, "lon": 8.38675, "kind": "spot"},
+            {"name": "Ristis", "real": 1606, "lat": 46.83216, "lon": 8.40732, "kind": "spot"},
+            {"name": "Trübsee", "real": 1764, "lat": 46.7905, "lon": 8.3990, "kind": "lake"},
+            {"name": "Engelberg – Titlis Xpress", "lat": 46.81622, "lon": 8.39665, "kind": "base"},
+            {"name": "Engelberg – Brunni", "lat": 46.81882, "lon": 8.41525, "kind": "base"},
+        ],
+    },
+    "stanton": {
+        "name": "St. Anton – Valluga",
+        "region": "Arlberg, Tirol, Austria",
+        "level": "Expert",
+        "bbox": [47.098, 10.192, 47.168, 10.288],
+        "treeline": 1900,
+        "places": [
+            {"name": "Valluga", "real": 2811, "lat": 47.15757, "lon": 10.21309, "kind": "peak", "snap": 80},
+            {"name": "Weißschrofenspitze", "real": 2753, "lat": 47.15613, "lon": 10.24657, "kind": "peak", "snap": 80},
+            {"name": "Roggspitze", "real": 2747, "lat": 47.16537, "lon": 10.20921, "kind": "peak", "snap": 80},
+            {"name": "Schindlerspitze", "real": 2645, "lat": 47.14946, "lon": 10.22182, "kind": "peak", "snap": 80},
+            {"name": "Vallugagrat", "real": 2650, "lat": 47.15472, "lon": 10.21313, "kind": "spot"},
+            {"name": "Galzig", "real": 2185, "lat": 47.13084, "lon": 10.23075, "kind": "spot"},
+            {"name": "Kapall", "real": 2330, "lat": 47.14827, "lon": 10.24862, "kind": "spot"},
+            {"name": "Rendl", "real": 2030, "lat": 47.10501, "lon": 10.26775, "kind": "spot"},
+            {"name": "St. Anton", "lat": 47.12823, "lon": 10.26331, "kind": "base"},
+            {"name": "Nasserein", "lat": 47.13473, "lon": 10.27279, "kind": "base"},
+            {"name": "St. Christoph", "lat": 47.12779, "lon": 10.21425, "kind": "base"},
+        ],
+    },
+    "lagrave": {
+        "name": "La Grave – La Meije",
+        "region": "Écrins, France",
+        "level": "Expert",
+        "bbox": [44.990, 6.240, 45.056, 6.336],
+        "zoom": 13,  # the zoom-14 tiles here are void (-32768) in the source; zoom 13 is about 11 m per pixel
+        "treeline": 2100, "glacier": 3000,
+        "places": [
+            {"name": "La Meije", "real": 3983, "lat": 45.00483, "lon": 6.30843, "kind": "peak", "snap": 80},
+            {"name": "Le Râteau", "real": 3809, "lat": 45.00081, "lon": 6.28294, "kind": "peak", "snap": 80},
+            {"name": "Pic de la Grave", "real": 3669, "lat": 44.99524, "lon": 6.25420, "kind": "peak", "snap": 80},
+            {"name": "Bec de l'Homme", "real": 3454, "lat": 45.01632, "lon": 6.32997, "kind": "peak", "snap": 80},
+            {"name": "Glacier de la Girose", "lat": 44.99722, "lon": 6.25046, "kind": "spot"},
+            {"name": "Col des Ruillans", "real": 3200, "lat": 45.01014, "lon": 6.26346, "kind": "spot"},
+            {"name": "Peyrou d'Amont", "real": 2400, "lat": 45.02610, "lon": 6.28906, "kind": "spot"},
+            {"name": "La Grave", "lat": 45.04433, "lon": 6.30317, "kind": "base"},
         ],
     },
 }
@@ -117,12 +202,13 @@ def get_tile(z, x, y):
 
 def build(key, cfg):
     s, w, n, e = cfg["bbox"]
-    x0, y0 = tile_xy(n, w, ZOOM)
-    x1, y1 = tile_xy(s, e, ZOOM)
+    zoom = cfg.get("zoom", ZOOM)
+    x0, y0 = tile_xy(n, w, zoom)
+    x1, y1 = tile_xy(s, e, zoom)
     tx0, ty0, tx1, ty1 = int(x0), int(y0), int(x1), int(y1)
     rows = []
     for ty in range(ty0, ty1 + 1):
-        rows.append(np.hstack([get_tile(ZOOM, tx, ty) for tx in range(tx0, tx1 + 1)]))
+        rows.append(np.hstack([get_tile(zoom, tx, ty) for tx in range(tx0, tx1 + 1)]))
     mosaic = np.vstack(rows)
 
     lat_c = math.radians((s + n) / 2)
@@ -134,7 +220,7 @@ def build(key, cfg):
     gh = int(depth_m // CELL) + 1
 
     def sample(lat, lon):
-        px, py = tile_xy(lat, lon, ZOOM)
+        px, py = tile_xy(lat, lon, zoom)
         px = (px - tx0) * 256 - 0.5
         py = (py - ty0) * 256 - 0.5
         ix, iy = int(math.floor(px)), int(math.floor(py))
@@ -149,8 +235,18 @@ def build(key, cfg):
         for i in range(gw):
             grid[j, i] = sample(lat, w + i * CELL / m_per_deg_lon)
 
+    if grid.min() < -450:  # void samples (-32768) would wreck the whole map's encoding
+        raise SystemExit(f"{key}: the source tiles have voids at zoom {zoom}; set a different 'zoom' for it")
     min_h = float(np.floor(grid.min()))
     enc = np.clip(np.round((grid - min_h) * 10), 0, 65535).astype("<u2")
+    stride = int(round(TREE_CELL / CELL))
+    tree_base = float(np.floor(grid[::stride, ::stride].min()))   # the coarse grid's own floor, as it was baked
+
+    # how much of the mountain is gentle enough for each piste grade (measured over 40 m)
+    k = int(round(20 / CELL))   # central differences k cells either side
+    sl = np.hypot(grid[k:-k, 2 * k:] - grid[k:-k, :-2 * k], grid[2 * k:, k:-k] - grid[:-2 * k, k:-k]) / (2 * k * CELL)
+    grades = {"blue": float((sl <= 0.25).mean()), "red": float(((sl > 0.25) & (sl <= 0.4)).mean()),
+              "black": float(((sl > 0.4) & (sl <= 0.9)).mean()), "cliff": float((sl > 0.9).mean())}
 
     def to_xz(lat, lon):  # metres from the NW corner: x east, z south
         return (lon - w) * m_per_deg_lon, (n - lat) * m_per_deg_lat
@@ -169,9 +265,12 @@ def build(key, cfg):
                        "elev": p.get("real") or round(float(grid[min(j, gh - 1), min(i, gw - 1)]))})
 
     out = {
-        "key": key, "name": cfg["name"], "region": cfg["region"],
+        "key": key, "name": cfg["name"], "region": cfg["region"], "level": cfg.get("level"),
         "w": gw, "h": gh, "cell": CELL, "minH": min_h, "scale": 0.1,
         "treeline": cfg.get("treeline", 1550), "glacier": cfg.get("glacier"),
+        "treeCell": TREE_CELL, "treeBase": tree_base,
+        "vertical": round(float(grid.max() - grid.min())),
+        "grades": {k: round(v, 3) for k, v in grades.items()},
         "places": places,
         "heights": base64.b64encode(enc.tobytes()).decode(),
     }
@@ -181,7 +280,8 @@ def build(key, cfg):
         f.write("window.SKI_MAPS = window.SKI_MAPS || {};\n")
         f.write(f"window.SKI_MAPS[{json.dumps(key)}] = {json.dumps(out)};\n")
     print(f"{key}: {gw}x{gh} cells, {width_m:.0f}x{depth_m:.0f} m, "
-          f"elev {grid.min():.0f}-{grid.max():.0f} m")
+          f"elev {grid.min():.0f}-{grid.max():.0f} m, "
+          + ", ".join(f"{k} {v:.0%}" for k, v in grades.items()))
     for p in places:
         print(f"   {p['name']:<20} {p['elev']} m")
 

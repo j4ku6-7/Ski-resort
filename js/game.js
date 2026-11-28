@@ -461,6 +461,39 @@ const Net = {
     return notes;
   },
 
+  // Hand-placed pylons from a save made on coarser terrain: where carriers or riders now touch a bump
+  // the old grid smoothed over, raise the pylons either side of it a metre at a time (at most MAX_RAISE),
+  // free. Kept only if that clears every touch without a new problem; otherwise the lift stays as it was.
+  clearFinerGround() {
+    const MAX_RAISE = 4, raised = [];
+    const hits = (l) => Lifts.inspect(l.T, l.profileP, l.a).samples.filter((x) => x.st === 'hit').map((x) => x.s);
+    for (const l of this.lifts) {
+      if (!l.customTowers || !l.customTowers.length || !l.profileP) continue;
+      let at = hits(l);
+      if (!at.length) continue;
+      const orig = l.customTowers.map((t) => ({ ...t })), before = new Set(l.issues), up = new Map();
+      for (let k = 0; k < MAX_RAISE * 2 && at.length; k++) {
+        const bump = new Set();
+        for (const s of at) {
+          let lo = null, hi = null;
+          for (const t of l.customTowers) {
+            if (t.s <= s && (!lo || t.s > lo.s)) lo = t;
+            if (t.s >= s && (!hi || t.s < hi.s)) hi = t;
+          }
+          for (const t of [lo, hi]) if (t && (up.get(t) || 0) < MAX_RAISE) bump.add(t);
+        }
+        if (!bump.size) break;
+        for (const t of bump) { t.h += 1; up.set(t, (up.get(t) || 0) + 1); }
+        this.rebuildLift(l);
+        at = hits(l);
+      }
+      const isHit = (m) => /hit the snow|too low over the riders/.test(m);
+      if (!at.length && l.issues.every((m) => before.has(m) || isHit(m))) raised.push(l.name);
+      else { l.customTowers = orig; this.rebuildLift(l); }
+    }
+    return raised;
+  },
+
   // keep the player's pylons when a lift end moves: same ground positions, re-measured along the new line
   reprojectTowers(l, oldA, oldDir) {
     if (!l.customTowers) return;
@@ -1688,7 +1721,7 @@ const Game = {
 
   serialize() {
     return {
-      v: 1, key: this.map.key, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
+      v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
       rep: this.rep, debtDays: this.debtDays, stats: this.stats,
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
@@ -1703,8 +1736,8 @@ const Game = {
 
   restore(d) {
     // replay terrain edits first so everything is rebuilt on the graded ground
-    for (const op of d.earthworks || []) { Terrain.applyEarthwork(op); this.earthworks.push(op); }
-    if (this.earthworks.length) Net.refreshHeights();
+    for (const op of d.earthworks || []) { Terrain.applyEarthwork(op, false); this.earthworks.push(op); }
+    if (this.earthworks.length) { Terrain.refreshMesh(); Net.refreshHeights(); }
     const byId = new Map();
     for (const b of d.bases) { const n = Net.nodes.find((x) => x.base && x.name === b.name); if (n) byId.set(b.id, n); }
     for (const n of d.nodes) byId.set(n.id, Net.addNode(n.x, n.z, n.food ? { food: { ...n.food } } : {}));
@@ -1733,6 +1766,8 @@ const Game = {
     for (const l of Net.lifts) if (l.line) Net.rebuildLift(l);   // stations need both sections to exist
     for (const l of Net.lifts) if (l.line && !Lifts.partnerBelow(l)) Net.syncLine(l);   // older saves: the bottom section sets the speed
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
+    // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
+    this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
     Net.pruneNodes();
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);

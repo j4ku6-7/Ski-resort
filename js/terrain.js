@@ -102,30 +102,60 @@ const Terrain = {
     return this.mesh;
   },
 
-  computeColors() {
-    const { nx, nz, cell: c, H } = this;
-    const col = new Float32Array(nx * nz * 3);
+  // Terrain colours (snow, forest, rock, ice) and the slope-map tint. `r` = {i0, i1, j0, j1} limits the
+  // work to the vertices in that patch of the grid (after an earthwork); without it, the whole map.
+  computeColors(r = null) {
+    const { nx, nz, cell: c, H } = this, n = nx * nz * 3;
+    if (!r || !this.baseColors) { r = { i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 }; this.baseColors = new Float32Array(n); this.slopeColors = new Float32Array(n); }
+    const col = this.baseColors;
     const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-    for (let j = 0; j < nz; j++) {
-      for (let i = 0; i < nx; i++) {
+    const tl = this.map.treeline || 1550, gl = this.map.glacier;
+    for (let j = r.j0; j <= r.j1; j++) {
+      for (let i = r.i0; i <= r.i1; i++) {
         const k = j * nx + i, y = H[k];
         const g = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * c);
         const e = this.elev(y);
         const noise = (Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1 * 0.05;
         const rock = smoothstep(0.72, 1.05, g);
-        const tl = this.map.treeline || 1550;
         const forest = 1 - smoothstep(tl - 250, tl + 100, e);
         // glaciers: flatter ground above the glacier line gets a cold blue-white tint
-        const ice = this.map.glacier ? smoothstep(this.map.glacier - 80, this.map.glacier + 120, e) * (1 - smoothstep(0.45, 0.75, g)) : 0;
-        let r = 0.95 - forest * 0.07, gr = 0.965 - forest * 0.05, b = 1.0 - forest * 0.04;
-        r = r * (1 - rock) + (0.42 + noise) * rock;
+        const ice = gl ? smoothstep(gl - 80, gl + 120, e) * (1 - smoothstep(0.45, 0.75, g)) : 0;
+        let rr = 0.95 - forest * 0.07, gr = 0.965 - forest * 0.05, b = 1.0 - forest * 0.04;
+        rr = rr * (1 - rock) + (0.42 + noise) * rock;
         gr = gr * (1 - rock) + (0.41 + noise) * rock;
         b = b * (1 - rock) + (0.43 + noise) * rock;
-        col[3 * k] = r * (1 - ice) + 0.80 * ice; col[3 * k + 1] = gr * (1 - ice) + 0.90 * ice; col[3 * k + 2] = b * (1 - ice) + 0.98 * ice;
+        col[3 * k] = rr * (1 - ice) + 0.80 * ice; col[3 * k + 1] = gr * (1 - ice) + 0.90 * ice; col[3 * k + 2] = b * (1 - ice) + 0.98 * ice;
       }
     }
-    this.baseColors = col;
-    this.slopeColors = this.makeSlopeColors(col);
+    this.makeSlopeColors(col, this.slopeColors, r);
+  },
+
+  // Vertex normals of the grid mesh in a patch: the area-weighted sum of the faces around each vertex,
+  // as three.js computes them for the whole mesh, so a patch blends in seamlessly.
+  patchNormals(r) {
+    const { nx, nz, H, cell: c } = this, N = this.mesh.geometry.attributes.normal.array;
+    for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) { const k = 3 * (j * nx + i); N[k] = N[k + 1] = N[k + 2] = 0; }
+    const add = (k, x, y, z) => {
+      const i = k % nx, j = (k - i) / nx;
+      if (i >= r.i0 && i <= r.i1 && j >= r.j0 && j <= r.j1) { N[3 * k] += x; N[3 * k + 1] += y; N[3 * k + 2] += z; }
+    };
+    // face (A, B, C): (C - B) x (A - B); the mesh's two triangles per cell are (a, cc, b) and (b, cc, d)
+    const face = (A, B, C) => {
+      const ax = (A % nx) * c, az = ((A / nx) | 0) * c, bx = (B % nx) * c, bz = ((B / nx) | 0) * c, cx = (C % nx) * c, cz = ((C / nx) | 0) * c;
+      const ux = cx - bx, uy = H[C] - H[B], uz = cz - bz, vx = ax - bx, vy = H[A] - H[B], vz = az - bz;
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      add(A, x, y, z); add(B, x, y, z); add(C, x, y, z);
+    };
+    for (let j = Math.max(0, r.j0 - 1); j <= Math.min(nz - 2, r.j1); j++) {
+      for (let i = Math.max(0, r.i0 - 1); i <= Math.min(nx - 2, r.i1); i++) {
+        const a = j * nx + i, b = a + 1, cc = a + nx, d = cc + 1;
+        face(a, cc, b); face(b, cc, d);
+      }
+    }
+    for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) {
+      const k = 3 * (j * nx + i), l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
+      N[k] /= l; N[k + 1] /= l; N[k + 2] /= l;
+    }
   },
 
   // Cut-and-fill along a graded piste. op.pts = centreline with target heights {x, z, y}.
@@ -179,7 +209,8 @@ const Terrain = {
 
   // Cut-and-fill along a graded piste. op.pts = centreline with target heights {x, z, y}.
   // Flat across the piste, blending back to natural ground over `margin`. Returns m³ moved.
-  applyEarthwork(op) {
+  // refresh = false skips rebuilding the mesh (call refreshMesh once after a batch, e.g. loading a save)
+  applyEarthwork(op, refresh = true) {
     const reach = op.half + op.margin, H = this.H;
     // trees in the zone: remember their ground height so they can follow the new surface (or be removed)
     const trees = this.trees ? this.treesNear(op.pts, reach).map((i) => {
@@ -199,37 +230,48 @@ const Terrain = {
       this.cutTrees(cut);
       this.trees.mesh.instanceMatrix.needsUpdate = true;
     }
-    this.refreshMesh();
+    if (refresh) {
+      let i0 = Infinity, i1 = -1, j0 = Infinity, j1 = -1;
+      for (const k of ew.ks) { const i = k % this.nx, j = (k - i) / this.nx; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+      if (i1 >= 0) this.refreshMesh({ i0, i1, j0, j1 });
+    }
     return volume;
   },
 
-  refreshMesh() {
+  // After the heights changed. `r` = the grid patch {i0, i1, j0, j1} that changed (all of it if omitted).
+  refreshMesh(r = null) {
     this.maxY = 0;
     for (const h of this.H) if (h > this.maxY) this.maxY = h;
     if (!this.mesh) return;
     const pos = this.mesh.geometry.attributes.position;
     for (let k = 0; k < this.H.length; k++) pos.array[3 * k + 1] = this.H[k];
     pos.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
+    if (r) {
+      // colours read neighbours up to 40 m away, normals one cell: grow the patch to cover both
+      const g = Math.max(1, Math.round(40 / this.cell)) + 1, { nx, nz } = this;
+      r = { i0: Math.max(0, r.i0 - g), i1: Math.min(nx - 1, r.i1 + g), j0: Math.max(0, r.j0 - g), j1: Math.min(nz - 1, r.j1 + g) };
+      this.patchNormals(r);
+      this.mesh.geometry.attributes.normal.needsUpdate = true;
+    } else this.mesh.geometry.computeVertexNormals();
     this.mesh.geometry.computeBoundingSphere();
-    this.computeColors();
+    this.computeColors(r);
     const attr = this.mesh.geometry.attributes.color;
     attr.array.set(this.slopeOn ? this.slopeColors : this.baseColors);
     attr.needsUpdate = true;
   },
 
   // Piste-grade overlay: blue <= 25 %, red <= 40 %, black <= 90 %, purple = too steep.
-  makeSlopeColors(base) {
-    const { nx, nz, cell: c, H } = this, out = new Float32Array(base.length);
+  makeSlopeColors(base, out, r) {
+    const { nx, nz, cell: c, H } = this;
     const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
     const tint = [[0.55, 0.72, 1.0], [1.0, 0.62, 0.6], [0.38, 0.38, 0.42], [0.62, 0.35, 0.75]];
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const d = Math.max(1, Math.round(40 / c));        // grade over 80 m, whatever the grid spacing
+    for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) {
       const k = j * nx + i;
-      const g = Math.hypot(at(i + 2, j) - at(i - 2, j), at(i, j + 2) - at(i, j - 2)) / (4 * c);
+      const g = Math.hypot(at(i + d, j) - at(i - d, j), at(i, j + d) - at(i, j - d)) / (2 * d * c);
       const t = tint[g <= 0.25 ? 0 : g <= 0.4 ? 1 : g <= 0.9 ? 2 : 3];
       for (let q = 0; q < 3; q++) out[3 * k + q] = base[3 * k + q] * 0.35 + t[q] * 0.65;
     }
-    return out;
   },
 
   // Transparent overlay of height changes: red = dug away, blue = filled up. Drawn on whichever
@@ -301,15 +343,37 @@ const Terrain = {
     return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x6d5f52, side: THREE.DoubleSide }));
   },
 
+  // The ground trees are laid out on: the untouched mountain on the coarser grid the maps were first
+  // baked at (every other sample of the fine grid lands exactly on it). Saves store felled trees by index,
+  // and the layout's random sequence depends on the ground, so this keeps older saves' forests intact.
+  treeGround() {
+    const map = this.map, s = Math.max(1, Math.round((map.treeCell || this.cell) / this.cell)), c = this.cell * s;
+    const nx = Math.floor((this.nx - 1) / s) + 1, nz = Math.floor((this.nz - 1) / s) + 1;
+    const base = map.treeBase != null ? map.treeBase : map.minH, off = Math.round((map.minH - base) / map.scale);
+    const H = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      H[j * nx + i] = (Math.round(this.H0[j * s * this.nx + i * s] / map.scale) + off) * map.scale;
+    }
+    const height = (x, z) => {
+      const fx = Math.min(Math.max(x / c, 0), nx - 1.0001);
+      const fz = Math.min(Math.max(z / c, 0), nz - 1.0001);
+      const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * nx + i;
+      return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) +
+             (H[k + nx] * (1 - tx) + H[k + nx + 1] * tx) * tz;
+    };
+    const slope = (x, z) => Math.hypot((height(x + c, z) - height(x - c, z)) / (2 * c), (height(x, z + c) - height(x, z - c)) / (2 * c));
+    return { height, slope, elev: (y) => y + base, W: (nx - 1) * c, D: (nz - 1) * c };
+  },
+
   buildTrees() {
-    const rnd = mulberry32(1234), step = 30, pts = [];
-    for (let z = step / 2; z < this.D; z += step) {
-      for (let x = step / 2; x < this.W; x += step) {
+    const rnd = mulberry32(1234), step = 30, pts = [], g = this.treeGround();
+    for (let z = step / 2; z < g.D; z += step) {
+      for (let x = step / 2; x < g.W; x += step) {
         const px = x + (rnd() - 0.5) * step * 0.9, pz = z + (rnd() - 0.5) * step * 0.9;
-        const e = this.elev(this.height(px, pz));
+        const e = g.elev(g.height(px, pz));
         const tl = this.map.treeline || 1550;
         let p = e < tl - 300 ? 0.92 : e < tl + 70 ? 0.92 * (tl + 70 - e) / 370 : 0;
-        if (this.slope(px, pz) > 0.85) p *= 0.15;
+        if (g.slope(px, pz) > 0.85) p *= 0.15;
         p *= 0.55 + 0.6 * (0.5 + 0.5 * Math.sin(px * 0.0031 + 1.3) * Math.cos(pz * 0.0027 - 0.4));
         if (rnd() < p) pts.push(px, pz, 0.7 + rnd() * 0.7);
       }
