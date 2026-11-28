@@ -1522,7 +1522,7 @@ const App = {
     ctx.lineTo(sx(hl), sy(P.ground(hl))); ctx.lineTo(sx(hl), H - v.mb); ctx.closePath();
     ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#8a9aab'; ctx.lineWidth = 1.5; ctx.stroke();
     // carrier clearance line (bottom of the chairs/cabins)
-    const insp = Lifts.inspect(T, P, l.a), hang = T.kind === 'surface' ? 0 : (T.hang || 1) * CS;
+    const insp = Lifts.inspect(T, P, l.a), hang = T.kind === 'surface' ? 0 : Lifts.hangOf(T);
     if (hang) {
       ctx.setLineDash([4, 4]); ctx.strokeStyle = '#9aa7b5'; ctx.lineWidth = 1; ctx.beginPath();
       insp.samples.forEach((p, i) => { const X = sx(p.s), Y = sy(p.y - hang); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
