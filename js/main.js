@@ -1776,13 +1776,15 @@ const App = {
         : `Remove the ${bend > 3 ? `angle station (${Math.round(bend)}°)` : 'station'} at the top of this section`;
     }
     $('#lp-speed-v').textContent = `${(Lifts.speed(l)).toFixed(1)} m/s`;
-    $('#lp-density-v').textContent = `${Math.round(l.opt.density * 100)}%`;
+    $('#lp-density-l').textContent = T.model === 'poma' ? 'Platters in the fleet' : 'Carriers on the line';
+    $('#lp-density-v').textContent = T.model === 'poma' && l.fleet ? `${l.fleet}` : `${Math.round(l.opt.density * 100)}%`;
     $('#lp-stats').innerHTML = `
       <div class="row"><span>Length / climb</span><b>${fmt(w.len)} m / ${fmt(w.vert)} m</b></div>
       <div class="row"><span>Pylons</span><b>${w.towers}${bent ? ` <small>(${w.bends} curve)</small>` : ''}${w.custom ? ' <small>(placed by you)</small>' : ''}</b></div>
       <div class="row"><span>Capacity</span><b>${fmt(Lifts.capacity(l))} skiers/h</b></div>
       <div class="row"><span>Ride time</span><b>${(w.ride / 60).toFixed(1)} min</b></div>
-      <div class="row"><span>Queue</span><b>${l.queue.length}${l.queue.length ? ` · ~${Math.round(Lifts.waitTime(l) / 60)} min` : ''}</b></div>
+      <div class="row"><span>Queue</span><b>${l.queue.length}${l.queue.length ? ` · ~${Math.round(Lifts.waitTime(l) / 60)} min` : ''}</b></div>` +
+      (T.model === 'poma' && l.fleet ? `<div class="row"><span>Platters in the magazine</span><b>${Math.floor(l.mag)} of ${l.fleet}${l.mag < 1 && l.queue.length ? ' <span class="neg">· empty, riders wait</span>' : ''}</b></div>` : '') + `
       <div class="row"><span>Rides today</span><b>${fmt(l.ridesToday)}${l.ridesYesterday != null ? ` <small>(yesterday ${fmt(l.ridesYesterday)})</small>` : ''}</b></div>` +
       (T.enclosed ? `<div class="row"><span>Riding down</span><b>${fmt(l.downsToday || 0)} today${(l.downQueue || []).length ? ` · ${l.downQueue.length} waiting at the top` : ''}</b></div>` : '') + `
       <div class="row"><span>Running cost</span><b class="neg">${money(-w.daily)}/day${l.planned ? ' <small>(once built)</small>' : ''}</b></div>`;
@@ -1804,6 +1806,19 @@ const App = {
     $('#lp-remove').hidden = false;
     if (l.planned) $('#lp-remove').textContent = 'Delete plan';
     $('#lp-pylons').hidden = l.T.kind === 'belt';
+    // what each station connects to: pistes, lifts, lodges, footpaths (add, remove, unhook)
+    if (!$('#lp-conn-box').dataset.init) { $('#lp-conn-box').dataset.init = 1; $('#lp-conn-box').open = true; }
+    const connHtml = [['a', 'Bottom station', l], ['b', 'Top station', w.tail]].map(([end, name, x]) => {
+      const items = Net.connections(x, end);
+      return `<div class="conn-end"><b>${name}</b>` +
+        (items.length ? items.map((c, i) => `<div class="conn-row"><span>${c.label}</span>` +
+          (c.kind === 'path' ? `<button data-conn="del" data-end="${end}" data-i="${i}" title="Remove this footpath">✕</button>` : '') +
+          (c.kind === 'run' ? `<button data-conn="detach" data-end="${end}" data-i="${i}" title="Unhook this piste from the station: it is cut 30 m out">unhook</button>` : '') + '</div>').join('')
+          : '<div class="conn-row neg small">nothing: skiers can\'t ' + (end === 'a' ? 'get to it' : 'leave it') + '</div>') +
+        `<button class="ghost-btn small" data-conn="add" data-end="${end}">🥾 Add a footpath to a piste, lodge or station</button></div>`;
+    }).join('');
+    if ($('#lp-conn').innerHTML !== connHtml) $('#lp-conn').innerHTML = connHtml;     // (refreshed often: keep the buttons under the pointer)
+    $('#lp-path-a').hidden = $('#lp-path-b').hidden = true;      // the connections box has the footpath buttons
     // the riders' track of a drag lift
     const tr = w.secs.filter((x) => x.track), tk = tr.reduce((a, x) => a + x.track.tracks.length, 0);
     $('#lp-track').hidden = !tr.length;
@@ -1853,6 +1868,19 @@ const App = {
       Save.write(); this.openLiftPanel(l);
     };
     $('#lp-build').onclick = () => this.buildPlan(L());
+    $('#lp-conn').onclick = (ev) => {
+      const b = ev.target.closest('[data-conn]');
+      if (!b) return;
+      const l = L(), end = b.dataset.end, x = end === 'a' ? l : Net.lineInfo(l).tail, c = Net.connections(x, end)[+b.dataset.i];
+      if (b.dataset.conn === 'add') return this.startMove(x, end, true);
+      if (b.dataset.conn === 'del' && c) { Net.removeFootpath(x[end], c.m); UI.toast('Footpath removed'); }
+      if (b.dataset.conn === 'detach' && c) {
+        const r = Net.detachRun(c.r, x[end]);
+        if (!r.ok) return UI.toast(r.msg);
+        UI.toast(`${c.r.name} no longer starts or ends at ${l.name}. Join it somewhere else with a footpath, or extend it.`);
+      }
+      Save.write(); this.refreshLiftPanel();
+    };
     $('#lp-grade').onclick = () => {
       const l = L(), r = Net.gradeTrack(l);
       if (!r.ok) return UI.toast(r.msg);

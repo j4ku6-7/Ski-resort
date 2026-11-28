@@ -772,6 +772,46 @@ const Net = {
     return fp;
   },
 
+  // Take away one footpath (between nodes a and b).
+  removeFootpath(a, b) {
+    if (!a.links.includes(b)) return { ok: false, msg: 'No footpath there' };
+    a.links = a.links.filter((x) => x !== b); b.links = b.links.filter((x) => x !== a);
+    this.paths = this.paths.filter((p) => {
+      if (!((p.a === a && p.b === b) || (p.a === b && p.b === a))) return true;
+      this.group.remove(p.vis); disposeGroup(p.vis); return false;
+    });
+    this.pruneNodes();
+    this.version++;
+    return { ok: true };
+  },
+  // Unhook a piste from a station: cut it `gap` metres out and drop the stub, so it starts (or ends)
+  // on its own there. Join it somewhere else with a footpath, or extend it.
+  detachRun(r, n, gap = 30) {
+    if (r.a !== n && r.b !== n) return { ok: false, msg: 'That piste does not start or end here' };
+    const cum = r.path.cum, L = r.path.length;
+    if (L < gap * 2 + 20) return { ok: false, msg: 'That piste is too short to unhook' };
+    let i = 1;
+    if (r.a === n) { while (i < cum.length - 2 && cum[i] < gap) i++; }
+    else { i = cum.length - 2; while (i > 1 && L - cum[i] < gap) i--; }
+    const J = this.splitRun(r, i);
+    const stub = this.runs.find((x) => (x.a === n && x.b === J) || (x.a === J && x.b === n));
+    if (stub) this.remove(stub);
+    this.version++;
+    return { ok: true, node: J };
+  },
+  // What a station connects to, for the lift panel: pistes, other lifts, lodges and footpaths.
+  connections(l, end) {
+    const n = l[end], own = this.whole(l), out = [];
+    if (n.base) out.push({ kind: 'base', label: `${n.village ? '🏘' : '🏠'} ${n.name || 'Lodge'}` });
+    for (const r of n.runs) out.push({ kind: 'run', r, label: `⛷ ${r.name} · ${DIFF[r.diff].name.toLowerCase()} ${r.a === n ? 'starts' : 'ends'} here` });
+    for (const x of n.lifts) if (!own.includes(x)) out.push({ kind: 'lift', label: `🚡 ${x.name} (${x.a === n ? 'bottom' : 'top'})` });
+    for (const m of n.links) {
+      const what = m.base ? (m.name || 'lodge') : m.lifts.length ? `${m.lifts[0].name} station` : m.runs.length ? `piste ${m.runs[0].name}` : m.food ? m.food.name : 'a junction';
+      out.push({ kind: 'path', m, label: `🥾 footpath to ${what} · ${Math.round(Math.hypot(m.x - n.x, m.z - n.z))} m` });
+    }
+    return out;
+  },
+
   // footpath between a moved station and the node it belongs to; skiers walk it freely
   linkNodes(a, b) {
     if (!a || !b || a === b || a.links.includes(b)) return;
@@ -1568,7 +1608,14 @@ const Game = {
     if (l.planned) return;
     const T = l.T, open = l.opt.open, v = Lifts.speed(l), L = l.upPath.length;
     if (!l.downQueue) { l.downQueue = []; l.downCarriers = []; }
-    if (!open && !l.carriers.length && !l.downCarriers.length) return;          // stopped
+    // a Poma's platters: the stock lives at the bottom of the line (a curve pylon launches none)
+    const poma = T.model === 'poma', pool = poma && !atCurve(l) ? l : null;
+    if (pool && !l.launch) l.launch = [];             // rope position at which each platter in use left
+    if (pool) { const f = Lifts.pomaFleet(l); if (l.mag == null || l.mag > f) l.mag = f; l.fleet = f; }
+    if (!open && !l.carriers.length && !l.downCarriers.length && !(pool && l.launch.length)) {   // stopped
+      if (pool) l.mag = l.fleet;                     // the staff put every platter back in the magazine
+      return;
+    }
     l.clock += dt;
     // each carrier passing the top station takes riders down (gondolas, funitels, 3S and trams)
     const loadDown = (offset = 0) => {
@@ -1580,7 +1627,14 @@ const Game = {
     const load = () => {
       loadDown();
       if (!open || !l.queue.length) return null;
-      const riders = l.queue.splice(0, T.seats);
+      let n = T.seats;
+      if (pool) {                                      // out of platters: the riders wait for some to come back
+        l.waitingPlatters = l.mag < 1;
+        if (l.mag < 1) return null;
+        n = Math.min(n, Math.floor(l.mag));
+      }
+      const riders = l.queue.splice(0, n);
+      if (pool) { l.mag -= riders.length; for (let k = 0; k < riders.length; k++) l.launch.push(l.dist); }
       for (const s of riders) s.state = 'lift';
       const c = { d: 0, riders }; l.carriers.push(c); l.ridesToday += riders.length;
       return c;
@@ -1601,6 +1655,10 @@ const Game = {
       while (l.dist >= l.nextD) { const c = load(); if (c) c.d = l.dist - l.nextD; l.nextD += sp; }
     }
     for (const c of l.carriers) c.d += v * dt;
+    if (pool) {                                        // a platter is back once it has gone all the way round the loop
+      const loop = Lifts.pomaLoop(l);
+      while (l.launch.length && l.dist - l.launch[0] >= loop.up + loop.down) { l.launch.shift(); l.mag = Math.min(l.fleet, l.mag + 1); }
+    }
     while (l.carriers.length && l.carriers[0].d >= L) {
       const bend = T.bends && Lifts.partnerAbove(l);           // round a curve pylon: still riding
       for (const s of l.carriers.shift().riders) {
@@ -2340,7 +2398,14 @@ const Game = {
           putCar('surfRod', p.x, top, p.z, q, len / CS);
           putCar(end, p.x, top - len, p.z, q);
         };
-        for (let d = (l.dist % sp); d < Lr; d += sp) {
+        if (T.model === 'poma') {                    // only the platters in use are on the rope
+          const k = Lr / (L || 1);
+          for (const c of l.carriers) c.riders.forEach((s, j) => {
+            const p = (j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp).at(c.d * k, TMP);
+            hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);
+          });
+          for (const r of Lifts.pomaReturning(l)) { const p = (r.line && l.downPath2 ? l.downPath2 : l.downPath).at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); }
+        } else for (let d = (l.dist % sp); d < Lr; d += sp) {
           for (const [ru, rd] of l.ropeUp2 ? [[l.ropeUp, l.downPath], [l.ropeUp2, l.downPath2]] : [[l.ropeUp, l.downPath]]) {
             let p = ru.at(d, TMP);
             hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);               // at the riders' hips

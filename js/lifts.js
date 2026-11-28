@@ -6,6 +6,7 @@ const PYLONS = {
   mgd: { name: 'Modern MGD tube', cost: 1.15, hMult: 1.15, desc: 'Conical galvanised tube with a box crossarm, catwalks along the sheave trains, a caged ladder and a maintenance gantry, like on modern 8-person gondolas.' },
   tube: { name: 'Classic tube', cost: 1, hMult: 1, desc: 'Slim single tube. Cheapest, standard height.' },
   lattice: { name: 'Lattice truss', cost: 1.5, hMult: 1.6, desc: 'Classic four-legged truss. Expensive, can be built much taller.' },
+  funitel: { name: 'Funitel tower', cost: 1.4, hMult: 1.3, desc: 'One mast on splayed feet under a wide truss beam with a railed deck. The four sheave trains hang below the beam, each outside its pair of ropes so the cabins\' carriages pass, with a catwalk under it.' },
   portal: { name: 'Portal frame', cost: 1.3, hMult: 1.25, desc: 'Two legs and a cross beam, straddling wide ropes.' },
   latticePortal: { name: 'Lattice portal', cost: 1.7, hMult: 1.6, desc: 'Two four-legged lattice towers joined by a box-truss girder, straddling the ropes. Expensive, can be built very tall.' },
   twin: { name: 'Twin-leg compression pylon', cost: 2.2, hMult: 1.1, perPylon: true, desc: 'Two box legs one behind the other along the line, under one long platform head with long sheave trains, wide walkways and a gantry over the ropes at each end: for big bends.' },
@@ -99,7 +100,7 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.2, 3.2], pylons: ['portal', 'y', 'twin', 'mgd', 'lattice'],
+    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.2, 3.2], pylons: ['funitel', 'portal', 'y', 'twin', 'mgd', 'lattice'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
@@ -171,6 +172,33 @@ const Lifts = {
     if (l.T.kind === 'tram') return 2 * ((l.upPath ? l.upPath.length : l.len) / this.speed(l) + l.T.dwell);
     // the carriers sit at a fixed spacing on the rope, so a slower rope sends them out less often
     return l.T.interval / (l.opt.density * l.opt.speed);
+  },
+  // A Poma is detachable: the platters wait in the bottom station's magazine and one is launched onto
+  // the rope only when a rider takes it. After the top they come back on the return rope. The fleet is
+  // enough for a steady stream at full stock (the "carriers" slider), but a rush can empty the magazine.
+  pomaFleet(l) {
+    const secs = Net.whole(l), v = this.speed(l);
+    const trip = secs.reduce((a, x) => a + (x.upPath ? x.upPath.length + x.downPath.length : 2 * x.len), 0) / v;
+    return Math.max(6, Math.round((trip / this.interval(l)) * l.T.seats * (0.35 + 0.45 * l.opt.density)) + 4);
+  },
+  // the platters' loop round a whole (possibly bent) line: up to the top, back down to the magazine
+  pomaLoop(l) {
+    const secs = Net.whole(l);
+    return { secs, up: secs.reduce((a, x) => a + x.upPath.length, 0), down: secs.reduce((a, x) => a + x.downPath.length, 0) };
+  },
+  // the platters coming back down section l (from the top of the line): {d along l.downPath, line}
+  pomaReturning(l) {
+    const head = Net.head(l), out = [];
+    if (!head.launch || !head.launch.length) return out;
+    const loop = this.pomaLoop(head), secs = loop.secs;
+    let from = 0;                                      // down-rope distance from the top of the line to the top of l
+    for (let k = secs.length - 1; k >= 0 && secs[k] !== l; k--) from += secs[k].downPath.length;
+    const D = l.downPath.length, two = l.T.seats > 1;
+    head.launch.forEach((d0, k) => {
+      const q = head.dist - d0 - loop.up - from;
+      if (q >= 0 && q < D) out.push({ d: q, line: two ? k % 2 : 0 });
+    });
+    return out;
   },
   capacity(l) { return l.opt.open ? (l.T.seats / this.interval(l)) * 3600 : 0; },
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
@@ -936,6 +964,15 @@ const Lifts = {
       this._spokedWheel(parts, F, [xu, H + 0.85, zF - o * 0.4], 0.85, 'x');
       this._strut(parts, 'galv', F, [xu + side * 0.35, yr, zF], [xu + side * 0.35, 0.9, zF - o * 3.2], 0.2);
       this._strut(parts, 'galv', F, [xu + side * 0.75, yr - 0.5, zF], [xu + side * 0.75, 0.6, zF - o * 2.6], 0.12);
+      // the other side of the bullwheel, where the platters come home: a post with an arm over the return
+      // rope and a guide wheel on it, so the return rope too runs in level under a wheel to the bullwheel
+      const xd = 2 * cx - xu, sd = Math.sign(xd - cx) || 1, xp = xd + sd * 1.1;
+      this._box(parts, 'concrete', F, 1.1, 0.8, 1.1, xp, -0.2, zF);
+      this._box(parts, 'galv', F, 0.45, hb, 0.45, xp, hb / 2, zF);
+      this._strut(parts, 'galv', F, [xp, hb, zF], [xd, hb, zF], 0.3);
+      this._strut(parts, 'galv', F, [xd, hb, zF], [xd, H + 0.9, zF - o * 0.4], 0.2);
+      this._spokedWheel(parts, F, [xd, H + 0.85, zF - o * 0.4], 0.85, 'x');
+      this._strut(parts, 'galv', F, [xp, hb, zF], [cx + sd * 0.5, H + 0.4, zc], 0.2);              // tied back to the drive
     }
     // operator hut beside the frame, tiled roof
     const g = T.gauge, hx = T.dual ? -(g + T.ropes[1] + 5) : -(g + 5.5), hz = zc - o * 5;
@@ -995,6 +1032,7 @@ const Lifts = {
     }
   },
   _bullwheel(parts, F, R, x, y, z) {
+    if (this._loopWheels) this._loopWheels.push({ F, R, x, y, z });     // the rope will wrap round it
     const rim = new THREE.TorusGeometry(R, 0.45, 6, 40); rim.rotateX(Math.PI / 2); rim.translate(x, y, z); parts.add('rubber', rim, F);
     this._cyl(parts, 'steel', F, 0.9, 0.9, 1.4, x, y - 0.7, z, 12);
     for (let k = 0; k < 6; k++) {
@@ -1083,7 +1121,8 @@ const Lifts = {
       t.bal[set] = bal;
       // both ropes run over sheaves, surface lifts too (the return rope needs holding up as well)
       for (const sgn of [1, -1]) (T.ropes || [0]).forEach((o, k) => {
-        const x = sgn * (T.gauge + o), bx = x + sgn * 0.55, dy = this.ropeDY(T, k);
+        // the train's frame is beside its rope, outside a pair of ropes (a funitel's carriage grips both)
+        const x = sgn * (T.gauge + o), bx = x + sgn * (o ? Math.sign(o) : 1) * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) { if (set === 'support') this._saddle(parts, FL, t, x); return; }
         if (dy) {                                          // the 3S haul rope: its own sheaves, lower down
           const c2 = centres.map(([cz, cy]) => [cz, cy + dy]), b2 = bal.map(([z, y]) => [z, y + dy]);
@@ -1180,14 +1219,14 @@ const Lifts = {
     const HL = Math.hypot(H, dz), FS = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(dz, Math.max(1, H))));
     // Portals carry their beam over the ropes (the carriers' hangers and the T-bar rods pass under it),
     // and every sheave train hangs from it on the outer side of its rope. 3S saddles still sit on a beam.
-    const overhead = (style === 'portal' || style === 'latticePortal') && !T.saddles && !p.ypair;
+    const overhead = (style === 'portal' || style === 'latticePortal' || style === 'funitel') && !T.saddles && !p.ypair;
     let topAbs = p.y + (surface ? 1.8 : 2.8);
     if (overhead && t.bal.hold) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       const bal = t.bal[set].reduce((b, q) => (Math.abs(q[0] - p.s) < Math.abs(b[0] - p.s) ? q : b));
       for (const sgn of [1, -1]) for (const [k, o] of (T.ropes || [0]).entries()) {
-        const bx = sgn * (T.gauge + o) + sgn * 0.55, dy = this.ropeDY(T, k);
+        const bx = sgn * (T.gauge + o) + sgn * (o ? Math.sign(o) : 1) * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) {                       // saddle girder on posts from the crossarm
           const x = sgn * (T.gauge + o);
           for (const ds of [-2.5, 0, 2.5]) this._strut(parts, 'galv', FL, [x, armAbs, p.s + ds], [x, t.yAt(p.s + ds) - 1.55, p.s + ds], 0.6);
@@ -1333,6 +1372,52 @@ const Lifts = {
       }
       if (surface) this._box(parts, 'steel', FS, reach * 2, 1.2, 1.6, 0, HL, 0);
       else head(FS, HL, 'steel');
+    } else if (style === 'funitel') {
+      // Funitel tower, after photos: a tapered mast between the two tracks (the cabins pass either side),
+      // four splayed struts at its foot, and on top a wide box-truss beam over all the ropes with a railed
+      // deck. The sheave trains hang from the beam (drawn above) and each has a catwalk under it.
+      const yB = ((topAbs - gy) * HL) / Math.max(1, H), D = 2.6, zf = 1.2, xr = T.gauge + ext + 1.6;
+      const rb = 1.15 + HL * 0.012, rt = 0.85;
+      this._box(parts, 'concrete', F, 6.5, 1.6, 6.5, 0, 0, 0);
+      this._cyl(parts, 'galv', FS, rt, rb, yB + 0.4, 0, -0.4, 0, 18);                              // the mast
+      ladder(FS, rb, 1.5, yB - 0.3);
+      const hf = Math.min(14, yB * 0.24);
+      for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {                              // splayed feet
+        this._strut(parts, 'galv', FS, [sx * 3.6, 0.3, sz * 3.6], [sx * rb * 0.6, hf, sz * rb * 0.6], 0.28);
+        this._box(parts, 'concrete', F, 1.4, 0.8, 1.4, sx * 3.6, 0.1, sz * 3.6);
+      }
+      for (const [ax, az, bx2, bz2] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]])   // ring tie
+        this._strut(parts, 'galv', FS, [ax * 2.5, hf * 0.3, az * 2.5], [bx2 * 2.5, hf * 0.3, bz2 * 2.5], 0.12);
+      this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);                  // head flange
+      // the truss beam: four chords, verticals and diagonals on both faces, ties across
+      for (const y of [yB, yB + D]) for (const z of [-zf, zf]) this._strut(parts, 'galv', FS, [-xr, y, z], [xr, y, z], 0.32);
+      const nb = Math.max(6, 2 * Math.round(xr / 2.4));
+      for (let k = 0; k <= nb; k++) {
+        const x = -xr + (2 * xr * k) / nb, x2 = -xr + (2 * xr * (k + 1)) / nb;
+        for (const z of [-zf, zf]) {
+          this._strut(parts, 'galv', FS, [x, yB, z], [x, yB + D, z], 0.16);
+          if (k < nb) this._strut(parts, 'galv', FS, k % 2 ? [x, yB, z] : [x, yB + D, z], k % 2 ? [x2, yB + D, z] : [x2, yB, z], 0.13);
+        }
+        this._strut(parts, 'galv', FS, [x, yB, -zf], [x, yB, zf], 0.12);
+      }
+      for (const sx of [-1, 1]) this._strut(parts, 'galv', FS, [0, yB - 1.2, 0], [sx * xr * 0.35, yB, 0], 0.3);   // knees under the beam
+      this._box(parts, 'grate', FS, xr * 2 + 0.4, 0.14, zf * 2 + 1.0, 0, yB + D + 0.1, 0);                 // deck
+      for (const z of [-(zf + 0.45), zf + 0.45]) {
+        this._strut(parts, 'galv', FS, [-xr, yB + D + 1.2, z], [xr, yB + D + 1.2, z], 0.06);
+        for (let k = 0; k <= nb; k += 2) { const x = -xr + (2 * xr * k) / nb; this._strut(parts, 'galv', FS, [x, yB + D, z], [x, yB + D + 1.2, z], 0.05); }
+      }
+      this._box(parts, 'accent', FS, 0.6, 0.45, 0.6, 0, yB + D + 0.5, 0);                              // obstruction light
+      // a catwalk under each sheave train, outside its rope, railed on the outer edge
+      for (const sgn of [1, -1]) for (const o of T.ropes || [0]) {
+        const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55;
+        const bals = Object.values(t.bal).flat(), yw = Math.min(p.y - 1.6, ...bals.map((q) => q[1] - 0.9));
+        const z0 = t.s0 - 1.2, z1 = t.s1 + 1.2, xm = bx + side * 0.75;
+        this._plank(parts, 'grate', FL, [xm, yw, z0], [xm, yw, z1], 1.5, 0.12);
+        this._strut(parts, 'galv', FL, [bx + side * 1.5, yw, z0], [bx + side * 1.5, yw + 1.1, z0], 0.05);
+        this._strut(parts, 'galv', FL, [bx + side * 1.5, yw, z1], [bx + side * 1.5, yw + 1.1, z1], 0.05);
+        this._strut(parts, 'galv', FL, [bx + side * 1.5, yw + 1.1, z0], [bx + side * 1.5, yw + 1.1, z1], 0.05);
+        for (const zz of [z0, z1]) this._strut(parts, 'galv', FL, [bx + side * 1.5, yw, zz], [bx + side * 0.2, topAbs, p.s], 0.12);   // its hangers from the beam
+      }
     } else if (style === 'portal' || style === 'latticePortal') {
       // the legs stand outside the carriers (which hang centred under each track), and a tie between
       // them only goes in below the carriers' bottoms. On a T-bar the legs stand outside the riders
@@ -1703,6 +1788,7 @@ const Lifts = {
       const lines = T.dual ? [[-(g + r2), r2, -g], [g + r2, r2, g]] : [[0, g, -g]];
       if (node.vis) node.vis.visible = false;                // an open station: no node disc on the snow
       if (drive) this._pomaDrive(parts, F, o, lines, Hs, T); else this._pomaReturn(parts, F, o, lines, Hs);
+      if (this._loopWheels) for (const [cx, r] of lines) this._loopWheels.push({ F, R: r, x: cx, y: Hs, z: o * 2 });
       this._pomaBoarding(parts, F, o, drive, lines.map((q) => q[2]), T.dual ? g + T.ropes[1] + 2.5 : g + 2.5, drive ? 10 : 2);
       return;
     }
@@ -2196,9 +2282,11 @@ const Lifts = {
       if (['mgd', 'y', 'twin', 'lattice'].includes(st) && T.kind !== 'surface') this._walkway(parts, FL, l, t, st === 'twin');
     }
     for (let i = 1; i < prof.length - 1; i++) this.pylon(parts, l, P, i, rotY, FL);
+    this._loopWheels = [];
     if (below && T.bends) this.bendPylon(parts, l, below, a);
     else if (below) this.junction(parts, l, below, a); else this.station(parts, l, a, 0, true, rotY, P);
     if (!above) this.station(parts, l, b, hl, false, rotY, P);
+    const wheels = this._loopWheels; this._loopWheels = null;
     parts.build(g, mat);
 
     // ropes: one per side, or two/three for funitels, 3S and trams
@@ -2218,6 +2306,14 @@ const Lifts = {
       const path = new THREE.CurvePath();
       for (let k = 0; k < arc.length - 1; k++) if (arc[k].distanceToSquared(arc[k + 1]) > 0.0001) path.add(new THREE.LineCurve3(arc[k], arc[k + 1]));
       if (path.curves.length) ropeParts.add('rope', new THREE.TubeGeometry(path, path.curves.length, 0.06, 5, false));
+    }
+    // round the bullwheels at both ends: the rope comes in level and wraps half way round each one
+    for (const loop of this.ropeLoops(l, P, wheels, above && !T.bends)) {
+      const pts = loop.map((p) => new THREE.Vector3(p.x, p.y, p.z));
+      g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), M.cable));
+      const path = new THREE.CurvePath();
+      for (let k = 0; k < pts.length - 1; k++) if (pts[k].distanceToSquared(pts[k + 1]) > 0.0001) path.add(new THREE.LineCurve3(pts[k], pts[k + 1]));
+      if (path.curves.length) ropeParts.add('rope', new THREE.TubeGeometry(path, path.curves.length, T.kind === 'surface' ? 0.06 : 0.15, 5, false));
     }
     ropeParts.build(g, (k) => (k === 'track' ? M.trackRope : k === 'haul' ? M.haulRope : M.ropeMesh));
     const up = this.ropeLine(P, a, 1, T.gauge), down = this.ropeLine(P, a, -1, T.gauge, T.model === 'poma').reverse();
@@ -2240,6 +2336,38 @@ const Lifts = {
     if (l.track) g.add(this.trackMesh(l.track));          // where the riders are pulled up the snow
     l.vis = g;
     if (l.planned) this.ghostify(g);
+  },
+
+  // The rope's turn round each station bullwheel of lift l (wheels as the stations drew them, in their own
+  // frames). A wheel of radius R centred at lateral offset c takes the ropes at c ± R (a funitel's pairs
+  // at R ± their offset): straight in from the line's end to the wheel, then half way round it.
+  // topJunction: the top is an angle/mid-station drawn by the section above, its bullwheel 10 m past the node.
+  ropeLoops(l, P, wheels, topJunction) {
+    const T = l.T, a = l.a, out = [], v = new THREE.Vector3();
+    if (T.kind === 'tram' || T.saddles || T.kind === 'belt') return out;
+    const list = wheels.map((w) => {
+      v.set(w.x, w.y, w.z).applyMatrix4(w.F);
+      const dx = v.x - a.x, dz = v.z - a.z;
+      return { s: dx * P.ux + dz * P.uz, off: dx * P.px + dz * P.pz, y: v.y, R: w.R };
+    }).filter((w) => w.s <= 1 || w.s >= P.hl - 1);
+    if (topJunction) list.push({ s: P.hl + 10, off: 0, y: l.b.y + T.towerH, R: T.gauge });
+    const W = (s, off, y) => ({ x: a.x + P.ux * s + P.px * off, y, z: a.z + P.uz * s + P.pz * off });
+    for (const w of list) {
+      const top = w.s > P.hl / 2, sEnd = top ? P.hl : 0, dir = top ? 1 : -1;
+      const yEnd = (top ? P.prof[P.prof.length - 1] : P.prof[0]).y;
+      const radii = T.model === 'poma' ? [w.R] : (T.ropes || [0]).map((o) => w.R + o);
+      for (const r of radii) {
+        if (r <= 0.2) continue;
+        const pts = [W(sEnd, w.off + r, yEnd)];
+        for (let k = 0; k <= 16; k++) {
+          const f = (k / 16) * Math.PI;
+          pts.push(W(w.s + dir * r * Math.sin(f), w.off + r * Math.cos(f), w.y));
+        }
+        pts.push(W(sEnd, w.off - r, yEnd));
+        out.push(pts);
+      }
+    }
+    return out;
   },
 
   // blueprint look for planned lifts

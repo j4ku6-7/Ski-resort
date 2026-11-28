@@ -251,3 +251,11 @@ h1 { font-size: 56px; margin: 0; letter-spacing: -1px; }
 .label.base.village { background: #3c6e47; }
 .label.view { background: rgba(200,140,20,.85); color: #fff; }
 .label.view.far { background: rgba(20,28,40,.45); }
+
+#lp-conn-box { margin: 8px 0; font-size: 13px; }
+#lp-conn-box summary { cursor: pointer; font-weight: 600; }
+.conn-end { margin: 6px 0 8px; }
+.conn-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 2px 0; border-bottom: 1px solid #eef1f5; }
+.conn-row button { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 12px; cursor: pointer; }
+.conn-end .ghost-btn { margin-top: 4px; width: 100%; }
+#lp-track { margin: 6px 0; }
