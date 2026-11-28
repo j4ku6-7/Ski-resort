@@ -113,9 +113,10 @@
 
   <div id="flat-options" class="side-panel" hidden>
     <b>Earthworks brush</b>
-    <div class="presets" id="flat-modes"><button data-flat="level">⬌ Level</button><button data-flat="slope">⟋ Even slope</button><button data-flat="smooth">〰 Smooth</button></div>
+    <div class="presets" id="flat-modes"><button data-flat="level">⬌ Level</button><button data-flat="slope">⟋ Even slope</button><button data-flat="smooth">〰 Smooth</button><button data-flat="track">🚜 Lift track</button></div>
     <p class="dim small" id="flat-note"></p>
-    <p class="dim small">Brush size: [ and ]. Earthworks cost €0.50 per m³; trees in the way are felled.</p>
+    <label class="slider" id="flat-size-row">Brush <input type="range" id="flat-size" min="0" max="12" step="1"><span id="flat-size-v"></span></label>
+    <p class="dim small">Brush size: this slider, or [ and ]. Earthworks cost €0.50 per m³; trees in the way are felled.</p>
   </div>
 
   <div id="lift-panel" class="side-panel" hidden>

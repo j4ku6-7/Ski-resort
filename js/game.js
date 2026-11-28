@@ -553,10 +553,10 @@ const Net = {
   // Hand-placed pylons from a save made on coarser terrain: where carriers or riders now touch a bump
   // the old grid smoothed over, raise the pylons either side of it a metre at a time (at most MAX_RAISE),
   // free. Kept only if that clears every touch without a new problem; otherwise the lift stays as it was.
-  clearFinerGround() {
+  clearFinerGround(only = null) {
     const MAX_RAISE = 4, raised = [];
     const hits = (l) => Lifts.inspect(l.T, l.profileP, l.a).samples.filter((x) => x.st === 'hit').map((x) => x.s);
-    for (const l of this.lifts) {
+    for (const l of only || this.lifts) {
       if (!l.customTowers || !l.customTowers.length || !l.profileP) continue;
       let at = hits(l);
       if (!at.length) continue;
@@ -912,7 +912,6 @@ const Net = {
     const ops = this.whole(l).flatMap((x) => Lifts.trackGradeOps(x));
     let volume = 0, cost = 0, trees = 0;
     for (const op of ops) { const p = this.flattenPlan(op); volume += p.volume; cost += p.cost; trees += p.trees; }
-    if (l.planned) return { ok: ops.length > 0, ops, volume, cost, trees, later: true };
     const out = { ops, volume, cost, trees, ok: false };
     if (!ops.length) return { ...out, msg: 'This lift has no track to grade' };
     if (volume < 1) return { ...out, msg: 'The track is already graded' };
@@ -921,13 +920,16 @@ const Net = {
   },
   gradeTrack(l) {
     const plan = this.gradeTrackPlan(l);
-    if (!plan.ok || plan.later) return plan;
+    if (!plan.ok) return plan;
     for (const op of plan.ops) { Terrain.clearTrees(op.pts, op.half); Terrain.applyEarthwork(op); Game.earthworks.push(op); }
     Game.spend(plan.cost);
     for (const x of this.whole(l)) { x.oldTrack = false; if (!x.opt.open) x.awaitTrack = true; }
     this.refreshHeights();
+    // filling the track can bring the ground up under hand-placed pylons' rope: lift them clear (up to 4 m)
+    const raised = this.clearFinerGround(this.whole(l));
+    if (raised.length && l.awaitTrack && !this.lineInfo(l).issues.length) { for (const x of this.whole(l)) x.awaitTrack = false; this.setLiftOpen(l, true); }
     this.version++;
-    return { ...plan, issues: this.lineInfo(l).issues };
+    return { ...plan, raised, issues: this.lineInfo(l).issues };
   },
 
   newLine() { return 'ln-' + Math.random().toString(36).slice(2, 10); },

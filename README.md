@@ -194,7 +194,8 @@ Keys: `1`–`7` pick tools, `H` toggles height lines (a thin line every 50 m, bo
 - **Level:** drag to level the ground to the height where you start, or click to level one spot to the height under the cursor.
 - **Even slope:** drag along a line: the ground becomes one even ramp from the height where you start to the height where you let go. Use it for a drag lift's track.
 - **Smooth:** drag or click over bumps and steps to shave them off and fill them in. The hill keeps its overall slope; go over it again to smooth more.
+- **🚜 Lift track:** point at a T-bar or Poma (the earthworks are previewed, with the price) and click: its whole riders' track is graded in one go, the same as **Grade the track** in its panel. Works on planned lifts too. If the new ground comes too close under hand-placed pylons, they are raised (up to 4 m) to keep the rope clear.
 
-`[` `]` change the brush size. While you drag, the terrain shows what will be dug away (red) and filled (blue), with the volume and price. It costs €0.50 per m³ plus €150 per tree in the levelled area. Stations, runs and lifts on the ground follow the new surface, and the work is saved with the other earthworks.
+The brush goes from 8 m to 120 m: use the slider in the Flatten panel or `[` `]`. Small brushes (8–15 m) suit a lift track. While you drag, the terrain shows what will be dug away (red) and filled (blue), with the volume and price. It costs €0.50 per m³ plus €150 per tree in the levelled area. Stations, runs and lifts on the ground follow the new surface, and the work is saved with the other earthworks.
 
 **Trees:** felling costs €150 per tree, and runs and lifts through forest include that cost. Clear more than 10% of the forest and the views suffer, so fewer visitors come. Use the Cut trees tool to clear areas by hand.

@@ -453,7 +453,7 @@ const App = {
         this.edit.sel = this.edit.hover; this.stroke = { pylon: this.edit.hover }; this.controls.enabled = false; this.drawPylonOverlay();
       } else if (e.button === 0 && (this.tool === 'run' || this.tool === 'cut') && this.hover) {
         this.stroke = { cut: 0, last: null }; this.controls.enabled = false;
-      } else if (e.button === 0 && this.tool === 'flatten' && this.hover) {
+      } else if (e.button === 0 && this.tool === 'flatten' && this.hover && this.flatMode !== 'track') {
         const h = this.hover;
         this.stroke = { flat: { y: Terrain.height(h.x, h.z), pts: [{ x: h.x, z: h.z }] } }; this.controls.enabled = false; this.flatPlan = null;
       }
@@ -538,8 +538,7 @@ const App = {
       const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten' };
       if (keys[e.key]) this.setTool(keys[e.key]);
       else if (e.key === '[' || e.key === ']') {
-        this.brush = clamp(this.brush + (e.key === ']' ? 10 : -10), 20, 120);
-        this.brushRing.scale.setScalar(this.brush); this.updateHover();
+        this.setBrush(e.key === ']' ? 1 : -1);
       }
       else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l; this.setTool('select'); if (l) this.openLiftPanel(l); } else if (this.tool === 'station') { this.stationLift = null; this.bend = null; this.liftLine.visible = false; this.setTool('select'); } else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
       else if (e.key === 'Enter') this.finishRun();
@@ -549,11 +548,22 @@ const App = {
     });
   },
 
+  // brush sizes (m): small ones for a lift track, big ones for platforms and clearings
+  BRUSHES: [8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120],
+  setBrush(step, index = null) {
+    const B = this.BRUSHES, k = index != null ? index : clamp(B.findIndex((b) => b >= this.brush) + step, 0, B.length - 1);
+    this.brush = B[k];
+    this.brushRing.scale.setScalar(this.brush);
+    if ($('#flat-size')) { $('#flat-size').value = k; $('#flat-size-v').textContent = `${this.brush} m`; }
+    this.updateHover();
+  },
+
   setTool(t) {
     if (this.edit && t !== 'pylons') this.cancelPylons();
     if (this.moving && t !== 'move') this.endMove();
     if (t !== 'lift' && this.liftLine) this.liftLine.visible = false;   // the station tool draws its own preview
     this.tool = t;
+    this.trackPick = null;
     this.draft = t === 'lift' ? { a: null } : t === 'run' ? { pts: [] } : null;
     $('#lift-types').hidden = t !== 'lift';
     $('#food-types').hidden = t !== 'food';
@@ -712,6 +722,23 @@ const App = {
     $('#grade-it').hidden = true;
     if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift for its options.';
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
+    else if (t === 'flatten' && this.flatMode === 'track') {
+      // pick the drag lift under the pointer and show what grading its track takes
+      const e = h && Net.edgeNear(h.x, h.z), l = e && e.kind === 'lift' && e.T.kind === 'surface' ? Net.head(e) : null;
+      if (l !== this.trackPick) {
+        this.trackPick = l; this.clearEarthPreview(false);
+        this.trackPlan = l ? Net.gradeTrackPlan(l) : null;
+        if (this.trackPlan && this.trackPlan.ops.length) {
+          const m = new Map();
+          for (const op of this.trackPlan.ops) { const ew = Terrain.computeEarthwork(op); ew.ks.forEach((k, n) => m.set(k, (m.get(k) || 0) + ew.dhs[n])); }
+          this.earthMesh = Terrain.earthOverlay(m); this.scene.add(this.earthMesh);
+        }
+      }
+      const tp = this.trackPlan, w = l && Net.lineInfo(l);
+      hint = !l ? '<b>Lift track</b>: point at a T-bar or Poma to grade its riders\' track in one go.'
+        : `<b>${l.name}</b>: ${w.issues.some((i) => i.includes('track')) ? '<span class="warn">track not graded</span>' : 'track passes'} · ` +
+          (tp.ok ? `${fmt(tp.volume)} m³ of earthworks${tp.trees ? ` · ${tp.trees} trees` : ''} · <b>${money(tp.cost)}</b> · click to grade it` : `<span class="neg">${tp.msg}</span>`);
+    }
     else if (t === 'flatten') {
       const fs = this.stroke && this.stroke.flat, fp = this.flatPlan;
       const doing = this.flatMode === 'smooth' ? '<b>Smoothing</b>' : this.flatMode === 'slope' && fp ? `Even slope <b>${fmt(Terrain.elev(fs.y))} → ${fmt(Terrain.elev(fp.op.pts[fp.op.pts.length - 1].y))} m</b>` : fs ? `Levelling to <b>${fmt(Terrain.elev(fs.y))} m</b>` : '';
@@ -846,6 +873,15 @@ const App = {
       const f = Net.foodNear(h.x, h.z), name = f.food.name, refund = FOOD_TYPES[f.food.type].cost * 0.5;
       UI.ask(`Remove ${name}?`, `<p>The ${FOOD_TYPES[f.food.type].name.toLowerCase()} is demolished and you get back ${money(refund)}, half of what it cost.</p><p class="danger">This can't be undone.</p>`,
         'Remove', () => { if (!Net.nodes.includes(f)) return; Net.removeFood(f); UI.toast(`Removed ${name}. Refund ${money(refund)}`); Save.write(); this.updateHover(); });
+    } else if (t === 'flatten' && h && this.flatMode === 'track') {
+      const l = this.trackPick;
+      if (!l) return UI.toast('Point at a T-bar or Poma');
+      const r = Net.gradeTrack(l);
+      if (!r.ok) return UI.toast(r.msg);
+      this.trackPick = null; this.clearEarthPreview();
+      UI.toast(`Graded ${l.name}'s track: ${fmt(r.volume)} m³ of earthworks for ${money(r.cost)}${r.raised.length ? '; some pylons were raised to keep the rope clear' : ''}${r.issues.length ? `. Still failing: ${r.issues[0]}` : '. It passes.'}`);
+      if (this.earthOn) this.refreshEarthworks();
+      Save.write(); this.updateHover();
     } else if (t === 'flatten' && h) {
       this.applyFlatten({ y: Terrain.height(h.x, h.z), pts: [{ x: h.x, z: h.z }] });
     } else if (t === 'food') {
@@ -1033,12 +1069,17 @@ const App = {
       level: 'Drag to level the ground to the height where you start (or click one spot). For station platforms and flat tracks.',
       slope: 'Drag along a line: the ground becomes one even ramp from the height where you start to the height where you let go. Use it on a surface lift\'s track.',
       smooth: 'Drag over bumps and steps: they are shaved off and filled in, and the hill keeps its overall slope. Go over it again to smooth more.',
+      track: 'Point at a T-bar or Poma and click: its whole riders\' track is graded in one go, level side to side and without bumps, along a strip just wide enough for it.',
     };
     const sync = () => {
       for (const b of document.querySelectorAll('[data-flat]')) b.classList.toggle('active', b.dataset.flat === this.flatMode);
       $('#flat-note').textContent = notes[this.flatMode];
+      $('#flat-size-row').hidden = this.flatMode === 'track';
+      this.trackPick = null; this.clearEarthPreview();
       this.updateHover();
     };
+    $('#flat-size').oninput = (e) => this.setBrush(0, +e.target.value);
+    this.setBrush(0, this.BRUSHES.indexOf(this.brush) >= 0 ? this.BRUSHES.indexOf(this.brush) : 7);
     this.flatMode = 'level';
     for (const b of document.querySelectorAll('[data-flat]')) b.onclick = () => { this.flatMode = b.dataset.flat; sync(); };
     sync();
@@ -1831,8 +1872,7 @@ const App = {
       $('#lp-grade').hidden = !rough;
       if (gp) {
         $('#lp-grade').disabled = !gp.ok;
-        $('#lp-grade').textContent = gp.later ? `🚜 Grade the track · ~${money(gp.cost)} (needs it built first)` : gp.ok ? `🚜 Grade the track · ${fmt(gp.volume)} m³ · ${money(gp.cost)}` : `🚜 ${gp.msg}`;
-        if (gp.later) $('#lp-grade').disabled = true;
+        $('#lp-grade').textContent = gp.ok ? `🚜 Grade the track · ${fmt(gp.volume)} m³ · ${money(gp.cost)}` : `🚜 ${gp.msg}`;
       }
     }
   },
@@ -1884,7 +1924,7 @@ const App = {
     $('#lp-grade').onclick = () => {
       const l = L(), r = Net.gradeTrack(l);
       if (!r.ok) return UI.toast(r.msg);
-      UI.toast(`Graded ${l.name}'s track: ${fmt(r.volume)} m³ of earthworks for ${money(r.cost)}${r.issues.length ? `. Still failing: ${r.issues[0]}` : ''}`);
+      UI.toast(`Graded ${l.name}'s track: ${fmt(r.volume)} m³ of earthworks for ${money(r.cost)}${r.raised.length ? '; some pylons were raised to keep the rope clear' : ''}${r.issues.length ? `. Still failing: ${r.issues[0]}` : ''}`);
       if (this.earthOn) this.refreshEarthworks();
       Save.write(); this.openLiftPanel(l);
     };
