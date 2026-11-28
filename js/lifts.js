@@ -7,7 +7,7 @@ const PYLONS = {
   tube: { name: 'Classic tube', cost: 1, hMult: 1, desc: 'Slim single tube. Cheapest, standard height.' },
   lattice: { name: 'Lattice truss', cost: 1.5, hMult: 1.6, desc: 'Classic four-legged truss. Expensive, can be built much taller.' },
   funitel: { name: 'Funitel: tube mast on splayed feet', cost: 1.4, hMult: 1.3, desc: 'After Palisades Tahoe: a round mast on four splayed struts under a wide truss beam with a railed deck; the sheave trains hang below the beam, each outside its pair of ropes, with a catwalk.' },
-  funitelJasna: { name: 'Funitel: tube mast, flared head', cost: 1.35, hMult: 1.25, desc: 'After Jasná: a plain round mast with a ladder, flaring into a wedge head under a box beam with a V-truss and railings on top; the sheave trains hang close under the beam on short hangers, with railed catwalks.' },
+  funitelJasna: { name: 'Funitel: tube mast, flared head', cost: 1.35, hMult: 1.25, desc: 'After Jasná: a plain round mast with a ladder, flaring into a wedge head under a box beam; on it a deep truss with a big inverted V in each half, railings and red end markers. The sheave trains hang close under the beam on short box posts, with railed catwalks.' },
   funitelLattice: { name: 'Funitel: lattice tower', cost: 1.6, hMult: 1.6, desc: 'After Val Thorens: a white four-legged lattice tower, wide at the foot and narrow at the top, with a railed platform part way up, under a truss beam with a deck; the sheave trains hang below it with catwalks. Can be built very tall.' },
   funitelBox: { name: 'Funitel: box-leg A tower', cost: 1.5, hMult: 1.4, desc: 'After Val Thorens: two box legs leaning together across the line, cross-braced low down and joined by a panel and a head box, under a deep truss beam; the sheave trains hang below it in cage frames.' },
   portal: { name: 'Portal frame', cost: 1.3, hMult: 1.25, desc: 'Two legs and a cross beam, straddling wide ropes.' },
@@ -741,7 +741,7 @@ const Lifts = {
     const lam = (c, o = {}) => new THREE.MeshLambertMaterial(Object.assign({ color: c }, o));
     this.M = {
       steel: lam(0x7b828b), dark: lam(0x2b2f35), rubber: lam(0x1a1c20), concrete: lam(0xb4afa6), roof: lam(0x3d434b),
-      wood: lam(0x9a6a3c), wall: lam(0xe9e4da), edge: lam(0xf2c230), stone: lam(0x8e8a83), frame: lam(0xc9ccd0),
+      wood: lam(0x9a6a3c), wall: lam(0xe9e4da), edge: lam(0xf2c230), marker: lam(0xc8322b), stone: lam(0x8e8a83), frame: lam(0xc9ccd0),
       hood: lam(0x4b5f9e, { transparent: true, opacity: 0.78, side: THREE.DoubleSide }), belt: lam(0x2a2d31), galv: lam(0xa9b1b8), grate: lam(0x6f767d), rust: lam(0x6e4a32),
       glass: lam(0x9fd0ff, { transparent: true, opacity: 0.35, depthWrite: false }),
       glassy: lam(0x9fc7ff, { transparent: true, opacity: 0.55 }),
@@ -1235,7 +1235,7 @@ const Lifts = {
     const overhead = (style === 'portal' || style === 'latticePortal' || funi) && !T.saddles && !p.ypair;
     let topAbs = p.y + (surface ? 1.8 : 2.8);
     if (overhead && t.bal.hold) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
-    if (funi) topAbs = Math.max(topAbs, t.yAt(p.s) + this._funiGirderUp(t) + 1.0);   // the trains' girders hang under the beam
+    if (funi) topAbs = Math.max(topAbs, t.yAt(p.s) + this._funiGirderUp(t) + (style === 'funitelJasna' ? 1.6 : 1.0));   // the trains' girders hang under the beam
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       const bal = t.bal[set].reduce((b, q) => (Math.abs(q[0] - p.s) < Math.abs(b[0] - p.s) ? q : b));
@@ -1445,18 +1445,18 @@ const Lifts = {
       for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * 3.4, hf * 0.3, az * 3.4], [bx * 3.4, hf * 0.3, bz * 3.4], 0.14);
       this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);
     } else if (style === 'funitelJasna') {
-      const r = 1.5 + HL * 0.008;
+      // after the Jasná photo: the mast is about a tenth of the beam's length across, and its top flares
+      // into a wedge about 4 m wide and 5 m tall that carries the middle of the beam
+      const r = 1.35 + HL * 0.006, yH = yB - 5;
       this._box(parts, 'concrete', F, 4.5, 1.6, 4.5, 0, 0, 0);
       this._cyl(parts, 'galv', FS, r + 0.35, r + 0.35, 0.5, 0, 0.8, 0, 18);                // base flange
-      const yH = yB - 4.5;                                                                   // where the head starts
       this._cyl(parts, 'galv', FS, r, r, yH - 1, 0, 1, 0, 18);
-      for (let y = 8; y < yH - 2; y += 9) this._cyl(parts, 'galv', FS, r + 0.12, r + 0.12, 0.25, 0, y, 0, 18);   // flange rings
-      ladder(FS, r, 1.5, yH);
-      // wedge head: a solid trapezoid flaring from the mast out under the beam
-      const wedge = new THREE.CylinderGeometry(3.6 * Math.SQRT2, r * Math.SQRT2, yB - yH, 4, 1);
-      wedge.rotateY(Math.PI / 4); wedge.scale(1, 1, 0.4); wedge.translate(0, (yH + yB) / 2, 0);
+      for (let y = 9; y < yH - 2; y += 12) this._cyl(parts, 'galv', FS, r + 0.1, r + 0.1, 0.3, 0, y, 0, 18);   // flange joints
+      ladder(FS, r, 1.5, yB - 0.2);
+      const wt = r * 1.65, wedge = new THREE.CylinderGeometry(wt * Math.SQRT2, r * Math.SQRT2, yB - yH, 4, 1);
+      wedge.rotateY(Math.PI / 4); wedge.scale(1, 1, 0.6); wedge.translate(0, (yH + yB) / 2, 0);
       parts.add('galv', wedge, FS);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) this._bar(parts, 'dark', FS, [sx * r * 0.95, yH + 0.1, sz * r * 0.42], [sx * 3.55, yB - 0.05, sz * 1.43], 0.06, 0.06);   // edges
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) this._bar(parts, 'dark', FS, [sx * r * 0.97, yH + 0.05, sz * r * 0.6], [sx * wt * 0.99, yB - 0.05, sz * wt * 0.6], 0.07, 0.07);   // edges
     } else if (style === 'funitelLattice') {
       const wb = Math.max(3, HL * 0.17), wt = 1.4, segs = Math.max(3, Math.ceil(yB / 6)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
       const corner = (u, sx, sz) => { const w = wb + (wt - wb) * Math.pow(u, 0.8); return [sx * w, yB * u, sz * w * 0.8]; };
@@ -1496,22 +1496,28 @@ const Lifts = {
     }
     // ---- the beam ----
     if (style === 'funitelJasna') {
-      // box beam with the deck on it, a V-truss and railings above
-      const D = 3.4;
-      this._box(parts, 'galv', FS, xr * 2 + 0.4, 1.3, zf * 2 + 0.6, 0, yB + 0.65, 0);         // deep box beam
-      this._box(parts, 'grate', FS, xr * 2, 0.1, zf * 2 + 0.5, 0, yB + 1.35, 0);
+      // after the photo: a box beam with the deck on it; above it, front and back, a truss about a sixth
+      // as deep as the beam is long: posts at the ends, a double post over the mast, and in each half one
+      // big inverted V of flat plates whose apex is a little nearer the middle. Railings run along the
+      // deck inside the truss, and red markers sit on the top chord's ends.
+      const D = Math.max(4, xr * 0.32), bh = 1.0, yd = yB + bh;
+      this._box(parts, 'galv', FS, xr * 2 + 0.6, bh, zf * 2 + 0.4, 0, yB + bh / 2, 0);                 // box beam
+      this._box(parts, 'galv', FS, xr * 2 + 0.6, 0.12, zf * 2 + 0.6, 0, yB + 0.06, 0);                  // its lower flange
+      this._box(parts, 'grate', FS, xr * 2 + 0.4, 0.08, zf * 2 + 0.3, 0, yd + 0.04, 0);                  // deck
+      const plate = (a, b) => this._bar(parts, 'galv', FS, a, b, 0.5, 0.22);
       for (const z of [-zf, zf]) {
-        strut([-xr, yB + D, z], [xr, yB + D, z], 0.62);                                         // top chord
-        const n = 6;
-        for (let k = 0; k < n; k++) {
-          const x0 = -xr + (2 * xr * k) / n, x1 = -xr + (2 * xr * (k + 1)) / n, xm = (x0 + x1) / 2;
-          strut([xm, yB + 1.3, z], [x0, yB + D, z], 0.46); strut([xm, yB + 1.3, z], [x1, yB + D, z], 0.46);
+        this._bar(parts, 'galv', FS, [-xr - 0.3, yd + D, z], [xr + 0.3, yd + D, z], 0.42, 0.42);       // top chord
+        for (const x of [-xr, -0.45, 0.45, xr]) this._bar(parts, 'galv', FS, [x, yd, z], [x, yd + D, z], 0.42, 0.32);   // posts
+        for (const sx of [-1, 1]) {
+          const apex = [sx * xr * 0.42, yd + D - 0.2, z];
+          plate([sx * xr * 0.9, yd, z], apex); plate([sx * 0.9, yd, z], apex);
         }
-        for (const x of [-xr, xr]) strut([x, yB + 1.3, z], [x, yB + D, z], 0.55);
-        strut([-xr, yB + 2.0, z * 1.05], [xr, yB + 2.0, z * 1.05], 0.05);                    // railing
+        for (const h of [0.55, 1.1]) this._strut(parts, 'galv', FS, [-xr, yd + h, z * 0.8], [xr, yd + h, z * 0.8], 0.06);   // railings
       }
-      for (const x of [-xr, -xr / 3, xr / 3, xr]) strut([x, yB + D, -zf], [x, yB + D, zf], 0.4);
-      this._box(parts, 'accent', FS, 0.5, 0.4, 0.5, 0, yB + D + 0.3, 0);
+      for (const x of [-xr, -xr * 0.42, 0, xr * 0.42, xr]) this._strut(parts, 'galv', FS, [x, yd + D, -zf], [x, yd + D, zf], 0.3);   // ties over the deck
+      for (const sx of [-1, 1]) this._box(parts, 'marker', FS, 0.8, 0.55, 0.6, sx * (xr - 0.5), yd + D - 0.45, -zf);   // red markers
+      this._box(parts, 'dark', FS, 0.7, 0.6, 0.7, 0, yd + D + 0.5, 0);                                  // camera / light box
+      this._strut(parts, 'galv', FS, [0, yd + D, 0], [0, yd + D + 0.3, 0], 0.15);
     } else {
       const D = style === 'funitelBox' ? 3.2 : 2.6;
       for (const y of [yB, yB + D]) for (const z of [-zf, zf]) strut([-xr, y, z], [xr, y, z], 0.62);   // chords
@@ -1555,6 +1561,10 @@ const Lifts = {
         if (style === 'funitelBox') this._strut(parts, K, FL, [bx, G(z), z], [xo, C(z) + 1.1, z], 0.16);   // cage diagonals
       }
       const zm = p.s, gm = G(zm);
+      if (style === 'funitelJasna') {                                                               // two short box posts, front and back of the beam
+        for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, G(zm + dz), zm + dz], 0.6, 0.6);
+        continue;
+      }
       this._strut(parts, K, FL, [bx, topAbs, zm], [bx, gm, zm], 0.7);                                 // main hanger
       for (const dz of [-1, 1]) this._strut(parts, K, FL, [bx, topAbs, zm + dz * 1.1], [bx, G(zm + dz * 3.5), zm + dz * 3.5], 0.36);
     }

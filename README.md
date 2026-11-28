@@ -127,7 +127,7 @@ To move a save without the server:
 
    **Funitel towers**, each after a photo. All have a wide beam over the four ropes. Each sheave train hangs from its own girder, which follows the train's curve just above it, outside its pair of ropes (so the carriage that grips both passes between them), with a post down to every rocker; a railed catwalk follows the same curve underneath:
    - **Tube mast on splayed feet** (Palisades Tahoe, the default): a round mast on four splayed struts under a box-truss beam with a railed deck.
-   - **Tube mast, flared head** (Jasná): a plain round mast with flange rings and a ladder, flaring into a solid wedge head under a box beam with a V-truss and railings on top.
+   - **Tube mast, flared head** (Jasná, matched to the photo): a plain round mast with flange joints and a ladder, flaring into a wedge head about 4 m wide under a grey box beam. On the beam, front and back, a deep truss: posts at the ends and a double post over the mast, one big inverted V of flat plates in each half, railings along the deck inside it and red markers on the top chord's ends. Each sheave train hangs on two short box posts close under the beam.
    - **Lattice tower** (Val Thorens): a white four-legged lattice tower, wide at the foot and narrow at the top, with a railed platform part way up and a ladder. Can be built tallest.
    - **Box-leg A tower** (Val Thorens): two box legs leaning together across the line, X-braced low down, joined by a centre panel and a head box under a deep truss beam; each sheave train hangs in a cage frame.
 
