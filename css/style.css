@@ -143,6 +143,8 @@ h1 { font-size: 56px; margin: 0; letter-spacing: -1px; }
 .presets button:nth-child(1) { color: #2f7de1; } .presets button:nth-child(2) { color: #e0393e; }
 #contours { border: 0; background: #e8eef5; padding: 6px 10px; border-radius: 7px; }
 #contours.active { background: #8a5a2e; color: #fff; }
+#relief { border: 0; background: #e8eef5; padding: 6px 10px; border-radius: 7px; }
+#relief.active { background: #5d6f86; color: #fff; }
 
 /* ---------- earthworks ---------- */
 #hintbar { flex-wrap: wrap; }

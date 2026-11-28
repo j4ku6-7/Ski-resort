@@ -125,7 +125,7 @@ To move a save without the server:
 
    Each hanger's spring box pulls its rod out down to the rider on the way up and reels it in on the way back. Riders are drawn at the same size as chairlift riders, and the rope stays above their heads. Choose a style for the whole lift in its panel, or for a single pylon in the pylon editor. Each pylon carries sheave trains tilted to the rope angle, with more wheels where the rope bends more, and hold-down wheels above the rope where it bends upward over a pylon in a dip. At the stations the rope runs in level and wraps half way round each bullwheel. Stations have concrete plinths, glass walls, gabled roofs in the lift's accent colour, a visible bullwheel and a boarding deck, and the bottom station has a machine house. Chairs and cabins can be painted in nine colours.
 
-   **Funitel towers**, each after a photo. All have a wide beam over the four ropes; the sheave trains hang below it, each outside its pair of ropes so the carriage that grips both passes between them, with a catwalk:
+   **Funitel towers**, each after a photo. All have a wide beam over the four ropes. Each sheave train hangs from its own girder, which follows the train's curve just above it, outside its pair of ropes (so the carriage that grips both passes between them), with a post down to every rocker; a railed catwalk follows the same curve underneath:
    - **Tube mast on splayed feet** (Palisades Tahoe, the default): a round mast on four splayed struts under a box-truss beam with a railed deck.
    - **Tube mast, flared head** (Jasná): a plain round mast with flange rings and a ladder, flaring into a solid wedge head under a box beam with a V-truss and railings on top.
    - **Lattice tower** (Val Thorens): a white four-legged lattice tower, wide at the foot and narrow at the top, with a railed platform part way up and a ladder. Can be built tallest.
@@ -189,6 +189,8 @@ Keys: `1`–`7` pick tools, `H` toggles height lines (a thin line every 50 m, bo
 - Blue ≤ 14° (25%), Red ≤ 22° (40%), Black steeper. Earthworks are saved and replayed on load.
 - **Seeing the earthworks:** while you draw a graded run, the terrain shows what will be dug away (red) and filled (blue), with stronger colour for deeper work. The hint bar shows the cut and fill volumes and the deepest cut and fill. The **⛏ Earthworks** button in the top bar shows everything you've reshaped compared with the original mountain.
 - **When it's needed:** the run tool warns when an ungraded run leans more than about 17° sideways across the hill, which skiers dislike (beginners most), or when it's steeper than your chosen angle. **Terraform to ≤ X°** fixes it in one click.
+
+**Seeing the ground:** **◐ Relief** (key `R`, on by default) shades the terrain as if lit from the north-west, whatever way you look, tints shady slopes cool blue and gives the snow a fine grain, so slopes and hollows read even on white snow. **≋ Height lines** (key `H`) draws contours every 10 m, every 5 m close up, stronger every 50 m and bold every 250 m; the finer lines fade in as you zoom in.
 
 **Flatten** (key `7`) has three brushes, picked in its panel:
 - **Level:** drag to level the ground to the height where you start, or click to level one spot to the height under the cursor.

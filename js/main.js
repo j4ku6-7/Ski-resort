@@ -416,6 +416,9 @@ const App = {
     let contours = false;
     try { contours = localStorage.getItem('skiresort.contours') === '1'; } catch { /* ignore */ }
     this.toggleContours(contours);
+    let relief = true;
+    try { relief = localStorage.getItem('skiresort.relief') !== '0'; } catch { /* ignore */ }
+    this.toggleRelief(relief);
     this.buildLiftPicker();
     $('#resort-name').textContent = map.name;
     this.setTool('select');
@@ -507,6 +510,7 @@ const App = {
     };
     $('#finish-run').onclick = () => this.finishRun();
     $('#contours').onclick = () => this.toggleContours();
+    $('#relief').onclick = () => this.toggleRelief();
     $('#earthworks').onclick = () => this.toggleEarthworks();
     $('#plan-mode').onclick = () => this.setPlanMode(!this.planMode);
     $('#plans-btn').onclick = () => { $('#plans-panel').hidden = !$('#plans-panel').hidden; $('#rep-panel').hidden = true; $('#rep-stat').classList.remove('active'); this.refreshPlans(); };
@@ -544,6 +548,7 @@ const App = {
       else if (e.key === 'Enter') this.finishRun();
       else if (e.key === 'Backspace' && this.draft && this.draft.pts) { this.draft.pts.pop(); this.updateHover(); e.preventDefault(); }
       else if (e.key === 'h' || e.key === 'H') this.toggleContours();
+      else if (e.key === 'r' || e.key === 'R') this.toggleRelief();
       else if (e.key === ' ') { this.setSpeed(Game.paused ? Game.speed : 0); e.preventDefault(); }
     });
   },
@@ -1039,6 +1044,12 @@ const App = {
     this.scene.add(this.allEarth);
   },
 
+  toggleRelief(on = !this.reliefOn) {
+    this.reliefOn = on;
+    Terrain.showRelief(on);
+    $('#relief').classList.toggle('active', on);
+    try { localStorage.setItem('skiresort.relief', on ? '1' : '0'); } catch { /* ignore */ }
+  },
   toggleContours(on = !this.contoursOn) {
     this.contoursOn = on;
     Terrain.showContours(on);

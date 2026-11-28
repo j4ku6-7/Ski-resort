@@ -79,23 +79,48 @@ const Terrain = {
     geo.computeVertexNormals();
     this.slopeOn = false;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    // height lines: thin every 50 m, bold every 250 m, drawn in the fragment shader so they stay crisp
+    // Drawn in the fragment shader so they stay crisp at any distance:
+    // - height lines every 10 m (5 m close up), stronger every 50 m, bold every 250 m; each set fades in
+    //   only once its lines are far enough apart on screen
+    // - relief: a fixed hillshade (light from the north-west, whatever the camera does), a cool tint on
+    //   shady slopes and a fine snow grain, so the shape of the ground reads even on plain white snow
     this.contours = { value: 0 };
+    this.relief = { value: 1 };
     const base = { value: this.map.minH };
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uContours = this.contours;
+      sh.uniforms.uRelief = this.relief;
       sh.uniforms.uBase = base;
-      sh.vertexShader = 'varying float vElev;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vElev = position.y;');
-      sh.fragmentShader = 'uniform float uContours;\nuniform float uBase;\nvarying float vElev;\n' +
-        sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      sh.vertexShader = 'varying float vElev;\nvarying vec3 vWN;\nvarying vec2 vXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vElev = position.y; vXZ = position.xz; vWN = normal;');
+      sh.fragmentShader = `uniform float uContours;
+uniform float uRelief;
+uniform float uBase;
+varying float vElev;
+varying vec3 vWN;
+varying vec2 vXZ;
+float tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(tHash(i), tHash(i + vec2(1.0, 0.0)), u.x), mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0.5) * step / f; }
+` + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+  if (uRelief > 0.5) {
+    vec3 n = normalize(vWN);
+    float hs = clamp(dot(n, normalize(vec3(-0.55, 0.65, -0.52))), 0.0, 1.0);
+    float steep = clamp(1.0 - n.y, 0.0, 1.0);
+    float grain = (tNoise(vXZ / 2.5) - 0.5) * 0.06 + (tNoise(vXZ / 11.0) - 0.5) * 0.07 + (tNoise(vXZ / 40.0) - 0.5) * 0.05;
+    gl_FragColor.rgb *= 0.80 + 0.24 * hs + grain * (0.6 + steep);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.86, 0.92, 1.06), clamp(0.62 - hs, 0.0, 0.6));
+  }
   if (uContours > 0.5) {
     float e = vElev + uBase;
     float f = max(fwidth(e), 1e-4);
-    float minor = abs(fract(e / 50.0 + 0.5) - 0.5) * 50.0 / f;
-    float major = abs(fract(e / 250.0 + 0.5) - 0.5) * 250.0 / f;
-    float lm = (1.0 - smoothstep(0.4, 1.3, minor)) * smoothstep(4.0, 9.0, 50.0 / f);
-    float lM = 1.0 - smoothstep(0.7, 2.0, major);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.50, 0.30, 0.16), max(lm * 0.5, lM * 0.85));
+    float l5 = (1.0 - smoothstep(0.3, 1.0, tLine(e, 5.0, f))) * smoothstep(6.0, 12.0, 5.0 / f);
+    float l10 = (1.0 - smoothstep(0.35, 1.1, tLine(e, 10.0, f))) * smoothstep(4.0, 9.0, 10.0 / f);
+    float l50 = (1.0 - smoothstep(0.5, 1.4, tLine(e, 50.0, f))) * smoothstep(3.0, 7.0, 50.0 / f);
+    float l250 = 1.0 - smoothstep(0.8, 2.1, tLine(e, 250.0, f));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.50, 0.30, 0.16), max(max(l5 * 0.2, l10 * 0.36), max(l50 * 0.62, l250 * 0.88)));
   }`);
     };
     this.mesh = new THREE.Mesh(geo, mat);
@@ -371,6 +396,7 @@ const Terrain = {
   },
 
   showContours(on) { if (this.contours) this.contours.value = on ? 1 : 0; },
+  showRelief(on) { if (this.relief) this.relief.value = on ? 1 : 0; },
 
   showSlopeMap(on) {
     if (!this.mesh || this.slopeOn === on) return;
