@@ -246,3 +246,8 @@ h1 { font-size: 56px; margin: 0; letter-spacing: -1px; }
 .rep-skill { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
 .rep-skill.worst b { color: #d6332f; }
 .rep-empty { font-size: 13px; opacity: .7; padding: 8px 0; }
+
+/* ---------- villages and viewpoints ---------- */
+.label.base.village { background: #3c6e47; }
+.label.view { background: rgba(200,140,20,.85); color: #fff; }
+.label.view.far { background: rgba(20,28,40,.45); }

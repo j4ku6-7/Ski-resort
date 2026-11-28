@@ -41,6 +41,18 @@ const MEALS = {
   afternoon: { name: 'an afternoon coffee', spend: 6, mins: [15, 25], happy: 6, chance: 0.4, from: 14.25, to: 15.5 },
 };
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
+
+// Villages: where some guests stay. One joined to the lifts and runs is where they start and end the
+// day, and it has cafés; one that isn't sends its guests to a lodge by bus.
+const VILLAGE_SEATS = 200;
+// Viewpoints count as reached from any station, run end or restaurant this close (they walk the rest).
+const VIEW_REACH = 250;
+// Trips guests take during the day, besides skiing whatever comes next: chance per guest by skill
+// (beginners, intermediates, experts, freeriders), how much they enjoy it.
+const TRIPS = {
+  view: { chance: [0.5, 0.4, 0.3, 0.25], happy: 7, mins: [4, 8] },
+  explore: { chance: [0.2, 0.55, 0.75, 0.6], happy: 4, mins: [0, 0] },
+};
 const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const money = (n) => (n < 0 ? '−€' : '€') + fmt(Math.abs(n));
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -169,6 +181,8 @@ function traceFreeride(from, to) {
   return null;
 }
 
+// the upper section of a bent Poma starts at a curve pylon: riders only pass through, nobody gets on there
+const atCurve = (l) => !!(l.T.bends && Lifts.partnerBelow(l));
 const degToGrade = (d) => Math.tan((d * Math.PI) / 180);
 const gradeToDeg = (g) => (Math.atan(g) * 180) / Math.PI;
 
@@ -231,7 +245,9 @@ function disposeGroup(obj) {
 function makeNodeVisual(n) {
   const g = new THREE.Group();
   g.position.set(n.x, n.y, n.z);
-  if (n.base) {
+  if (n.village) {
+    g.add(makeVillageVisual(n));
+  } else if (n.base) {
     const body = new THREE.Mesh(GEO.box, MAT.lodge); body.scale.set(46, 18, 30); body.position.y = 9;
     const roof = new THREE.Mesh(GEO.roof, MAT.roof); roof.scale.set(36, 16, 26); roof.position.y = 18;
     g.add(body, roof);
@@ -239,6 +255,36 @@ function makeNodeVisual(n) {
     g.add(makeFoodVisual(n));
   } else {
     g.add(new THREE.Mesh(GEO.disc, MAT.node));
+  }
+  return g;
+}
+
+// A village: a square with a fountain, a church with a steeple, and chalets scattered around it
+// (decoration only: lifts and runs may be built between them). Laid out from the name, so it never changes.
+function makeVillageVisual(n) {
+  const g = new THREE.Group(), M = makeVillageVisual.M || (makeVillageVisual.M = {
+    wall: new THREE.MeshLambertMaterial({ color: 0xe9e1d2 }), wood: new THREE.MeshLambertMaterial({ color: 0x8a5a33 }),
+    roof: new THREE.MeshLambertMaterial({ color: 0x5b3b2a }), slate: new THREE.MeshLambertMaterial({ color: 0x4a4f57 }),
+    square: new THREE.MeshLambertMaterial({ color: 0xb9b1a4 }),
+  });
+  let seed = 7; for (const c of n.name) seed = (seed * 31 + c.charCodeAt(0)) | 0;
+  const rnd = mulberry32(seed);
+  const add = (mat, w, h, d, x, y, z, geo = GEO.box, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+  const at = (x, z) => Terrain.height(n.x + x, n.z + z) - n.y;
+  add(M.square, 26, 0.6, 26, 0, 0.1, 0, GEO.disc);
+  add(M.wall, 2.4, 3, 2.4, 0, 1.5, 0);
+  // church: nave and steeple at the top of the square
+  const cy = at(0, -30);
+  add(M.wall, 12, 10, 22, 0, cy + 5, -36); add(M.slate, 10, 7, 20, 0, cy + 10, -36, GEO.roof);
+  add(M.wall, 6, 24, 6, 0, cy + 12, -22); add(M.slate, 5, 12, 5, 0, cy + 24, -22, GEO.roof);
+  const count = 9 + Math.round((n.beds || 1) * 6);
+  for (let k = 0; k < count; k++) {
+    const a = rnd() * Math.PI * 2, r = 34 + rnd() * (40 + count * 3), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.abs(x) < 14 && z < -10) continue;                     // keep clear of the church
+    const w = 10 + rnd() * 6, d = 8 + rnd() * 5, h = 6 + rnd() * 3, y = at(x, z), ry = Math.round(rnd() * 4) * Math.PI / 2 + (rnd() - 0.5) * 0.3;
+    add(M.wall, w, h * 0.55, d, x, y + h * 0.27, z, GEO.box, ry);
+    add(M.wood, w, h * 0.45, d, x, y + h * 0.77, z, GEO.box, ry);
+    add(M.roof, w * 0.85, 5, d * 0.85, x, y + h, z, GEO.roof, ry);
   }
   return g;
 }
@@ -289,14 +335,18 @@ const Net = {
 
   nearestNode(x, z, r = SNAP) {
     let best = null, bd = r;
-    for (const n of this.nodes) { const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } }
+    for (const n of this.nodes) {
+      if (Lifts.bendAt(n)) continue;                   // a curve pylon: nothing starts or ends there
+      const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; }
+    }
     return best;
   },
 
   addNode(x, z, opts = {}) {
     const n = Object.assign({ id: this.seq.node++, x, z, y: Terrain.height(x, z), base: false, name: null, lifts: [], runs: [], links: [] }, opts);
     n.vis = makeNodeVisual(n); this.group.add(n.vis);
-    if (n.base) n.label = Labels.add(`<span class="ico">⌂</span>${n.name}`, 'base', { x: n.x, y: n.y + 40, z: n.z });
+    if (n.village) n.label = Labels.add(`<span class="ico">🏘</span>${n.name}`, 'base village', { x: n.x, y: n.y + 50, z: n.z });
+    else if (n.base) n.label = Labels.add(`<span class="ico">⌂</span>${n.name}`, 'base', { x: n.x, y: n.y + 40, z: n.z });
     if (n.food) n.label = Labels.add(`<span class="ico">${FOOD_TYPES[n.food.type].icon}</span>${n.food.name}`, 'base', { x: n.x, y: n.y + 30, z: n.z });
     this.nodes.push(n);
     return n;
@@ -322,7 +372,8 @@ const Net = {
     });
   },
 
-  liftPlan(type, p, q, free = false, manual = false, place = true) {
+  // section: part of a bent line (a curve pylon at one end), which may be shorter and flatter
+  liftPlan(type, p, q, free = false, manual = false, place = true, section = false) {
     type = LIFT_ALIASES[type] || type;
     const T = LIFT_TYPES[type];
     let a = p, b = q, ya = this.pointY(p), yb = this.pointY(q);
@@ -330,7 +381,7 @@ const Net = {
     // starting at the top of (or ending at the bottom of) a lift of the same type continues that line,
     // through a shared angle station
     let joinWith = null, bendDeg = 0;
-    if (Lifts.canHaveStations(T)) {
+    if (Lifts.canHaveStations(T) || T.bends) {
       if (a.node) joinWith = this.lifts.find((x) => x.type === type && x.b === a.node && !Lifts.partnerAbove(x));
       if (!joinWith && b.node) joinWith = this.lifts.find((x) => x.type === type && x.a === b.node && !Lifts.partnerBelow(x));
       if (joinWith) {
@@ -356,12 +407,14 @@ const Net = {
     const aName = (/^[aeiou8]/i.test(T.name) ? 'An ' : 'A ') + T.name.toLowerCase();
     let msg = null;
     if (a.node && a.node === b.node) msg = 'Both ends are on the same spot';
-    else if (hl < T.minLen) msg = `Too short. ${aName} needs at least ${T.minLen} m`;
+    else if (hl < ((section || (joinWith && T.bends)) ? 40 : T.minLen)) msg = `Too short. ${aName} needs at least ${T.minLen} m${T.bends ? ' (40 m beyond a bend)' : ''}`;
     else if (len > T.maxLen) msg = `Too long. ${aName} can be at most ${fmt(T.maxLen)} m`;
-    else if (vert < T.minVert) msg = `${aName} needs at least ${T.minVert} m of climb`;
+    else if (vert < ((section || (joinWith && T.bends)) ? 2 : T.minVert)) msg = `${aName} needs at least ${T.minVert} m of climb`;
     else if (T.maxGrade && grade > T.maxGrade) msg = `Too steep for ${aName.toLowerCase()} (${Math.round(grade * 100)}% here, max ${Math.round(T.maxGrade * 100)}%)`;
+    else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
-    let shared = joinWith ? T.baseCost * 0.4 : 0;           // one station building instead of two terminals
+    // one station building instead of two terminals; a bend has no station at all, just a curve pylon
+    let shared = joinWith ? (T.bends ? T.baseCost * 0.6 - T.bendCost : T.baseCost * 0.4) : 0;
     if (!msg && !free && cost - shared > Game.money) msg = 'Not enough money';
     return { ok: !msg, msg, a, b, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
              manual: manual && T.kind !== 'belt', joinWith, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
@@ -370,7 +423,7 @@ const Net = {
   // Buildings already standing: lodges and every lift station (planned ones too).
   footprints(except = null) {
     const out = [];
-    for (const n of this.nodes) if (n.base) out.push(Lifts.lodgeFootprint(n));
+    for (const n of this.nodes) if (n.base) out.push(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13, hw: 13 } : Lifts.lodgeFootprint(n));
     for (const n of this.nodes) if (n.food) out.push(this.foodFootprint(n));
     for (const l of this.lifts) {
       if (l === except) continue;
@@ -423,7 +476,7 @@ const Net = {
   // Move stations that overlap a lodge or an earlier station (e.g. from saves made before stations
   // were kept apart). Free of charge; the first-built station keeps its spot. Returns notes.
   untangleStations() {
-    const accepted = this.nodes.filter((n) => n.base).map((n) => Lifts.lodgeFootprint(n));
+    const accepted = this.nodes.filter((n) => n.base && !n.village).map((n) => Lifts.lodgeFootprint(n));   // villages are newer than some saves
     const notes = { moved: 0, reset: [] };
     const P = (n) => ({ x: n.x, z: n.z, node: n });
     for (const l of [...this.lifts].sort((a, b) => a.id - b.id)) {
@@ -801,6 +854,57 @@ const Net = {
     this.version++;
     return { ok: true, cost: plan.cost, node: M, upper: l2 };
   },
+  // Bend a Poma line through (x, z): the lift becomes two sections meeting at a curve pylon there.
+  bendPlan(l, x, z) {
+    const T = l.T, out = { ok: false, x, z };
+    if (!T.bends) return { ...out, msg: `${T.name}s can't bend` };
+    const hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), rx = x - l.a.x, rz = z - l.a.z;
+    const s = rx * l.dir.ux + rz * l.dir.uz, off = Math.abs(rx * l.dir.px + rz * l.dir.pz);
+    if (off > 160) return { ...out, msg: 'Point beside the line, where the curve pylon should stand' };
+    if (s < 50 || s > hl - 50) return { ...out, msg: 'A bend needs at least 50 m of line on both sides' };
+    const y = Terrain.height(x, z);
+    if (y < l.a.y + 3 || y > l.b.y - 3) return { ...out, msg: 'Each section must climb: the bend has to be higher than the bottom and lower than the top' };
+    const dir = (p, q) => { const d = Math.hypot(q.x - p.x, q.z - p.z) || 1; return { ux: (q.x - p.x) / d, uz: (q.z - p.z) / d }; };
+    const ang = (u, v) => Math.acos(clamp(u.ux * v.ux + u.uz * v.uz, -1, 1)) * 180 / Math.PI;
+    const d1 = dir(l.a, { x, z }), d2 = dir({ x, z }, l.b), deg = ang(d1, d2);
+    const below = Lifts.partnerBelow(l), above = Lifts.partnerAbove(l);
+    if (deg > T.maxBend) return { ...out, deg, msg: `Too sharp: the line would turn ${Math.round(deg)}° here (max ${T.maxBend}° at one curve pylon)` };
+    if (below && ang(below.dir, d1) > T.maxBend) return { ...out, deg, msg: `That makes the bend at the bottom of this section sharper than ${T.maxBend}°` };
+    if (above && ang(d2, above.dir) > T.maxBend) return { ...out, deg, msg: `That makes the bend at the top of this section sharper than ${T.maxBend}°` };
+    const P = (n) => ({ x: n.x, z: n.z, node: n });
+    const p1 = this.liftPlan(l.type, P(l.a), { x, z }, true, false, false, true);
+    const p2 = this.liftPlan(l.type, { x, z }, P(l.b), true, false, false, true);
+    for (const pp of [p1, p2]) if (!pp.ok) return { ...out, deg, msg: pp.msg };
+    const trees = Terrain.treesNear([l.a, { x, z }, l.b], T.gauge + 8).length;
+    const extra = Math.max(0, p1.len + p2.len - l.len);
+    const cost = l.planned ? 0 : T.bendCost + T.perM * extra + trees * TREE_COST;
+    if (cost > Game.money) return { ...out, deg, cost, msg: `Not enough money (${money(cost)})` };
+    return { ok: true, x, z, y, s, deg, cost, trees, msg: null, line: [l.a, { x, y, z }, l.b] };
+  },
+  addBend(l, x, z) {
+    const plan = this.bendPlan(l, x, z);
+    if (!plan.ok) return plan;
+    this.evacuate(l);
+    const M = this.addNode(x, z), top = l.b, P = (n) => ({ x: n.x, z: n.z, node: n });
+    const p2 = this.liftPlan(l.type, P(M), P(top), true, false, false, true);
+    p2.planned = l.planned; p2.joinWith = null;
+    const reset = !!l.customTowers;
+    top.lifts = top.lifts.filter((x2) => x2 !== l);
+    l.b = M; M.lifts.push(l);
+    const p1 = this.liftPlan(l.type, P(l.a), P(M), true, false, false, true);
+    l.len = p1.len; l.vert = p1.vert; l.customTowers = null;
+    l.line = l.line || this.newLine();
+    p2.line = l.line;
+    const l2 = this.buildLift(p2, true, { ...l.opt }, l.name);
+    l2.cost = l.planned ? 0 : p2.build * 0.3;          // most of the rope and pylons were re-used
+    this.rebuildLift(l);
+    const up = Lifts.partnerAbove(l2);
+    if (up) this.rebuildLift(up);                       // the bend above now turns from the new direction
+    if (!l.planned) { Terrain.clearTrees([l.a, M, top], l.T.gauge + 8); Game.spend(plan.cost); }
+    this.version++;
+    return { ok: true, cost: plan.cost, deg: plan.deg, node: M, upper: l2, reset };
+  },
+
   // Remove a mid/angle station: the two sections become one straight lift.
   removeStation(node) {
     const low = this.lifts.find((x) => x.b === node && Lifts.partnerAbove(x)), up = low && Lifts.partnerAbove(low);
@@ -818,6 +922,8 @@ const Net = {
     low.len = plan.len; low.vert = plan.vert; low.customTowers = null;
     if (!this.lineOf(low).some((x) => x !== low)) low.line = null;
     this.rebuildLift(low);
+    const nextUp = Lifts.partnerAbove(low);
+    if (nextUp) this.rebuildLift(nextUp);
     this.pruneNodes();
     this.version++;
     return { ok: true };
@@ -830,7 +936,7 @@ const Net = {
 
   // swap the lift machinery, keeping the stations; half the old lift's value is credited
   upgradePlan(l, type) {
-    if (l.line && this.lineOf(l).length > 1) return { ok: false, msg: 'Remove the stations on this line before changing its type', cost: 0 };
+    if (l.line && this.lineOf(l).length > 1) return { ok: false, msg: `Remove the ${l.T.bends ? 'bends' : 'stations'} on this line before changing its type`, cost: 0 };
     const P = (n) => ({ x: n.x, z: n.z, node: n });
     const plan = this.liftPlan(type, P(l.a), P(l.b), true, false, false);
     plan.cost = l.planned ? 0 : Math.max(0, plan.cost - l.cost * 0.5);
@@ -853,6 +959,14 @@ const Net = {
     return plan;
   },
   setLiftOpen(l, open) {
+    if (l.T.bends && l.line && !this._openingLine) {              // a bent line is one rope: all sections together
+      const all = this.lineOf(l);
+      if (open && all.some((x) => x.planned || (x.issues && x.issues.length))) return false;
+      this._openingLine = true;
+      for (const x of all) this.setLiftOpen(x, open);
+      this._openingLine = false;
+      return true;
+    }
     if (open && l.planned) return false;                             // still only a plan
     if (open && l.issues && l.issues.length) return false;        // failed safety inspection
     if (l.opt.open === open) return true;
@@ -1150,6 +1264,8 @@ const Game = {
     this.newDayStats();
     Net.reset(scene);
     for (const p of map.places) if (p.kind === 'base') Net.addNode(p.x, p.z, { base: true, name: p.name });
+    for (const p of map.places) if (p.kind === 'village') Net.addNode(p.x, p.z, { base: true, village: true, name: p.name, beds: p.beds || 1 });
+    this.views = map.places.filter((p) => p.kind === 'view').map((p, i) => ({ i, name: p.name, x: p.x, z: p.z, elev: p.elev }));
 
     this.skierMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(2.6, 5, 3, 6), new THREE.MeshLambertMaterial(), MAX_SKIERS);
     this.skierMesh.setColorAt(0, new THREE.Color()); this.skierMesh.count = 0; this.skierMesh.frustumCulled = false;
@@ -1194,10 +1310,18 @@ const Game = {
 
   liftCapacity() { return Net.lifts.reduce((s, l) => s + Lifts.capacity(l), 0); },
 
+  // villages joined to the lifts bring guests who stay right on the slopes: up to +40 % visitors
+  villageDraw() {
+    if (this._vdv === Net.version) return this._vd;
+    let beds = 0;
+    for (const n of Net.nodes) if (n.village && this.canStart(n, 1)) beds += n.beds;
+    this._vdv = Net.version;
+    return (this._vd = 1 + Math.min(0.4, 0.08 * beds));
+  },
   demandPerHour() {
     let km = 0; const kinds = new Set();
     for (const r of Net.runs) if (!r.planned) { km += r.len / 1000; kinds.add(r.diff); }
-    const d = (30 + km * 55) * (0.35 + (1.3 * this.rep) / 100) * (0.7 + 0.15 * kinds.size) * this.scenery();
+    const d = (30 + km * 55) * (0.35 + (1.3 * this.rep) / 100) * (0.7 + 0.15 * kinds.size) * this.scenery() * this.villageDraw();
     const h = this.time / 3600, tod = h < 11 ? 1.5 : h < 13 ? 0.9 : 0.4;
     return Math.min(d * tod, this.liftCapacity() * 0.35);
   },
@@ -1307,9 +1431,11 @@ const Game = {
     }
     for (const c of l.carriers) c.d += v * dt;
     while (l.carriers.length && l.carriers[0].d >= L) {
+      const bend = T.bends && Lifts.partnerAbove(l);           // round a curve pylon: still riding
       for (const s of l.carriers.shift().riders) {
         if (s.state !== 'lift') continue;
         s.state = 'atNode'; s.node = l.b; s.edge = null; s.cameBy = l;
+        if (bend) continue;
         // ride comfort: long open rides are cold, cabins are cosy, T-bars are hard for beginners
         const mins = L / v / 60, cold = T.cold * Math.max(0, mins - 5) * 1.2, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
         const h = 1 + (T.comfort || 0) * 0.5 - cold - tb;
@@ -1321,20 +1447,28 @@ const Game = {
 
   spawn() {
     const u = Math.random(), skill = u < 0.33 ? 0 : u < 0.74 ? 1 : u < 0.92 ? 2 : FREERIDER;
-    const bases = Net.nodes.filter((n) => n.base);
-    const good = bases.filter((b) => this.canStart(b, skill));
-    const pool = good.length ? good : bases;
+    // where they're staying: a village (by its size) or anywhere near a lodge
+    const bases = Net.nodes.filter((n) => n.base), lodges = bases.filter((n) => !n.village);
+    let w = Math.random() * bases.reduce((a, n) => a + (n.village ? n.beds : 1), 0), home = lodges[0];
+    for (const n of bases) { w -= n.village ? n.beds : 1; if (w <= 0) { home = n; break; } }
+    const fromHome = home.village && this.canStart(home, skill);
+    if (home.village && !fromHome) this.missed('bus', home.name);      // no lift or run there: by bus to a lodge
+    const good = lodges.filter((b) => this.canStart(b, skill));
+    const pool = fromHome ? [home] : good.length ? good : lodges;
     // guests check the queues before they set off: a base area with short queues draws more of them
     const ws = pool.map((b) => this.dodge(this.baseHassle(b, skill), skill) + 0.05);
     let t = Math.random() * ws.reduce((x, y) => x + y, 0), node = pool[0];
     for (let i = 0; i < pool.length; i++) { t -= ws[i]; if (t <= 0) { node = pool[i]; break; } }
+    const want = 4 + ((Math.random() * 7) | 0);
     this.skiers.push({
-      skill, node, happy: 60 + Math.random() * 10, want: 4 + ((Math.random() * 7) | 0), done: 0,
+      skill, node, happy: 60 + Math.random() * 10, want, done: 0,
       state: 'atNode', edge: null, d: 0, wait: 0, pace: 0.85 + Math.random() * 0.3, wig: Math.random() * 6.28, last: null,
-      meals: this.mealPlan(), need: null,
+      meals: this.mealPlan(), need: null, home, trips: this.tripPlan(skill, want), trip: null, seen: new Set(),
     });
     this.money += TICKET; this.stats.visitors++; this.stats.revenue += TICKET;
-    const g = this.skiers[this.skiers.length - 1]; this.stats.arriveSum = (this.stats.arriveSum || 0) + g.happy; this.stats.arriveN = (this.stats.arriveN || 0) + 1;
+    const g = this.skiers[this.skiers.length - 1];
+    this.stats.arriveSum = (this.stats.arriveSum || 0) + g.happy; this.stats.arriveN = (this.stats.arriveN || 0) + 1;
+    if (g.node === home && home.village) { g.happy += 3; this.note('doorstep', 3, home.name); }   // skis from the door
   },
 
   // ---------- food ----------
@@ -1351,7 +1485,23 @@ const Game = {
     }
     return out.sort((a, b) => a.at - b.at);
   },
-  seats(n) { return n.base ? LODGE_SEATS : n.food ? FOOD_TYPES[n.food.type].seats : 0; },
+  // The trips a guest feels like taking today, each after so many runs of the `want` they came for:
+  // a viewpoint, or skiing over to another part of the mountain. Taken then, if they can get there.
+  tripPlan(skill, want) {
+    const out = [], after = () => 1 + Math.floor(Math.random() * Math.max(1, want - 2));
+    for (const kind in TRIPS) {
+      if (kind === 'view' && !this.views.length) continue;
+      if (Math.random() < TRIPS[kind].chance[skill]) out.push({ kind, after: after() });
+    }
+    if (skill && Math.random() < TRIPS.explore.chance[skill] * 0.4) out.push({ kind: 'explore', after: after() });
+    return out.sort((a, b) => a.after - b.after);
+  },
+  // guests who wanted something the resort doesn't offer yet: { kind: { what: count } }
+  missed(kind, what) {
+    const st = this.stats, m = st.missed || (st.missed = {}), k = m[kind] || (m[kind] = {});
+    k[what] = (k[what] || 0) + 1;
+  },
+  seats(n) { return n.village ? VILLAGE_SEATS : n.base ? LODGE_SEATS : n.food ? FOOD_TYPES[n.food.type].seats : 0; },
   hasFood(n) { return !!(n.base || n.food); },
   // expected wait for a table: none while seats are free, else the guests ahead share the tables
   seatWait(n) {
@@ -1381,7 +1531,7 @@ const Game = {
     const max = SKILL[skill].maxDiff, hubs = Net.hubOf(n);
     let best = Infinity, any = false;
     for (const h of hubs) {
-      for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && this.liftUseful(l, skill)) { any = true; best = Math.min(best, Lifts.waitTime(l)); }
+      for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l) && this.liftUseful(l, skill)) { any = true; best = Math.min(best, Lifts.waitTime(l)); }
       for (const r of h.runs) if (r.a === h && !r.planned && r.diff <= max && !hubs.includes(r.b)) { any = true; best = Math.min(best, this.runCrowdCost(r, skill) + this.hassleAhead(r.b, skill)); }
     }
     const v = Math.min(1800, any ? best : 0);
@@ -1391,7 +1541,7 @@ const Game = {
   // at a base area: the shortest queue for a lift that leads somewhere for this guest, plus what's above it
   baseHassle(b, skill) {
     let best = 1800;
-    for (const h of Net.hubOf(b)) for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && this.liftUseful(l, skill))
+    for (const h of Net.hubOf(b)) for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l) && this.liftUseful(l, skill))
       best = Math.min(best, Lifts.waitTime(l) + 0.25 * this.hassleAhead(l.b, skill));
     return best;
   },
@@ -1410,27 +1560,66 @@ const Game = {
     return out;
   },
   foodTime(skill) { return this.routeTime(skill, 'food'); },
-  routeTime(skill, goal) {
+  // Travel edges for one skill level: [from, to, seconds] for skiing (only runs they can ski), lifts
+  // (queue + ride), rides down and footpaths. Refreshed every few game minutes, since queues change.
+  travelEdges(skill) {
     const key = Net.version + ':' + Math.floor(this.time / 120);
-    if (this._ftKey !== key) { this._ftKey = key; this._ft = {}; }
-    if (this._ft[goal + skill]) return this._ft[goal + skill];
-    const sk = SKILL[skill], dist = new Map(), done = new Set();
-    // a full restaurant counts as further away by the wait for a table, so guests head for one with room
-    for (const n of Net.nodes) if (goal === 'food' ? this.hasFood(n) : n.base) dist.set(n, goal === 'food' ? this.seatWait(n) : 0);
-    const into = new Map();                          // node -> [ [from node, seconds] ] edges arriving here
-    const edge = (a, b, t) => { if (!into.has(b)) into.set(b, []); into.get(b).push([a, t]); };
-    for (const r of Net.runs) if (!r.planned && r.diff <= sk.maxDiff) edge(r.a, r.b, r.path.length / (sk.speed * 0.9));
-    for (const l of Net.lifts) if (!l.planned && l.opt.open) edge(l.a, l.b, Lifts.waitTime(l) + Lifts.rideTime(l));
-    for (const l of Net.lifts) if (this.canRideDown(l)) edge(l.b, l.a, this.downWait(l) + Lifts.rideTime(l));
-    for (const p of Net.paths) { const t = Math.hypot(p.a.x - p.b.x, p.a.z - p.b.z) / 1.4; edge(p.a, p.b, t); edge(p.b, p.a, t); }
+    if (this._teKey !== key) { this._teKey = key; this._te = []; }
+    if (this._te[skill]) return this._te[skill];
+    const sk = SKILL[skill], out = [];
+    for (const r of Net.runs) if (!r.planned && r.diff <= sk.maxDiff) out.push([r.a, r.b, r.path.length / (sk.speed * 0.9)]);
+    for (const l of Net.lifts) if (!l.planned && l.opt.open) out.push([l.a, l.b, Lifts.waitTime(l) + Lifts.rideTime(l)]);
+    for (const l of Net.lifts) if (this.canRideDown(l)) out.push([l.b, l.a, this.downWait(l) + Lifts.rideTime(l)]);
+    for (const p of Net.paths) { const t = Math.hypot(p.a.x - p.b.x, p.a.z - p.b.z) / 1.4; out.push([p.a, p.b, t], [p.b, p.a, t]); }
+    return (this._te[skill] = out);
+  },
+  dijkstra(seeds, adj) {
+    const dist = new Map(seeds), done = new Set();
     for (;;) {
       let u = null, ud = Infinity;
       for (const [n, d] of dist) if (!done.has(n) && d < ud) { ud = d; u = n; }
       if (!u) break;
       done.add(u);
-      for (const [a, t] of into.get(u) || []) if (ud + t < (dist.has(a) ? dist.get(a) : Infinity)) dist.set(a, ud + t);
+      for (const [a, t] of adj.get(u) || []) if (ud + t < (dist.has(a) ? dist.get(a) : Infinity)) dist.set(a, ud + t);
     }
-    return (this._ft[goal + skill] = dist);
+    return dist;
+  },
+  // Where a goal can be reached, with a head start in seconds: 'food' (a full place counts as further
+  // away by the wait for a table, so guests head for one with room), 'home' (any lodge or village),
+  // 'node:<id>' (one place), 'view:<i>' (anything within VIEW_REACH of a viewpoint, plus the walk).
+  goalSeeds(goal) {
+    if (goal === 'food') return Net.nodes.filter((n) => this.hasFood(n)).map((n) => [n, this.seatWait(n)]);
+    if (goal === 'home') return Net.nodes.filter((n) => n.base).map((n) => [n, 0]);
+    const [kind, id] = goal.split(':');
+    if (kind === 'node') { const n = Net.nodes.find((x) => x.id === +id); return n ? [[n, 0]] : []; }
+    if (kind === 'view') return this.viewTargets(this.views[+id]).map(([n, d]) => [n, d / 1.2]);
+    return [];
+  },
+  // Travel time from every node to the goal, for one skill level (reverse Dijkstra from the goal).
+  routeTime(skill, goal) {
+    const key = Net.version + ':' + Math.floor(this.time / 120);
+    if (this._ftKey !== key) { this._ftKey = key; this._ft = {}; }
+    const k = goal + '|' + skill;
+    if (this._ft[k]) return this._ft[k];
+    const into = new Map();                          // node -> [ [from node, seconds] ] edges arriving here
+    for (const [a, b, t] of this.travelEdges(skill)) { if (!into.has(b)) into.set(b, []); into.get(b).push([a, t]); }
+    return (this._ft[k] = this.dijkstra(this.goalSeeds(goal), into));
+  },
+  // Travel time from one node to every other (forward Dijkstra), for picking where to go next.
+  routeFrom(skill, node) {
+    const out = new Map();
+    for (const [a, b, t] of this.travelEdges(skill)) { if (!out.has(a)) out.set(a, []); out.get(a).push([b, t]); }
+    return this.dijkstra([[node, 0]], out);
+  },
+  // nodes guests can enjoy a viewpoint from: [node, metres to walk]. Lone nodes of planned lifts don't count.
+  viewTargets(v) {
+    const out = [];
+    for (const n of Net.nodes) {
+      const d = Math.hypot(n.x - v.x, n.z - v.z);
+      if (d > VIEW_REACH) continue;
+      if (n.base || n.food || n.lifts.some((l) => !l.planned) || n.runs.some((r) => !r.planned)) out.push([n, d]);
+    }
+    return out;
   },
 
   // Sit down if there's a free seat, otherwise wait for one.
@@ -1464,7 +1653,7 @@ const Game = {
     const opts = [];
     for (const h of hubs) {
       for (const r of h.runs) if (r.a === h && !r.planned && r.diff <= max) opts.push([r, 1]);
-      for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned) opts.push([l, 1]);
+      for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l)) opts.push([l, 1]);
     }
     for (const d of this.downRides(hubs)) opts.push([d, 1]);
     const go = this.toward(s, opts, 'food');
@@ -1524,7 +1713,7 @@ const Game = {
       if (t === n || n.y - t.y < 120) continue;
       const d = Math.hypot(t.x - n.x, t.z - n.z);
       if (d < 250 || d > 3500) continue;
-      if (!Net.hubOf(t).some((h) => h.base || h.lifts.some((l) => l.a === h && !l.planned))) continue;
+      if (!Net.hubOf(t).some((h) => h.base || h.lifts.some((l) => l.a === h && !l.planned && !atCurve(l)))) continue;
       const line = traceFreeride(n, t);
       if (line) out.push(line);
     }
@@ -1536,10 +1725,16 @@ const Game = {
 
   canStart(n0, skill) {
     return Net.hubOf(n0).some((n) => n.runs.some((r) => r.a === n && !r.planned && r.diff <= SKILL[skill].maxDiff) ||
-           n.lifts.some((l) => l.a === n && l.opt.open && !l.planned && this.liftUseful(l, skill)));
+           n.lifts.some((l) => l.a === n && l.opt.open && !l.planned && !atCurve(l) && this.liftUseful(l, skill)));
   },
 
   decide(s) {
+    // on a bent Poma the riders stay hooked on round the curve pylon
+    const onBend = s.cameBy && s.cameBy.T.bends && s.cameBy.b === s.node && Lifts.partnerAbove(s.cameBy);
+    if (onBend && onBend.opt.open) {
+      s.edge = onBend; s.cameBy = null; s.state = 'queue'; s.wait = 0; onBend.queue.unshift(s);
+      return;
+    }
     const n = s.node, sk = SKILL[s.skill], tired = s.done >= s.want, hubs = Net.hubOf(n), atBase = hubs.some((h) => h.base);
     if (!s.need && s.meals && s.meals.length && this.time >= s.meals[0].at) s.need = s.meals.shift();
     if (s.need && this.time - s.need.at > 75 * 60) {          // gave up looking for food
@@ -1556,7 +1751,18 @@ const Game = {
         fullHere = places[0];                            // full: eat elsewhere if that's quicker, decided below
       }
     }
-    if (atBase && tired) return this.leave(s);
+    // a trip they planned: start it when its time comes, if there's somewhere to go
+    if (!s.need && !s.trip && s.trips && s.trips.length && s.done >= s.trips[0].after) {
+      const p = s.trips.shift();
+      if (!tired && this.time < 15.5 * 3600) s.trip = this.startTrip(s, p, hubs);
+    }
+    if (s.trip && this.tripArrived(s, hubs) && this.finishTrip(s, hubs)) return;      // stopped to enjoy a view
+    if (s.trip && (tired || this.time - s.trip.since > 80 * 60)) s.trip = null;        // took too long: gave up on it
+    // staying in a village joined to the lifts: ski home to it at the end of the day
+    const homeV = s.home && s.home.village ? s.home : null, atHome = homeV && hubs.includes(homeV);
+    if (tired && atHome) { s.happy = clamp(s.happy + 3, 0, 100); this.note('skihome', 3, homeV.name); return this.leave(s); }
+    const goHome = tired && homeV && this.routeTime(s.skill, 'node:' + homeV.id).has(n);
+    if (atBase && tired && !goHome) return this.leave(s);
     if (s.done >= s.want + 4) return this.leave(s);
     const opts = [];
     for (const h of hubs) for (const r of h.runs) {
@@ -1568,6 +1774,7 @@ const Game = {
     }
     for (const h of hubs) for (const l of h.lifts) {
       if (l.a !== h || !l.opt.open || l.planned || !this.liftUseful(l, s.skill)) continue;
+      if (atCurve(l)) continue;                                    // no getting on at a curve pylon
       // pick by expected wait + ride time; beginners avoid T-bars, everyone likes a warm cabin
       let w = 3 / (1 + (Lifts.waitTime(l) + Lifts.rideTime(l) * 0.3) / 300);
       if (l.T.beginnerPenalty && s.skill === 0) w *= 0.3;
@@ -1588,15 +1795,18 @@ const Game = {
     const downs = this.downRides(hubs);
     const goalOpts = () => {
       const all = opts.filter(([e]) => e.kind === 'run').map(([e]) => [e, 1]);
-      for (const h of hubs) for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned) all.push([l, 1]);
+      for (const h of hubs) for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l)) all.push([l, 1]);
       return all.concat(downs.map((d) => [d, 1]));
     };
     if (s.need) {
       const go = this.toward(s, goalOpts(), 'food');
       if (fullHere && (!go || this.towardTime + 120 > this.seatWait(fullHere))) return this.sitDown(s, fullHere);
       if (go) { opts.length = 0; opts.push([go, 1]); }
-    } else if (tired && !atBase) {
-      const go = this.toward(s, goalOpts(), 'home');
+    } else if (s.trip) {
+      const go = this.toward(s, goalOpts(), s.trip.goal);
+      if (go) { opts.length = 0; opts.push([go, 1]); } else s.trip = null;          // no way there any more
+    } else if (goHome || (tired && !atBase)) {
+      const go = this.toward(s, goalOpts(), goHome ? 'node:' + homeV.id : 'home');
       if (go) { opts.length = 0; opts.push([go, 1]); }
     }
     if (!opts.length && downs.length) {
@@ -1631,9 +1841,74 @@ const Game = {
     else { s.state = 'ski'; s.d = 0; }
   },
 
+  // ---------- trips ----------
+  // A name for a part of the mountain: a village, the nearest named place, or the lift that tops out there.
+  areaName(n) {
+    if (n.base) return n.name;
+    let best = null, bd = 450;
+    for (const p of this.map.places) {
+      if (p.kind === 'base' || p.kind === 'village') continue;
+      const d = Math.hypot(p.x - n.x, p.z - n.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) return best.name;
+    const l = n.lifts.find((x) => x.b === n);
+    return l ? `the top of ${l.name}` : 'another part of the mountain';
+  },
+  // Pick where a planned trip goes, or null (and count it as missed) if there's nowhere to go.
+  startTrip(s, plan, hubs) {
+    const pickW = (c) => { let t = Math.random() * c.reduce((a, x) => a + x[1], 0); for (const x of c) if ((t -= x[1]) <= 0) return x[0]; return c[0][0]; };
+    if (plan.kind === 'view') {
+      const c = [];
+      for (const v of this.views) {
+        const t = this.routeTime(s.skill, 'view:' + v.i).get(s.node);
+        if (t != null && t < 75 * 60) c.push([v, Math.exp(-t / 1200)]);
+      }
+      if (!c.length) {                                // they wanted a view, but no lift goes near one
+        const v = this.views.reduce((a, b) => (Math.hypot(b.x - s.node.x, b.z - s.node.z) < Math.hypot(a.x - s.node.x, a.z - s.node.z) ? b : a));
+        this.missed('view', v.name);
+        return null;
+      }
+      const v = pickW(c);
+      return { kind: 'view', goal: 'view:' + v.i, view: v, name: v.name, since: this.time };
+    }
+    // explore: ski over to another part of the mountain they haven't been to today, 4-60 minutes away
+    const from = this.routeFrom(s.skill, s.node), c = [];
+    for (const n of Net.nodes) {
+      if (hubs.includes(n) || s.seen.has(n.id) || n === s.home) continue;
+      if (!(n.village || n.lifts.some((l) => l.b === n && !l.planned && l.opt.open))) continue;
+      const t = from.get(n), d = Math.hypot(n.x - s.node.x, n.z - s.node.z);
+      if (t == null || t < 240 || t > 3600 || d < 900 || !this.canStart(n, s.skill)) continue;
+      const starts = Net.hubOf(n).reduce((a, h) => a + h.runs.filter((r) => r.a === h && !r.planned && r.diff <= SKILL[s.skill].maxDiff).length, 0);
+      c.push([n, (1 + starts) * (n.village ? 0.5 : 1) * (1 + Math.min(1, d / 3000)) * Math.exp(-t / 1800)]);
+    }
+    if (!c.length) { this.missed('explore', 'anywhere'); return null; }
+    const n = pickW(c);
+    return { kind: 'explore', goal: 'node:' + n.id, target: n, name: this.areaName(n), since: this.time };
+  },
+  tripArrived(s, hubs) {
+    if (s.trip.kind === 'explore') return hubs.includes(s.trip.target);
+    return this.viewTargets(s.trip.view).some(([n]) => hubs.includes(n));
+  },
+  // At the goal. Exploring: pleased, and they ski on from here. A view: they walk over and stay a few
+  // minutes (returns true: they're busy).
+  finishTrip(s, hubs) {
+    const tr = s.trip, T = TRIPS[tr.kind];
+    if (tr.kind === 'explore') {
+      s.seen.add(tr.target.id); s.trip = null;
+      s.happy = clamp(s.happy + T.happy, 0, 100); this.note('explore', T.happy, tr.name);
+      return false;
+    }
+    const walk = Math.min(...this.viewTargets(tr.view).filter(([n]) => hubs.includes(n)).map(([, d]) => d));
+    s.state = 'view'; s.viewLeft = (walk * 2) / 1.2 + (T.mins[0] + Math.random() * (T.mins[1] - T.mins[0])) * 60;
+    const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 14;
+    s.viewAt = { x: tr.view.x + Math.cos(a) * r, z: tr.view.z + Math.sin(a) * r };
+    return true;
+  },
+
   strand(s) {
     let best = null, bd = Infinity;
-    for (const n of Net.nodes) if (n.base) { const d = Math.hypot(n.x - s.node.x, n.z - s.node.z); if (d < bd) { bd = d; best = n; } }
+    for (const n of Net.nodes) if (n.base && !n.village) { const d = Math.hypot(n.x - s.node.x, n.z - s.node.z); if (d < bd) { bd = d; best = n; } }
     s.walk = { x: s.node.x, z: s.node.z, to: best, len: bd };
     s.state = 'walk'; s.d = 0; s.happy -= 20; this.stats.stranded++;
     this.note('strand', -20, s.last ? s.last.name : s.cameBy ? s.cameBy.name : null);
@@ -1711,6 +1986,14 @@ const Game = {
         }
         break;
       }
+      case 'view':
+        if ((s.viewLeft -= dt) <= 0) {
+          const tr = s.trip, h = TRIPS.view.happy;
+          s.happy = clamp(s.happy + h, 0, 100); this.note('view', h, tr ? tr.name : null);
+          this.stats.views = (this.stats.views || 0) + 1;
+          s.trip = null; s.state = 'atNode';
+        }
+        break;
       case 'walk':
         s.d += 2.5 * dt;
         if (s.d >= s.walk.len) { s.state = 'atNode'; s.node = s.walk.to; }
@@ -1846,6 +2129,8 @@ const Game = {
         const off = Math.sin(s.d / 12 + s.wig) * 7;                          // short, quick turns
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
         putSkier(x, Terrain.height(x, z) + 5.5, z, 1, s.skill);
+      } else if (s.state === 'view') {
+        putSkier(s.viewAt.x, Terrain.height(s.viewAt.x, s.viewAt.z) + 4.5, s.viewAt.z, 0.9, s.skill);
       } else if (s.state === 'walk') {
         const t = s.d / (s.walk.len || 1), x = s.walk.x + (s.walk.to.x - s.walk.x) * t, z = s.walk.z + (s.walk.to.z - s.walk.z) * t;
         putSkier(x, Terrain.height(x, z) + 5.5, z, 1, s.skill);

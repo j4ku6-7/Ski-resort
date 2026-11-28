@@ -19,6 +19,8 @@ CACHE = os.environ.get("DEM_CACHE", os.path.join(ROOT, ".dem-cache"))
 # Place coordinates are approximate; peaks get snapped to the summit in the DEM.
 # "real" = official elevation shown on labels (the DEM smooths sharp peaks).
 # "level" = how hard the mountain is to build on (shown on the menu card with the grade shares).
+# "village" = where some guests stay; "beds" weighs how many (a lodge counts 1). "view" = a viewpoint
+# guests like to visit. Villages and viewpoints from OpenStreetMap where it has them, else approximate.
 RESORTS = {
     "jasna": {
         "name": "Jasná – Chopok",
@@ -33,6 +35,10 @@ RESORTS = {
             {"name": "Biela Púť", "lat": 48.9775, "lon": 19.5840, "kind": "base"},
             {"name": "Záhradky", "lat": 48.9660, "lon": 19.5690, "kind": "base"},
             {"name": "Lúčky", "lat": 48.9650, "lon": 19.6050, "kind": "base"},
+            {"name": "Demänovská Dolina", "lat": 48.97195, "lon": 19.58302, "kind": "village", "beds": 1.0},
+            {"name": "Staré Koliesko", "lat": 48.97559, "lon": 19.59348, "kind": "village", "beds": 0.4},
+            {"name": "Kamenná chata pod Chopkom", "lat": 48.943, "lon": 19.59141, "kind": "view", "real": 2000},
+            {"name": "Krakova hoľa", "lat": 48.98543, "lon": 19.63306, "kind": "view"},
         ],
     },
     "lomnica": {
@@ -47,6 +53,10 @@ RESORTS = {
             {"name": "Skalnaté pleso", "real": 1751, "lat": 49.1897, "lon": 20.2342, "kind": "lake"},
             {"name": "Štart", "lat": 49.1760, "lon": 20.2610, "kind": "base"},
             {"name": "Tatranská Lomnica", "lat": 49.1650, "lon": 20.2790, "kind": "base"},
+            {"name": "Hrebienok", "lat": 49.15856, "lon": 20.22465, "kind": "village", "beds": 0.5},
+            {"name": "Lomnické sedlo", "lat": 49.18916, "lon": 20.21658, "kind": "view"},
+            {"name": "Slavkovská vyhliadka", "lat": 49.16243, "lon": 20.21737, "kind": "view", "real": 1550},
+            {"name": "Pekná vyhliadka", "lat": 49.17124, "lon": 20.28991, "kind": "view"},
         ],
     },
     # Austria. Coordinates of stations/peaks from OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -66,6 +76,9 @@ RESORTS = {
             {"name": "Tuxer Fernerhaus", "real": 2660, "lat": 47.0774, "lon": 11.6709, "kind": "spot"},
             {"name": "Gletscherbus 3 Bergstation", "real": 3250, "lat": 47.06267, "lon": 11.68053, "kind": "spot"},
             {"name": "Hintertux Talstation", "lat": 47.10683, "lon": 11.67498, "kind": "base"},
+            {"name": "Gefrorene Wand", "lat": 47.06266, "lon": 11.68063, "kind": "view"},
+            {"name": "Tuxerjoch Haus", "lat": 47.09887, "lon": 11.64953, "kind": "view", "real": 2313},
+            {"name": "Friesenberghaus", "lat": 47.06764, "lon": 11.70208, "kind": "view", "real": 2498},
         ],
     },
     "ankogel": {
@@ -82,6 +95,8 @@ RESORTS = {
             {"name": "Ankogelbahn Mittelstation", "real": 1941, "lat": 47.02782, "lon": 13.19409, "kind": "spot"},
             {"name": "Ankogelbahn Bergstation", "real": 2630, "lat": 47.04251, "lon": 13.21544, "kind": "spot"},
             {"name": "Ankogelbahn Talstation", "lat": 47.01379, "lon": 13.18627, "kind": "base"},
+            {"name": "Hannoverhaus", "lat": 47.04061, "lon": 13.21554, "kind": "view", "real": 2565},
+            {"name": "Schwussnerhütte", "lat": 47.02363, "lon": 13.23178, "kind": "view", "real": 1330},
         ],
     },
     "moelltal": {
@@ -99,6 +114,7 @@ RESORTS = {
             {"name": "Mittlerer Murauerkopf", "real": 2988, "lat": 47.02238, "lon": 13.04912, "kind": "peak", "snap": 120},
             # skiers arrive by the underground Gletscher Express funicular from Innerfragant
             {"name": "Gletscher Express (from Innerfragant)", "lat": 47.01601, "lon": 13.01571, "kind": "base"},
+            {"name": "Duisburger Hütte", "lat": 47.02408, "lon": 13.01156, "kind": "view", "real": 2572},
         ],
     },
     # The steep ones. Coordinates of stations/peaks from OpenStreetMap (© OpenStreetMap contributors, ODbL).
@@ -116,6 +132,10 @@ RESORTS = {
             {"name": "Aiguille à Bochard", "real": 2655, "lat": 45.94734, "lon": 6.93394, "kind": "peak", "snap": 80},
             {"name": "Lognan", "real": 1972, "lat": 45.96882, "lon": 6.94328, "kind": "spot"},
             {"name": "Argentière – Grands Montets", "lat": 45.97901, "lon": 6.92822, "kind": "base"},
+            {"name": "Argentière", "lat": 45.98384, "lon": 6.92986, "kind": "village", "beds": 1.2},
+            {"name": "Le Lavancher", "lat": 45.95666, "lon": 6.90648, "kind": "village", "beds": 0.4},
+            {"name": "Point de vue du glacier d'Argentière", "lat": 45.96355, "lon": 6.96617, "kind": "view", "real": 2338},
+            {"name": "Point de vue sur la Mer de Glace", "lat": 45.9456, "lon": 6.91897, "kind": "view", "real": 1590},
         ],
     },
     "titlis": {
@@ -138,6 +158,10 @@ RESORTS = {
             {"name": "Trübsee", "real": 1764, "lat": 46.7905, "lon": 8.3990, "kind": "lake"},
             {"name": "Engelberg – Titlis Xpress", "lat": 46.81622, "lon": 8.39665, "kind": "base"},
             {"name": "Engelberg – Brunni", "lat": 46.81882, "lon": 8.41525, "kind": "base"},
+            {"name": "Engelberg", "lat": 46.82235, "lon": 8.4044, "kind": "village", "beds": 1.5},
+            {"name": "Horbis", "lat": 46.8317, "lon": 8.43254, "kind": "village", "beds": 0.3},
+            {"name": "Laubersgrat", "lat": 46.78596, "lon": 8.42019, "kind": "view"},
+            {"name": "Stotzig Egg", "lat": 46.77503, "lon": 8.43025, "kind": "view", "real": 3020},
         ],
     },
     "stanton": {
@@ -158,6 +182,11 @@ RESORTS = {
             {"name": "St. Anton", "lat": 47.12823, "lon": 10.26331, "kind": "base"},
             {"name": "Nasserein", "lat": 47.13473, "lon": 10.27279, "kind": "base"},
             {"name": "St. Christoph", "lat": 47.12779, "lon": 10.21425, "kind": "base"},
+            {"name": "Bach", "lat": 47.14086, "lon": 10.28137, "kind": "village", "beds": 0.4},
+            {"name": "Valluga", "lat": 47.15757, "lon": 10.21309, "kind": "view", "real": 2811},
+            {"name": "Arlbergpass", "lat": 47.12979, "lon": 10.21188, "kind": "view", "real": 1793},
+            {"name": "Ulmer Hütte", "lat": 47.14706, "lon": 10.20924, "kind": "view", "real": 2285},
+            {"name": "Leutkircher Hütte", "lat": 47.1632, "lon": 10.28555, "kind": "view", "real": 2251},
         ],
     },
     "lagrave": {
@@ -176,6 +205,12 @@ RESORTS = {
             {"name": "Col des Ruillans", "real": 3200, "lat": 45.01014, "lon": 6.26346, "kind": "spot"},
             {"name": "Peyrou d'Amont", "real": 2400, "lat": 45.02610, "lon": 6.28906, "kind": "spot"},
             {"name": "La Grave", "lat": 45.04433, "lon": 6.30317, "kind": "base"},
+            {"name": "Le Chazelet", "lat": 45.05403, "lon": 6.28576, "kind": "village", "beds": 0.6},
+            {"name": "Les Terrasses", "lat": 45.0495, "lon": 6.2957, "kind": "village", "beds": 0.3},
+            {"name": "Ventelon", "lat": 45.0516, "lon": 6.30766, "kind": "village", "beds": 0.3},
+            {"name": "Le Belvédère", "lat": 45.02924, "lon": 6.26601, "kind": "view"},
+            {"name": "Le Pas dans le Vide", "lat": 45.04835, "lon": 6.29064, "kind": "view"},
+            {"name": "Col du Bec", "lat": 45.0206, "lon": 6.3279, "kind": "view", "real": 3065},
         ],
     },
 }
@@ -254,6 +289,9 @@ def build(key, cfg):
     places = []
     for p in cfg["places"]:
         x, z = to_xz(p["lat"], p["lon"])
+        if p["kind"] in ("village", "view") and not (60 <= x <= width_m - 60 and 60 <= z <= depth_m - 60):
+            print(f"   ! {p['name']} is outside the map, skipped")
+            continue
         i, j = int(round(x / CELL)), int(round(z / CELL))
         if p["kind"] == "peak":  # snap to the highest cell nearby (OSM-sourced points use a small radius)
             r = int(p.get("snap", 400) / CELL)
@@ -262,7 +300,8 @@ def build(key, cfg):
             j, i = max(0, j - r) + dj, max(0, i - r) + di
             x, z = i * CELL, j * CELL
         places.append({"name": p["name"], "kind": p["kind"], "x": round(x, 1), "z": round(z, 1),
-                       "elev": p.get("real") or round(float(grid[min(j, gh - 1), min(i, gw - 1)]))})
+                       "elev": p.get("real") or round(float(grid[min(j, gh - 1), min(i, gw - 1)])),
+                       **({"beds": p["beds"]} if "beds" in p else {})})
 
     out = {
         "key": key, "name": cfg["name"], "region": cfg["region"], "level": cfg.get("level"),

@@ -91,6 +91,12 @@ const UI = {
     };
     h += '<div class="rep-sec">Costing happiness</div>' + (bad.length ? bad.map(row).join('') : '<p class="rep-empty">Nothing worth mentioning.</p>');
     h += '<div class="rep-sec">Adding happiness</div>' + (good.length ? good.map(row).join('') : '<p class="rep-empty">Nothing yet.</p>');
+    const ms = st.missed || {}, miss = [];
+    const top = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]);
+    for (const [name, k] of top(ms.view).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> wanted to see the view at <b>${name}</b>, but no lift, run end or restaurant is within ${VIEW_REACH} m of it.`);
+    for (const [name, k] of top(ms.bus).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> staying in <b>${name}</b> came by bus. Join the village to your lifts with a lift or a run, and they start and finish the day there (and more guests come).`);
+    if (ms.explore && ms.explore.anywhere) miss.push(`<b>${fmt(ms.explore.anywhere)}</b> wanted to ski over to another part of the mountain, but there was nowhere new they could get to within an hour. Link up lifts in other areas.`);
+    if (miss.length) h += '<div class="rep-sec">Missed chances</div>' + miss.map((m) => `<div class="rep-item"><div class="tip">${m}</div></div>`).join('');
     const by = (st.leftBy || []).map((x, k) => ({ k, n: x[0], avg: x[0] ? x[1] / x[0] : null })).filter((x) => x.n);
     if (by.length > 1) {
       const worst = by.reduce((a, b) => (b.avg < a.avg ? b : a));
@@ -142,6 +148,10 @@ const MOOD = {
   variety: { name: 'Trying a different way down' },
   freeride: { name: 'Fresh tracks off-piste' },
   food: { name: 'Meals and coffee' },
+  view: { name: 'Enjoying a viewpoint' },
+  explore: { name: 'Skiing over to another part of the mountain' },
+  doorstep: { name: 'Starting from their own village' },
+  skihome: { name: 'Skiing home to their village' },
 };
 
 // Happiness points per guest by cause, biggest first: { key, per, srcs: [[name, per]] }
@@ -178,11 +188,13 @@ const App = {
       const b = document.createElement('div');
       b.className = 'card';
       const pct = (v) => `${Math.round(v * 100)} %`, g = m.grades;
+      const nv = m.places.filter((p) => p.kind === 'village').length, nw = m.places.filter((p) => p.kind === 'view').length;
       b.innerHTML = `<span class="card-name">${m.name}${m.level ? ` <span class="card-level level-${m.level.toLowerCase()}">${m.level}</span>` : ''}</span>
         <span class="card-region">${m.region}</span>
         <span class="card-meta">▲ ${top.name} ${top.elev} m · ${((m.w * m.cell) / 1000).toFixed(1)} × ${((m.h * m.cell) / 1000).toFixed(1)} km of real terrain` +
         (best ? ` · best: ${best.days} days` : '') + `</span>` +
         (g ? `<span class="card-meta">${m.vertical.toLocaleString('en').replace(/,/g, ' ')} m vertical · gentle enough for blue runs: ${pct(g.blue)} · cliffs: ${pct(g.cliff)}</span>` : '') +
+        ((nv || nw) ? `<span class="card-meta">${[nv && `🏘 ${nv} village${nv > 1 ? 's' : ''}`, nw && `🔭 ${nw} viewpoint${nw > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span>` : '') +
         (other ? `<span class="card-note">This resort was also played on another computer. Pick which progress to keep; the other is replaced.</span>` : '') +
         `<span class="card-actions">` +
         (save ? `<button class="primary" data-act="continue">Continue · Day ${save.day} · ${money(save.money)}${other ? ' (this computer)' : ''}</button>` : '') +
@@ -341,12 +353,22 @@ const App = {
     scene.add(Terrain.buildMesh(), Terrain.buildSkirt(), Terrain.buildTrees());
     Labels.init($('#labels'));
     for (const p of map.places) {
-      if (p.kind === 'base') continue;
+      if (p.kind === 'base' || p.kind === 'village' || p.kind === 'view') continue;   // lodges and villages label themselves
+      if (map.places.some((v) => v.kind === 'view' && Math.hypot(v.x - p.x, v.z - p.z) < 120)) continue;   // a viewpoint here labels it
       const ico = p.kind === 'peak' ? '▲' : p.kind === 'lake' ? '◆' : '•';
       Labels.add(`<span class="ico">${ico}</span>${p.name}<small>${p.elev} m</small>`, 'place ' + p.kind,
         { x: p.x, y: Terrain.height(p.x, p.z) + 30, z: p.z });
     }
     Game.init(map, scene);
+    // viewpoints: dimmed until a station, run end or restaurant is close enough for guests to walk there
+    for (const v of Game.views) {
+      v.label = Labels.add('', 'place view', { x: v.x, y: Terrain.height(v.x, v.z) + 30, z: v.z });
+      v.mark = new THREE.Mesh(new THREE.RingGeometry(VIEW_REACH - 6, VIEW_REACH, 64).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xffc94d, transparent: true, opacity: 0.55, depthTest: false }));
+      v.mark.position.set(v.x, Terrain.height(v.x, v.z) + 3, v.z); v.mark.renderOrder = 9; v.mark.visible = false;
+      scene.add(v.mark);
+    }
+    this.refreshViews();
     if (save) Game.restore(save);
 
     // camera: look from below the lowest lodge up toward the highest peak
@@ -516,7 +538,7 @@ const App = {
         this.brush = clamp(this.brush + (e.key === ']' ? 10 : -10), 20, 120);
         this.brushRing.scale.setScalar(this.brush); this.updateHover();
       }
-      else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l; this.setTool('select'); if (l) this.openLiftPanel(l); } else if (this.tool === 'station') { this.stationLift = null; this.setTool('select'); } else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
+      else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l; this.setTool('select'); if (l) this.openLiftPanel(l); } else if (this.tool === 'station') { this.stationLift = null; this.bend = null; this.liftLine.visible = false; this.setTool('select'); } else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
       else if (e.key === 'Enter') this.finishRun();
       else if (e.key === 'Backspace' && this.draft && this.draft.pts) { this.draft.pts.pop(); this.updateHover(); e.preventDefault(); }
       else if (e.key === 'h' || e.key === 'H') this.toggleContours();
@@ -527,6 +549,7 @@ const App = {
   setTool(t) {
     if (this.edit && t !== 'pylons') this.cancelPylons();
     if (this.moving && t !== 'move') this.endMove();
+    if (t !== 'lift' && this.liftLine) this.liftLine.visible = false;   // the station tool draws its own preview
     this.tool = t;
     this.draft = t === 'lift' ? { a: null } : t === 'run' ? { pts: [] } : null;
     $('#lift-types').hidden = t !== 'lift';
@@ -602,7 +625,23 @@ const App = {
     }
     if (this.tool === 'pylons' && this.edit) this.hoverPylons(hit);
     if (this.tool === 'move' && this.moving) this.hoverMove(hit);
-    if (this.tool === 'station' && this.stationLift) {
+    if (this.tool === 'station' && this.stationLift && this.stationLift.T.bends) {
+      // bending a Poma: the curve pylon goes where the pointer is, the line runs through it
+      const l = this.stationLift;
+      this.bend = hit ? Net.bendPlan(l, hit.x, hit.z) : null;
+      const b = this.bend, pts = [];
+      if (b && hit) {
+        const H = l.T.towerH, y = Terrain.height(hit.x, hit.z) + H;
+        pts.push(l.a.x, l.a.y + H, l.a.z, hit.x, y, hit.z, hit.x, y, hit.z, l.b.x, l.b.y + H, l.b.z, hit.x, y - H, hit.z, hit.x, y + 3, hit.z);
+        this.snapRing.visible = true; this.snapRing.position.set(hit.x, Terrain.height(hit.x, hit.z) + 3, hit.z);
+        this.snapRing.material.color.set(b.ok ? 0x3dff9a : 0xff4d4d);
+      }
+      this.liftLine.geometry.dispose();
+      this.liftLine.geometry = new THREE.BufferGeometry();
+      this.liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      this.liftLine.material.color.set(b && b.ok ? 0x3dff9a : 0xff4d4d);
+      this.liftLine.visible = pts.length > 0;
+    } else if (this.tool === 'station' && this.stationLift) {
       const l = this.stationLift, hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
       this.stationS = null;
       if (hit) {
@@ -681,6 +720,13 @@ const App = {
         (mp.cost ? `<b>${money(mp.cost)}</b> for the extra length` : '<b>free</b>') +
         (mp.crossings.length ? ` · <span class="warn">⚠ crosses ${mp.crossings.map((x) => x.name).join(', ')}</span>` : '') + ' · Esc to cancel';
     }
+    else if (t === 'station' && this.stationLift && this.stationLift.T.bends) {
+      const l = this.stationLift, b = this.bend;
+      hint = !b ? `Point beside ${l.name}'s line where the curve pylon should stand · Esc to cancel` :
+        b.ok ? `Click to bend the line here (turns ${Math.round(b.deg)}°, max ${l.T.maxBend}°) · <b>${money(b.cost)}</b>` +
+          (b.trees ? ` incl. ${fmt(b.trees)} trees` : '') + (l.customTowers ? ' · <span class="warn">its hand-placed pylons are replaced by automatic ones</span>' : '') + ' · Esc to cancel'
+          : `<span class="neg">${b.msg}</span>`;
+    }
     else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, sp = this.stationS != null ? Net.midStationPlan(l, this.stationS) : null;
       hint = !sp ? `Point at ${l.name}'s line to place an intermediate station` :
@@ -711,7 +757,7 @@ const App = {
         this.liftLine.material.color.set(plan.ok ? 0x3dff9a : 0xff4d4d);
         this.liftLine.visible = true;
         const cap = (T.seats / (T.kind === 'tram' ? 2 * (plan.len / T.speed + T.dwell) : T.interval)) * 3600;
-        hint = (plan.joinWith ? `<b class="join">Continues ${plan.joinWith.name} through an ${plan.bendDeg > 3 ? `angle station (turns ${Math.round(plan.bendDeg)}°)` : 'intermediate station'}</b> · ` : '') +
+        hint = (plan.joinWith ? `<b class="join">Continues ${plan.joinWith.name} ${T.bends ? `round a curve pylon (turns ${Math.round(plan.bendDeg)}°, max ${T.maxBend}°)` : `through an ${plan.bendDeg > 3 ? `angle station (turns ${Math.round(plan.bendDeg)}°)` : 'intermediate station'}`}</b> · ` : '') +
           (d.from && !plan.joinWith ? `<b class="join">Transfer station: skiers change from ${d.from.name} to this ${T.name.toLowerCase()} beside its top station</b>` +
             (Lifts.canHaveStations(d.from.T) && this.liftType !== d.from.type ? ` <span class="dim">(pick ${d.from.T.name} to share one station and let them ride through)</span>` : '') + ' · ' : '') +
           (plan.a.moved || plan.b.moved ? '<span class="dim">Station moved next to the existing building, joined by a footpath</span> · ' : '') +
@@ -803,6 +849,14 @@ const App = {
         (r.crossings.length ? `. It still crosses ${r.crossings.map((x) => x.name).join(', ')}.` : '.') +
         (r.reset ? ' Its hand-placed pylons no longer fitted, so it has automatic pylons again.' : ''));
       this.endMove(); Save.write(); this.setTool('select'); this.openLiftPanel(l);
+      return;
+    } else if (t === 'station' && this.stationLift && this.stationLift.T.bends) {
+      if (!this.bend || !this.bend.ok) { if (this.bend) UI.toast(this.bend.msg); return; }
+      const l = this.stationLift, r = Net.addBend(l, this.bend.x, this.bend.z);
+      if (!r.ok) return UI.toast(r.msg);
+      UI.toast(`${l.name} now bends ${Math.round(r.deg)}° round a curve pylon${r.cost ? ` (${money(r.cost)})` : ''}. Riders stay on through it.` +
+        (r.reset ? ' Its hand-placed pylons were replaced by automatic ones.' : ''));
+      this.stationLift = null; this.bend = null; this.liftLine.visible = false; Save.write(); this.setTool('select'); this.openLiftPanel(l);
       return;
     } else if (t === 'station' && this.stationLift) {
       if (this.stationS == null) return;
@@ -1138,7 +1192,7 @@ const App = {
       let bd = SNAP;
       for (const o of Net.nodes) {
         const d = Math.hypot(o.x - hit.x, o.z - hit.z);
-        if (o !== n && d < bd) { bd = d; t = { x: o.x, z: o.z, y: o.y, node: o }; }
+        if (o !== n && d < bd && !Lifts.bendAt(o)) { bd = d; t = { x: o.x, z: o.z, y: o.y, node: o }; }
       }
       const j = !t && Net.nearestRunPoint(hit.x, hit.z);
       if (j) t = { x: j.x, z: j.z, y: j.y, junction: j };
@@ -1659,12 +1713,14 @@ const App = {
     const T = l.T;
     const line = Net.lineOf(l), sec = line.indexOf(l) + 1;
     $('#lp-type').textContent = `${T.icon} ${T.name}${l.planned ? ' · 📐 planned' : ''}${line.length > 1 ? ` · section ${sec} of ${line.length}` : ''}`;
-    $('#lp-station').hidden = !Lifts.canHaveStations(T);
+    $('#lp-station').hidden = !Lifts.canHaveStations(T) && !T.bends;
+    $('#lp-station').textContent = T.bends ? '↪ Bend this line (curve pylon)' : '＋ Add a station on this line';
     $('#lp-next').hidden = !!Lifts.partnerAbove(l);
     $('#lp-unstation').hidden = !Lifts.partnerAbove(l);
     if (Lifts.partnerAbove(l)) {
       const up = Lifts.partnerAbove(l), bend = Lifts.bendAngle(l, up);
-      $('#lp-unstation').textContent = `Remove the ${bend > 3 ? `angle station (${Math.round(bend)}°)` : 'station'} at the top of this section`;
+      $('#lp-unstation').textContent = T.bends ? `Remove the bend (${Math.round(bend)}°) at the top of this section`
+        : `Remove the ${bend > 3 ? `angle station (${Math.round(bend)}°)` : 'station'} at the top of this section`;
     }
     $('#lp-speed-v').textContent = `${(Lifts.speed(l)).toFixed(1)} m/s`;
     $('#lp-density-v').textContent = `${Math.round(l.opt.density * 100)}%`;
@@ -1736,7 +1792,7 @@ const App = {
     $('#lp-unstation').onclick = () => {
       const l = L(), r = Net.removeStation(l.b);
       if (!r.ok) return UI.toast(r.msg);
-      UI.toast('Station removed: the two sections are one lift again'); Save.write(); this.openLiftPanel(l);
+      UI.toast(l.T.bends ? 'Bend removed: the line runs straight again' : 'Station removed: the two sections are one lift again'); Save.write(); this.openLiftPanel(l);
     };
     $('#lp-remove').onclick = () => {
       const l = L();
@@ -1882,6 +1938,17 @@ const App = {
     requestAnimationFrame(() => this.loop());
   },
 
+  // viewpoint labels: reachable or not, and the walking range shown while building
+  refreshViews() {
+    if (this._viewsV === Net.version) return;
+    this._viewsV = Net.version;
+    for (const v of Game.views) {
+      const ok = Game.viewTargets(v).length > 0;
+      v.label.set(`<span class="ico">🔭</span>${v.name}<small>${v.elev ? v.elev + ' m · ' : ''}${ok ? 'viewpoint' : `no lift within ${VIEW_REACH} m`}</small>`);
+      v.label.el.classList.toggle('far', !ok);
+    }
+  },
+
   refreshRep() {
     if ($('#rep-panel').hidden) return;
     const prev = Game.prevStats;
@@ -1906,6 +1973,9 @@ const App = {
     $('#rep').textContent = `${Math.round(Game.rep)}%`;
     $('#rep').classList.toggle('neg', Game.rep < MIN_REP + 15);
     if ((this.repTick = (this.repTick || 0) + 1) % 4 === 0) this.refreshRep();
+    this.refreshViews();
+    const building = this.tool === 'lift' || this.tool === 'run' || this.tool === 'food';
+    for (const v of Game.views) v.mark.visible = building;
     $('#costs').textContent = money(-Game.dailyCost());
     $('#forest').textContent = `${Math.round(Game.forestLeft() * 100)}%`;
     $('#forest').classList.toggle('neg', Game.scenery() < 1);
@@ -1915,7 +1985,7 @@ const App = {
     $('#status').textContent = Game.open ? (Game.time < LAST_ARRIVAL ? `${Math.round(Game.demandPerHour())} arrivals/h` : 'Ticket office closed') : 'Closed — build a lift and a run';
     for (const l of Net.lifts) {
       const q = l.queue.length;
-      l.label.show(q > 0);
+      l.label.show(q > 0 && !(l.T.bends && Lifts.partnerBelow(l)));
       if (q) {
         const w = Lifts.waitTime(l) / 60;
         l.label.set(`${l.name} · ${q}${w >= 1 ? ` · ${Math.round(w)} min` : ''}`);
