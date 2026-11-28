@@ -1432,19 +1432,19 @@ const Lifts = {
     const strut = (a, b, r, key = K, M = FS) => this._strut(parts, key, M, a, b, r);
     // ---- the mast ----
     if (style === 'funitel') {
-      const rb = 1.15 + HL * 0.012, rt = 0.85;
-      this._box(parts, 'concrete', F, 6.5, 1.6, 6.5, 0, 0, 0);
+      const rb = 1.9 + HL * 0.015, rt = 1.45;                                              // a thick mast, as in the photo
+      this._box(parts, 'concrete', F, 8, 1.6, 8, 0, 0, 0);
       this._cyl(parts, 'galv', FS, rt, rb, yB + 0.4, 0, -0.4, 0, 18);
       ladder(FS, rb, 1.5, yB - 0.3);
       const hf = Math.min(14, yB * 0.24);
       for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
-        strut([sx * 3.6, 0.3, sz * 3.6], [sx * rb * 0.6, hf, sz * rb * 0.6], 0.28);
-        this._box(parts, 'concrete', F, 1.4, 0.8, 1.4, sx * 3.6, 0.1, sz * 3.6);
+        strut([sx * 4.6, 0.3, sz * 4.6], [sx * rb * 0.62, hf, sz * rb * 0.62], 0.34);
+        this._box(parts, 'concrete', F, 1.6, 0.8, 1.6, sx * 4.6, 0.1, sz * 4.6);
       }
-      for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * 2.5, hf * 0.3, az * 2.5], [bx * 2.5, hf * 0.3, bz * 2.5], 0.12);
+      for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * 3.4, hf * 0.3, az * 3.4], [bx * 3.4, hf * 0.3, bz * 3.4], 0.14);
       this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);
     } else if (style === 'funitelJasna') {
-      const r = 0.95 + HL * 0.006;
+      const r = 1.5 + HL * 0.008;
       this._box(parts, 'concrete', F, 4.5, 1.6, 4.5, 0, 0, 0);
       this._cyl(parts, 'galv', FS, r + 0.35, r + 0.35, 0.5, 0, 0.8, 0, 18);                // base flange
       const yH = yB - 4.5;                                                                   // where the head starts
