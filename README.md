@@ -107,7 +107,13 @@ To move a save without the server:
    - **Poma with platforms** (×1.25 cost) has a thicker mast with a floodlight, box arms on diagonal struts, grated maintenance platforms with railings outboard of the sheaves, and hooked rope catchers at the tips.
    - The **Dual Poma** has one mast with a ladder that carries a long box beam on two Y struts, with a sheave set on each of its four ropes. The uphill tracks run either side of the mast and the return ropes outside, and each line has its own bullwheel and drive house at the stations.
 
-   The plain tube is also available for the Poma. Each hanger's spring box pulls its rod out down to the rider on the way up and reels it in on the way back. Riders are drawn at the same size as chairlift riders, and the rope stays above their heads. Choose a style for the whole lift in its panel, or for a single pylon in the pylon editor. Each pylon carries sheave trains tilted to the rope angle, with more wheels where the rope bends more, and hold-down wheels above the rope where it bends upward over a pylon in a dip. Stations have concrete plinths, glass walls, gabled roofs in the lift's accent colour, a visible bullwheel and a boarding deck, and the bottom station has a machine house. Chairs and cabins can be painted in nine colours.
+   The plain tube is also available for the Poma.
+
+   **Poma carriers and stations**, after photos:
+   - Each carrier is a small clamp on the rope with a hooked arm, a slim painted spring tube, a thin rod and a platter.
+   - The **bottom station** is an open steel station: a round column under a raised head frame. The bullwheel sits under the frame, with spoked guide wheels where the ropes come in, diagonal braces, and the gearbox and motor on top. Beside it are a rubber boarding mat, a striped start gate, fenced corridors and a wooden operator hut.
+   - The **top station** stands on two lattice posts, with an inclined tensioning boom and a counterweight behind it.
+   - A Dual Poma has this once for each line. Each hanger's spring box pulls its rod out down to the rider on the way up and reels it in on the way back. Riders are drawn at the same size as chairlift riders, and the rope stays above their heads. Choose a style for the whole lift in its panel, or for a single pylon in the pylon editor. Each pylon carries sheave trains tilted to the rope angle, with more wheels where the rope bends more, and hold-down wheels above the rope where it bends upward over a pylon in a dip. Stations have concrete plinths, glass walls, gabled roofs in the lift's accent colour, a visible bullwheel and a boarding deck, and the bottom station has a machine house. Chairs and cabins can be painted in nine colours.
 
    **Station style** (detachable chairs and gondolas, in the lift panel):
    - **Modern canopy**, the default for gondolas: a long, rounded glass hood with a red outline over the station girder, on central columns, with a raised boarding deck and stairs.

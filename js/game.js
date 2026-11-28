@@ -2192,7 +2192,7 @@ const Game = {
       } else if (T.kind === 'surface') {
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
-        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = 0.56 * CS;
+        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? 0.8 : 0.56) * CS;   // where the rod comes out of the spring box
         const hang = (p, q, lenY) => {
           putCar(T.model, p.x, p.y, p.z, q);
           const top = p.y - box, len = Math.max(0.4, top - lenY);
