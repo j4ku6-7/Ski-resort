@@ -103,7 +103,7 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.2, 3.2], pylons: ['funitel', 'funitelJasna', 'funitelLattice', 'funitelBox'],
+    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.2, 3.2], pylons: ['funitelJasna', 'funitel', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
@@ -1235,7 +1235,7 @@ const Lifts = {
     const overhead = (style === 'portal' || style === 'latticePortal' || funi) && !T.saddles && !p.ypair;
     let topAbs = p.y + (surface ? 1.8 : 2.8);
     if (overhead && t.bal.hold) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
-    if (funi) topAbs = Math.max(topAbs, t.yAt(p.s) + this._funiGirderUp(t) + (style === 'funitelJasna' ? 1.6 : 1.0));   // the trains' girders hang under the beam
+    if (funi) topAbs = Math.max(topAbs, t.yAt(p.s) + this._funiGirderUp(t) + 1.4);   // the trains' girders hang under the beam
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       const bal = t.bal[set].reduce((b, q) => (Math.abs(q[0] - p.s) < Math.abs(b[0] - p.s) ? q : b));
@@ -1539,34 +1539,34 @@ const Lifts = {
       }
       this._box(parts, 'accent', FS, 0.6, 0.45, 0.6, 0, yB + D + 0.5, 0);
     }
-    // ---- each sheave train hangs from its own girder, which follows the train's curve just above it on
-    // the outer side of the rope: a hanger from the beam at the middle, posts down to every balancer.
-    // Under it a catwalk follows the same curve, railed on the outside and hung from the girder. ----
-    const up = this._funiGirderUp(t), hold = t.mode !== 'support';
+    // ---- each sheave train, after the Jasná photo: a girder just above it on the outer side of the rope,
+    // following its curve, hung from the beam on two short box posts (long trains get braces out to their
+    // ends), with a post down to every rocker. Beside the wheels, at rope level and outside them, a grated
+    // walkway follows the same curve, railed along its outer edge and across its ends, and hangs from the
+    // girder on its railing posts. ----
+    const up = this._funiGirderUp(t);
     const S0 = t.s0 - 0.8, S1 = t.s1 + 0.8, n = Math.max(2, Math.ceil((S1 - S0) / 2)), at = (k) => S0 + ((S1 - S0) * k) / n;
-    const G = (s) => t.yAt(s) + up, C = (s) => t.yAt(s) - (hold ? 1.3 : 2 * t.r + 1.5);
+    const G = (s) => t.yAt(s) + up, C = (s) => t.yAt(s) - 0.9;
     for (const sgn of [1, -1]) for (const o of T.ropes || [0]) {
-      const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55, xo = bx + side * 1.55, xm = bx + side * 0.8;
+      const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55;
+      const xi = bx + side * 0.35, xo = bx + side * 1.7, xm = (xi + xo) / 2;
       for (let k = 0; k < n; k++) {
         const a = at(k), b = at(k + 1);
         this._strut(parts, K, FL, [bx, G(a), a], [bx, G(b), b], 0.55);                                  // girder
-        this._plank(parts, 'grate', FL, [xm, C(a), a], [xm, C(b), b], 1.5, 0.12);                       // catwalk
+        this._plank(parts, 'grate', FL, [xm, C(a), a], [xm, C(b), b], xo - xi, 0.12);                   // walkway
         this._strut(parts, K, FL, [xo, C(a) + 1.1, a], [xo, C(b) + 1.1, b], 0.08);                     // its railing
+        this._strut(parts, K, FL, [xo, C(a), a], [xo, C(b), b], 0.16);                                 // and edge beam
       }
       for (const set of Object.keys(t.bal)) for (const [bs, by] of t.bal[set]) this._strut(parts, K, FL, [bx, G(bs), bs], [bx, by, bs], 0.28);
-      for (const k of [0, n >> 1, n]) {                                                              // frames down to the catwalk
+      for (let k = 0; k <= n; k += Math.max(1, Math.round(n / 4))) {                                  // railing posts up to the girder
         const z = at(k);
-        this._strut(parts, K, FL, [bx, G(z), z], [xo, G(z), z], 0.3);
-        this._strut(parts, K, FL, [xo, G(z), z], [xo, C(z), z], 0.26);
-        if (style === 'funitelBox') this._strut(parts, K, FL, [bx, G(z), z], [xo, C(z) + 1.1, z], 0.16);   // cage diagonals
+        this._strut(parts, K, FL, [xo, C(z), z], [xo, G(z), z], 0.12);
+        this._strut(parts, K, FL, [xo, G(z), z], [bx, G(z), z], 0.2);
       }
-      const zm = p.s, gm = G(zm);
-      if (style === 'funitelJasna') {                                                               // two short box posts, front and back of the beam
-        for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, G(zm + dz), zm + dz], 0.6, 0.6);
-        continue;
-      }
-      this._strut(parts, K, FL, [bx, topAbs, zm], [bx, gm, zm], 0.7);                                 // main hanger
-      for (const dz of [-1, 1]) this._strut(parts, K, FL, [bx, topAbs, zm + dz * 1.1], [bx, G(zm + dz * 3.5), zm + dz * 3.5], 0.36);
+      for (const z of [S0, S1]) this._strut(parts, K, FL, [xi, C(z) + 1.1, z], [xo, C(z) + 1.1, z], 0.08);   // end rails
+      const zm = p.s;
+      for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, G(zm + dz), zm + dz], 0.6, 0.6);   // two box posts
+      if (S1 - S0 > 8) for (const z of [S0 + 1, S1 - 1]) this._strut(parts, K, FL, [bx, topAbs, zm + Math.sign(z - zm) * 1.1], [bx, G(z), z], 0.3);
     }
   },
   // how far above the rope a funitel train's girder runs: over the hold-down wheels, or just over the rope
