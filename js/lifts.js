@@ -1323,7 +1323,7 @@ const Lifts = {
     this._strut(parts, 'galv', F, [xb, yp, 0], [xb, yT, 0], 0.1);
   },
 
-  // Curve pylon where a bent Poma line turns (no station): a Poma truss pylon on the bisector of the turn,
+  // Curve pylon where a bent Poma line turns (no station), after a photo: two banded masts on the bisector of the turn,
   // and on each rope a curved battery of horizontal sheaves on the inside of the turn, which the rope
   // wraps round. `l` is the upper section, `below` the lower one, `n` the node where they meet.
   bendPylon(parts, l, below, n) {
