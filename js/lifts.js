@@ -9,7 +9,9 @@ const PYLONS = {
   portal: { name: 'Portal frame', cost: 1.3, hMult: 1.25, desc: 'Two legs and a cross beam, straddling wide ropes.' },
   latticePortal: { name: 'Lattice portal', cost: 1.7, hMult: 1.6, desc: 'Two four-legged lattice towers joined by a box-truss girder, straddling the ropes. Expensive, can be built very tall.' },
   twin: { name: 'Twin-leg compression pylon', cost: 2.2, hMult: 1.1, perPylon: true, desc: 'Two box legs one behind the other along the line, under one long platform head with long sheave trains, wide walkways and a gantry over the ropes at each end: for big bends.' },
-  gooseneck: { name: 'Poma gooseneck', cost: 1.05, hMult: 1, desc: 'The classic button-lift pylon: a slim tapered mast beside the track, bent over at the top into a light truss arm across both ropes, so the platters pass under it.' },
+  pomaTruss: { name: 'Poma truss arms', cost: 1, hMult: 1, desc: 'The classic button-lift pylon: a tall round mast between the ropes with a capped top, and a light triangular truss arm out to each rope.' },
+  pomaPlatform: { name: 'Poma with platforms', cost: 1.25, hMult: 1, desc: 'A thicker mast with a floodlight, box arms on diagonal struts, grated maintenance platforms with railings beside the sheaves, and hooked rope catchers at the arm tips.' },
+  pomaDual: { name: 'Dual Poma beam', cost: 1, hMult: 1, desc: 'One mast with a ladder carries a long box beam on two Y struts, with a sheave on each of the four ropes: two Poma lines side by side.' },
   y: { name: 'Y-pylon (two heads, one base)', cost: 1.8, hMult: 1, perPylon: true, desc: 'Two standard pylons branching from one foundation along the line, each with its own head: for big bends.' },
 };
 
@@ -33,13 +35,21 @@ const LIFT_TYPES = {
     desc: 'A cheap surface lift that drags skiers uphill. Beginners hate it, and slopes are limited to 60%.',
   },
   poma: {
-    name: 'Poma (button lift)', icon: '⊥', kind: 'surface', model: 'poma', pylons: ['gooseneck', 'tube'], bends: true, maxBend: 35, bendCost: 9000,
+    name: 'Poma (button lift)', icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaTruss', 'pomaPlatform', 'tube'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
     speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1200, minVert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
+  },  poma2: {
+    name: 'Dual Poma (twin button lift)', icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual'], dual: true,
+    maxSpan: 140, maxTowerH: 16,
+    speed: 3, interval: 3.5, seats: 2, minLen: 80, maxLen: 1200, minVert: 8, maxGrade: 0.55,
+    baseCost: 42000, perM: 62, towerCost: 4200, opBase: 1700, opPerM: 1.1, cold: 1.2,
+    gauge: 2.4, ropes: [0, 3.8], towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
+    desc: 'Two Poma lines side by side on shared pylons: one platter on each, twice the capacity of a single Poma for less than twice the price. The uphill tracks run either side of the masts.',
   },
+
   chair2: {
     name: 'Double chair', icon: '⑂', kind: 'aerial', model: 'chair2', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
     maxSpan: 300, maxTowerH: 40,
@@ -764,7 +774,16 @@ const Lifts = {
           for (let q = 0; q + 1 < b2.length; q++) this._strut(parts, 'steel', FL, [bx, b2[q][1], b2[q][0]], [bx, b2[q + 1][1], b2[q + 1][0]], 0.45);
           return;
         }
-        for (const [cz, cy] of centres) {
+        if (surface) for (const [cz, cy] of centres) {     // open spoked sheaves, as on button lifts
+          const rim = new THREE.TorusGeometry(t.r - 0.07, 0.08, 6, 24); rim.rotateY(Math.PI / 2); rim.translate(x, cy, cz); parts.add('rubber', rim, FL);
+          const tread = new THREE.TorusGeometry(t.r - 0.2, 0.05, 4, 24); tread.rotateY(Math.PI / 2); tread.translate(x, cy, cz); parts.add('steel', tread, FL);
+          const hub = new THREE.CylinderGeometry(0.14, 0.14, 0.4, 8); hub.rotateZ(Math.PI / 2); hub.translate(x, cy, cz); parts.add('dark', hub, FL);
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            this._strut(parts, 'steel', FL, [x, cy, cz], [x, cy + Math.sin(a) * (t.r - 0.2), cz + Math.cos(a) * (t.r - 0.2)], 0.05);
+          }
+        }
+        for (const [cz, cy] of surface ? [] : centres) {
           const g = new THREE.CylinderGeometry(t.r, t.r, 0.36, 16); g.rotateZ(Math.PI / 2); g.translate(x, cy, cz); parts.add('rubber', g, FL);
           const hub = new THREE.CylinderGeometry(t.r * 0.35, t.r * 0.35, 0.46, 8); hub.rotateZ(Math.PI / 2); hub.translate(x, cy, cz); parts.add('steel', hub, FL);
         }
@@ -839,7 +858,8 @@ const Lifts = {
     const HL = Math.hypot(H, dz), FS = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(dz, Math.max(1, H))));
     // Portals carry their beam over the ropes (the carriers' hangers and the T-bar rods pass under it),
     // and every sheave train hangs from it on the outer side of its rope. 3S saddles still sit on a beam.
-    const overhead = (style === 'portal' || style === 'latticePortal') && !T.saddles && !p.ypair;
+    // Poma pylons too: their arms reach out over the ropes and the sheaves hang from them (after photos)
+    const overhead = (style === 'portal' || style === 'latticePortal' || style.startsWith('poma')) && !T.saddles && !p.ypair;
     let topAbs = p.y + (surface ? 1.8 : 2.8);
     if (overhead && t.bal.hold) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
     // hangers from the arm to the balancer of each set, on every rope
@@ -992,11 +1012,10 @@ const Lifts = {
       }
       if (surface) this._box(parts, 'steel', FS, reach * 2, 1.2, 1.6, 0, HL, 0);
       else head(FS, HL, 'steel');
-    } else if (style === 'gooseneck') {
-      // the mast stands outside the return rope (riders go up on the other side), so the arm reaches
-      // back over both ropes; the ground under the mast is measured where it actually stands
-      const xm = T.gauge + 2.1, gm = Terrain.height(x - P.px * xm, z - P.pz * xm) - gy;
-      this._gooseneck(parts, F, FS, xm, gm, HL, reach);
+    } else if (style.startsWith('poma')) {
+      const xs = [];
+      for (const sgn of [1, -1]) for (const o of T.ropes || [0]) xs.push(sgn * (T.gauge + o));
+      this._pomaPylon(parts, F, FS, style, ((topAbs - gy) * HL) / Math.max(1, H), xs);   // arm over the ropes
     } else if (style === 'portal' || style === 'latticePortal') {
       // the legs stand outside the carriers (which hang centred under each track), and a tie between
       // them only goes in below the carriers' bottoms. On a T-bar the legs stand outside the riders
@@ -1028,37 +1047,75 @@ const Lifts = {
     }
   },
 
-  // Poma gooseneck in pylon frame FS (x across the line, + = the return rope's side; y up): a tapered
-  // galvanised mast at x = xm from its foot (gm) up, bending over in a quarter circle into a light
-  // truss arm at height HL that reaches past the uphill rope to -reach, a knee brace, a rope catcher
-  // at the tip, a ladder and a yellow number plate.
-  _gooseneck(parts, F, FS, xm, gm, HL, reach) {
-    const R = 1.3, top = HL - R, xa = xm - R;
-    this._box(parts, 'concrete', F, 1.8, 0.8, 1.8, xm, gm + 0.05, 0);
-    this._cyl(parts, 'galv', FS, 0.3, 0.46, top - gm + 0.4, xm, gm - 0.4, 0, 12);
-    let prev = [xm, top, 0];
-    for (let k = 1; k <= 5; k++) {                     // the bend: a quarter circle up and over
-      const f = (k / 5) * Math.PI / 2, q = [xa + R * Math.cos(f), top + R * Math.sin(f), 0];
-      this._tube(parts, 'galv', FS, prev, q, 0.3); prev = q;
+  // Poma pylons, after photos, in pylon frame FS (x across the line, y up from the foot, z along it).
+  // A round galvanised mast stands centred between the ropes, with a rusty cap band at the top; the
+  // arms reach just past the outermost rope (xs = the ropes' x), and the sheave hangers start under
+  // them at height HL.
+  //  pomaTruss: on each side a light triangular truss: a pair of top chords, a diagonal bottom chord
+  //    back to the mast, verticals and diagonals between; signs on the mast.
+  //  pomaPlatform: a thicker mast with a floodlight; box arms on diagonal struts, a grated platform
+  //    with railings beside each sheave, and a hooked rope catcher at each tip.
+  //  pomaDual: one long box beam on two Y struts for four ropes, a ladder up the mast, hooks at the ends.
+  _pomaPylon(parts, F, FS, style, HL, xs) {
+    const dual = style === 'pomaDual', modern = style === 'pomaPlatform', xo = Math.max(...xs.map(Math.abs));
+    const xr = xo + (modern ? 2.7 : 0.9);                    // platforms sit outboard of the sheaves, near the tips
+    const rb = dual ? 0.55 : modern ? 0.46 : 0.36, rt = dual ? 0.42 : modern ? 0.4 : 0.3, top = HL + 1.1;
+    this._box(parts, 'concrete', F, 2.2, 1.6, 2.2, 0, -0.65, 0);                        // footing, mostly buried
+    this._cyl(parts, 'dark', FS, rb + 0.25, rb + 0.25, 0.12, 0, 0.45, 0, 16);                // flange
+    this._cyl(parts, 'galv', FS, rt, rb, top + 0.4, 0, -0.4, 0, 16);
+    this._cyl(parts, 'rust', FS, rt + 0.03, rt + 0.03, 0.4, 0, top - 0.4, 0, 16);           // cap band
+    this._cyl(parts, 'galv', FS, rt * 0.6, rt + 0.02, 0.15, 0, top, 0, 16);
+    const hook = (sx) => {                                   // rope catcher: a hooked bar curling outwards at the tip
+      const x0 = sx * xr, pts = [[x0, HL + 0.3], [x0, HL + 1.0], [x0 + sx * 0.25, HL + 1.3], [x0 + sx * 0.55, HL + 1.25], [x0 + sx * 0.65, HL + 0.95]];
+      for (let k = 0; k + 1 < pts.length; k++) this._tube(parts, 'galv', FS, [pts[k][0], pts[k][1], 0], [pts[k + 1][0], pts[k + 1][1], 0], 0.07);
+    };
+    if (dual) {
+      this._box(parts, 'galv', FS, xr * 2 + 0.4, 0.55, 0.45, 0, HL + 0.28, 0);                // the beam
+      for (const sx of [-1, 1]) {
+        this._strut(parts, 'galv', FS, [sx * rt, HL - 3.8, 0], [sx * 3.4, HL, 0], 0.34);      // Y struts
+        this._strut(parts, 'galv', FS, [sx * 1.6, HL - 1.9, 0], [sx * 1.6, HL, 0], 0.16);
+        hook(sx);
+      }
+      for (const dx of [-0.24, 0.24]) this._box(parts, 'dark', FS, 0.06, HL - 1.5, 0.06, dx, (HL + 1.5) / 2 - 0.5, -(rb + 0.3));
+      for (let y = 1.2; y < HL - 0.6; y += 0.42) this._box(parts, 'dark', FS, 0.5, 0.05, 0.05, 0, y, -(rb + 0.3));
+      return;
     }
-    this._tube(parts, 'galv', FS, [xa, HL, 0], [-reach, HL, 0], 0.24);              // arm, bottom chord
-    const tc = HL + 0.85, x0 = xa - 0.4, x1 = -reach + 0.5;
-    this._tube(parts, 'galv', FS, [x0, tc, 0], [x1, tc, 0], 0.11);                   // top chord
-    const n = Math.max(2, Math.round((x0 - x1) / 1.3));
-    for (let k = 0; k <= n; k++) {                     // web: verticals and diagonals
-      const xx = x0 + ((x1 - x0) * k) / n;
-      this._tube(parts, 'galv', FS, [xx, HL, 0], [xx, tc, 0], 0.07);
-      if (k < n) this._tube(parts, 'galv', FS, [xx, HL, 0], [x0 + ((x1 - x0) * (k + 1)) / n, tc, 0], 0.06);
+    for (const sx of [-1, 1]) {
+      if (modern) {
+        this._box(parts, 'galv', FS, xr, 0.34, 0.34, sx * xr / 2, HL + 0.17, 0);                // box arm
+        this._strut(parts, 'galv', FS, [sx * rt, HL - 2.9, 0], [sx * xr * 0.55, HL, 0], 0.24);  // strut under it
+        hook(sx);
+        // platform beside the sheave, outboard of the rope, hung from the arm
+        const xa = sx * (xo + 0.8), xb = sx * (xr - 0.2), yp = HL - 2.2, w = Math.abs(xb - xa);
+        this._box(parts, 'grate', FS, w, 0.08, 1.5, (xa + xb) / 2, yp, 0);
+        for (const xx of [xa, xb]) for (const zz of [-0.72, 0.72]) this._strut(parts, 'galv', FS, [xx, yp, zz], [xx, yp + 1.05, zz], 0.06);
+        for (const zz of [-0.72, 0.72]) this._strut(parts, 'galv', FS, [xa, yp + 1.05, zz], [xb, yp + 1.05, zz], 0.06);
+        this._strut(parts, 'galv', FS, [xb, yp + 1.05, -0.72], [xb, yp + 1.05, 0.72], 0.06);
+        for (const xx of [xa, xb]) this._strut(parts, 'galv', FS, [xx, yp + 1.05, 0], [xx, HL, 0], 0.08);
+      } else {
+        const b0 = [sx * rt, HL - 2.6, 0], tip = sx * xr, n = 3;
+        for (const zz of [-0.2, 0.2]) this._strut(parts, 'galv', FS, [0, HL + 0.3, zz], [tip, HL + 0.3, zz], 0.12);   // top chords
+        this._strut(parts, 'galv', FS, b0, [tip, HL + 0.22, 0], 0.14);                       // bottom chord
+        for (let k = 1; k <= n; k++) {                                                      // verticals and diagonals
+          const u = k / n, x = sx * rt + (tip - sx * rt) * u, yb = b0[1] + (HL + 0.22 - b0[1]) * u;
+          this._strut(parts, 'galv', FS, [x, yb, 0], [x, HL + 0.3, 0], 0.07);
+          const up = k - 1 ? sx * rt + (tip - sx * rt) * ((k - 1) / n) : sx * rt;
+          this._strut(parts, 'galv', FS, [up, k - 1 ? b0[1] + (HL + 0.22 - b0[1]) * ((k - 1) / n) : b0[1], 0], [x, HL + 0.3, 0], 0.06);
+        }
+        this._box(parts, 'galv', FS, 0.12, 0.6, 0.5, tip, HL + 0.05, 0);                    // end plate
+      }
     }
-    this._tube(parts, 'galv', FS, [x0, tc, 0], [xa + R * 0.7, top + R * 0.7, 0], 0.11);
-    this._tube(parts, 'galv', FS, [xm, top - 3.4, 0], [xa - 2.4, HL, 0], 0.15);    // knee brace
-    this._box(parts, 'dark', FS, 0.14, 1.7, 0.5, -reach, HL - 0.85, 0);            // rope catcher
-    for (const dz of [-0.24, 0.24]) this._box(parts, 'dark', FS, 0.06, top - gm - 2, 0.06, xm + 0.5, (top + gm + 2) / 2, dz);
-    for (let y = gm + 2; y < top - 0.5; y += 0.45) this._box(parts, 'dark', FS, 0.05, 0.05, 0.5, xm + 0.5, y, 0);
-    this._box(parts, 'edge', FS, 0.05, 0.55, 0.8, xm - 0.33, gm + (top - gm) * 0.55, 0);
+    if (modern) {                                             // floodlight on a bracket at the top
+      this._strut(parts, 'galv', FS, [0, top - 0.2, rt], [0, top + 0.3, rt + 0.6], 0.1);
+      this._box(parts, 'dark', FS, 0.7, 0.45, 0.35, 0, top + 0.35, rt + 0.75, -0.5);
+    } else {                                                  // signs and the pylon number on the riders' side
+      this._box(parts, 'wall', FS, 0.05, 0.45, 1.1, -(rt + 0.08), 3.6, 0);
+      this._box(parts, 'wall', FS, 0.05, 0.45, 1.1, -(rt + 0.08), 3.0, 0);
+      this._box(parts, 'wall', FS, 0.05, 0.5, 0.45, -(rt + 0.08), 2.2, 0);
+    }
   },
 
-  // Curve pylon where a bent Poma line turns (no station): a gooseneck on the bisector of the turn,
+  // Curve pylon where a bent Poma line turns (no station): a Poma truss pylon on the bisector of the turn,
   // and on each rope a curved battery of horizontal sheaves on the inside of the turn, which the rope
   // wraps round. `l` is the upper section, `below` the lower one, `n` the node where they meet.
   bendPylon(parts, l, below, n) {
@@ -1066,9 +1123,8 @@ const Lifts = {
     if (n.vis) n.vis.visible = false;                      // no node disc under a curve pylon
     let bx = d1.ux + d2.ux, bz = d1.uz + d2.uz; const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
     const F = new THREE.Matrix4().makeRotationY(Math.atan2(bx, bz)).premultiply(new THREE.Matrix4().makeTranslation(n.x, n.y, n.z));
-    const xm = g + 2.1, wx = -bz, wz = bx;                 // local +x in the world is -(perp) = (bz, -bx)
-    const gm = Terrain.height(n.x - wx * xm, n.z - wz * xm) - n.y, armY = H + 2.6;
-    this._gooseneck(parts, F, F, xm, gm, armY, g + 1.8);
+    const armY = H + 2.6;
+    this._pomaPylon(parts, F, F, 'pomaTruss', armY, [g, -g]);
     // the inside of the turn, and each rope's arc round the node
     let ix = d2.ux - d1.ux, iz = d2.uz - d1.uz; const il = Math.hypot(ix, iz);
     if (il < 0.02) return;                                 // straight on: plain support, no curve battery
@@ -1259,6 +1315,19 @@ const Lifts = {
     const F = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(x, node.y, z));
     const o = drive ? -1 : 1, H = T.towerH, g = T.gauge, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs));
     const accent = 'accent';
+    if (T.kind === 'surface' && T.dual) {
+      // a bullwheel for each line: its inner (uphill) and outer (return) rope run round it
+      const r = T.ropes[1] / 2, c = g + r;
+      for (const sx of [-1, 1]) {
+        this._cyl(parts, 'steel', F, 0.6, 0.8, H + 1, sx * c, -1, o * 2, 10);
+        this._bullwheel(parts, F, r, sx * c, H, o * 2);
+      }
+      if (drive) for (const sx of [-1, 1]) {
+        this._box(parts, 'wall', F, 6, 4, 5, sx * (c + r + 6), 2, -4); this._box(parts, accent, F, 6.6, 0.6, 5.6, sx * (c + r + 6), 4.3, -4);
+        this._box(parts, 'roof', F, 7, 0.5, 6.4, sx * (c + r + 6), 4.9, -4, 0, 0);
+      }
+      return;
+    }
     if (T.kind === 'surface') {
       this._cyl(parts, 'steel', F, 0.7, 0.9, H + 1, 0, -1, o * 2, 10);
       this._bullwheel(parts, F, g, 0, H, o * 2 + 0);
@@ -1554,7 +1623,7 @@ const Lifts = {
     const g = T.gauge, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), o = bottom ? -1 : 1;
     let back = 8, ahead = 8, hw = 8;                          // extent behind / ahead (along o) and half width
     if (T.kind === 'belt') { back = 3; ahead = 12; hw = 12; }
-    else if (T.kind === 'surface') { back = 6; ahead = 14; hw = g + 15; }
+    else if (T.kind === 'surface') { back = 6; ahead = 14; hw = g + (T.dual ? T.ropes[1] + 13 : 15); }
     else if (T.kind === 'tram') { back = 7; ahead = 44; hw = g + 14; }
     else if (T.station3d === 'fixed') { back = 10; ahead = 9; hw = g + 12; }
     else { const L = T.model === 'cabin3s' || T.model === 'funitel' ? 62 : T.enclosed ? 50 : 42; back = 9; ahead = L - 8 + (bottom ? 13 : 0); hw = (g + ext) + 7; }
@@ -1771,7 +1840,14 @@ const Lifts = {
     }
     ropeParts.build(g, (k) => (k === 'track' ? M.trackRope : k === 'haul' ? M.haulRope : M.ropeMesh));
     const up = this.ropeLine(P, a, 1, T.gauge), down = this.ropeLine(P, a, -1, T.gauge).reverse();
-    if (T.kind === 'surface') {
+    if (T.kind === 'surface' && T.dual) {
+      // two lines side by side: riders go up both inner tracks (either side of the masts), the platters
+      // come back on the outer ropes. upPath is the centre line; riders are drawn beside it.
+      const out = T.gauge + T.ropes[1];
+      l.upPath = new Path(this.groundLine(P, a, 1, 0));
+      l.ropeUp = new Path(up); l.ropeUp2 = new Path(this.ropeLine(P, a, -1, T.gauge));
+      l.downPath = new Path(this.ropeLine(P, a, 1, out).reverse()); l.downPath2 = new Path(this.ropeLine(P, a, -1, out).reverse());
+    } else if (T.kind === 'surface') {
       // riders are dragged along the snow under the uphill rope
       l.upPath = new Path(this.groundLine(P, a, 1, T.gauge));
       l.ropeUp = new Path(up);

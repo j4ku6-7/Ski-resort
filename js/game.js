@@ -2200,10 +2200,12 @@ const Game = {
           putCar(end, p.x, top - len, p.z, q);
         };
         for (let d = (l.dist % sp); d < Lr; d += sp) {
-          let p = l.ropeUp.at(d, TMP);
-          hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);                 // at the riders' hips
-          p = l.downPath.at(d, TMP);
-          hang(p, l.quatDown, p.y - box - 1.2);
+          for (const [ru, rd] of l.ropeUp2 ? [[l.ropeUp, l.downPath], [l.ropeUp2, l.downPath2]] : [[l.ropeUp, l.downPath]]) {
+            let p = ru.at(d, TMP);
+            hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);               // at the riders' hips
+            p = rd.at(d, TMP);
+            hang(p, l.quatDown, p.y - box - 1.2);
+          }
         }
       } else if (T.model) {
         const sp = v * Lifts.interval(l), up = l.upPath, Lr = up.length;
@@ -2219,7 +2221,11 @@ const Game = {
           if (T.kind === 'aerial') {
             const o = (k - (n - 1) / 2) * 0.62 * CS;
             putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, 0.55, s.skill);
-          } else { const o = n > 1 ? (k ? 1.5 : -1.5) : 0; putSkier(p.x + px * o, p.y + 3.1, p.z + pz * o, 0.6, s.skill); }   // same size as chair riders, on the snow
+          } else {                                                    // same size as chair riders, on the snow
+            const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 1.5 : -1.5) : 0;   // dual Poma: one on each line
+            const x = p.x + px * o, z = p.z + pz * o;
+            putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + 3.1, z, 0.6, s.skill);
+          }
         });
       }
       if (l.downQueue && l.downQueue.length) {                    // waiting at the top to ride down
