@@ -1146,7 +1146,7 @@ const Game = {
     this.map = map; this.scene = scene;
     this.money = START_MONEY; this.day = 1; this.time = DAY_START; this.rep = 50;
     this.skiers = []; this.speed = 1; this.paused = false; this.dayOver = false; this.arrivalAcc = 0;
-    this.debtDays = 0; this.over = null; this.earthworks = [];
+    this.debtDays = 0; this.over = null; this.earthworks = []; this.prevStats = null;
     this.newDayStats();
     Net.reset(scene);
     for (const p of map.places) if (p.kind === 'base') Net.addNode(p.x, p.z, { base: true, name: p.name });
@@ -1160,11 +1160,22 @@ const Game = {
   },
 
   newDayStats() {
-    this.stats = { visitors: 0, revenue: 0, built: 0, left: 0, happySum: 0, angry: 0, stranded: 0, refunds: 0, freeride: 0, food: 0, meals: 0, hungry: 0, downs: 0 };
+    this.stats = { visitors: 0, revenue: 0, built: 0, left: 0, happySum: 0, angry: 0, stranded: 0, refunds: 0, freeride: 0, food: 0, meals: 0, hungry: 0, downs: 0,
+      repStart: this.rep, arriveSum: 0, arriveN: 0, runsSum: 0, wantSum: 0, gaveUp: 0, mood: {}, moodSrc: {}, leftBy: [[0, 0], [0, 0], [0, 0], [0, 0]] };
     this.warned = {};
   },
 
   spend(c) { this.money -= c; this.stats.built += c; },
+
+  // Book a change to a guest's happiness under its cause (and where it came from: a lift, a piste, a
+  // restaurant), so the reputation panel can say what is helping and what is hurting. Only records.
+  note(cause, h, src) {
+    if (!h) return;
+    const st = this.stats;
+    if (!st.mood) { st.mood = {}; st.moodSrc = {}; }
+    st.mood[cause] = (st.mood[cause] || 0) + h;
+    if (src) { const m = st.moodSrc[cause] || (st.moodSrc[cause] = {}); m[src] = (m[src] || 0) + h; }
+  },
 
   get open() { return Net.lifts.some((l) => l.opt.open && !l.planned) && Net.runs.some((r) => !r.planned); },
 
@@ -1300,9 +1311,9 @@ const Game = {
         if (s.state !== 'lift') continue;
         s.state = 'atNode'; s.node = l.b; s.edge = null; s.cameBy = l;
         // ride comfort: long open rides are cold, cabins are cosy, T-bars are hard for beginners
-        const mins = L / v / 60;
-        let h = 1 + (T.comfort || 0) * 0.5 - T.cold * Math.max(0, mins - 5) * 1.2;
-        if (T.beginnerPenalty && s.skill === 0) h -= T.beginnerPenalty;
+        const mins = L / v / 60, cold = T.cold * Math.max(0, mins - 5) * 1.2, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
+        const h = 1 + (T.comfort || 0) * 0.5 - cold - tb;
+        this.note('ride', 1 + (T.comfort || 0) * 0.5, l.name); this.note('cold', -cold, l.name); this.note('tbar', -tb, l.name);
         s.happy = clamp(s.happy + h, 0, 100);
       }
     }
@@ -1323,6 +1334,7 @@ const Game = {
       meals: this.mealPlan(), need: null,
     });
     this.money += TICKET; this.stats.visitors++; this.stats.revenue += TICKET;
+    const g = this.skiers[this.skiers.length - 1]; this.stats.arriveSum = (this.stats.arriveSum || 0) + g.happy; this.stats.arriveN = (this.stats.arriveN || 0) + 1;
   },
 
   // ---------- food ----------
@@ -1435,6 +1447,8 @@ const Game = {
     place.eating = (place.eating || 0) + 1; s.seated = true; s.seat = Math.floor(Math.random() * 1e6);
     s.eatLeft = (m.mins[0] + Math.random() * (m.mins[1] - m.mins[0])) * 60;
     const late = Math.max(0, (this.time - s.need.at) / 60 - 20);     // got there long after they got hungry
+    const where = place.food ? place.food.name : place.name;
+    this.note('food', m.happy, where); this.note('late', -Math.min(10, late / 4), where);
     s.happy = clamp(s.happy + m.happy - Math.min(10, late / 4), 0, 100);
     this.money += m.spend; this.stats.food += m.spend; this.stats.meals++;
     if (place.food) place.food.today = (place.food.today || 0) + m.spend;
@@ -1529,7 +1543,7 @@ const Game = {
     const n = s.node, sk = SKILL[s.skill], tired = s.done >= s.want, hubs = Net.hubOf(n), atBase = hubs.some((h) => h.base);
     if (!s.need && s.meals && s.meals.length && this.time >= s.meals[0].at) s.need = s.meals.shift();
     if (s.need && this.time - s.need.at > 75 * 60) {          // gave up looking for food
-      s.happy -= s.need.kind === 'lunch' ? 12 : 4; this.stats.hungry++; s.need = null;
+      s.happy -= s.need.kind === 'lunch' ? 12 : 4; this.note('hungry', s.need.kind === 'lunch' ? -12 : -4); this.stats.hungry++; s.need = null;
       this.warn('hungry', 'Guests are hungry and can\'t get to anywhere to eat in time. Build a mountain hut or a restaurant near your lifts.');
     }
     let fullHere = null;
@@ -1592,7 +1606,7 @@ const Game = {
     }
     if (!opts.length) {
       if (atBase) {
-        if (!s.done) { s.happy -= 50; this.money -= TICKET; this.stats.revenue -= TICKET; this.stats.refunds++; this.warn('skill' + s.skill, `${sk.name} can't find anything to ski — they need ${sk.maxDiff ? 'easier' : 'blue'} runs from a lift.`); }
+        if (!s.done) { s.happy -= 50; this.note('refund', -50, sk.name); this.money -= TICKET; this.stats.revenue -= TICKET; this.stats.refunds++; this.warn('skill' + s.skill, `${sk.name} can't find anything to ski — they need ${sk.maxDiff ? 'easier' : 'blue'} runs from a lift.`); }
         return this.leave(s);
       }
       return this.strand(s);
@@ -1622,6 +1636,7 @@ const Game = {
     for (const n of Net.nodes) if (n.base) { const d = Math.hypot(n.x - s.node.x, n.z - s.node.z); if (d < bd) { bd = d; best = n; } }
     s.walk = { x: s.node.x, z: s.node.z, to: best, len: bd };
     s.state = 'walk'; s.d = 0; s.happy -= 20; this.stats.stranded++;
+    this.note('strand', -20, s.last ? s.last.name : s.cameBy ? s.cameBy.name : null);
     this.warn('strand', 'Skiers are stuck at a dead end and walking back. Connect run ends to a lift or a lodge.');
   },
 
@@ -1632,6 +1647,9 @@ const Game = {
     this.rep += (s.happy - this.rep) * (s.happy < this.rep ? 0.03 : 0.015); // bad news travels faster
     this.stats.left++; this.stats.happySum += s.happy;
     if (s.happy < 35) this.stats.angry++;
+    const st = this.stats;
+    st.runsSum = (st.runsSum || 0) + s.done; st.wantSum = (st.wantSum || 0) + s.want;
+    if (st.leftBy) { st.leftBy[s.skill][0]++; st.leftBy[s.skill][1] += s.happy; }
   },
 
   warn(key, msg) { if (!this.warned[key]) { this.warned[key] = true; UI.toast(msg); } },
@@ -1641,8 +1659,11 @@ const Game = {
       case 'atNode': this.decide(s); break;
       case 'queue':
         s.wait += dt;
-        if (s.wait > 480) s.happy -= dt * 0.025;
-        if (s.happy < 8) { this.warn('queue', `Long queues at ${s.edge.name} — skiers are giving up and going home.`); this.leave(s); }
+        if (s.wait > 480) { s.happy -= dt * 0.025; this.note('queue', -dt * 0.025, s.edge.name); }
+        if (s.happy < 8) {
+          this.warn('queue', `Long queues at ${s.edge.name} — skiers are giving up and going home.`);
+          this.stats.gaveUp = (this.stats.gaveUp || 0) + 1; this.note('gaveUp', 1, s.edge.name); this.leave(s);
+        }
         break;
       case 'ski': {
         const r = s.edge, p = r.path.at(s.d, TMP);
@@ -1654,10 +1675,11 @@ const Game = {
           // enjoyment scales with the vertical skied, so splitting a piste into segments changes nothing
           const share = clamp(r.drop / 300, 0.25, 1.5);
           s.happy = clamp(s.happy + (SKILL[s.skill].pref[r.diff] - lean) * share, 0, 100);
+          this.note('runs', SKILL[s.skill].pref[r.diff] * share, r.name); this.note('sidehill', -lean * share, r.name);
           s.route = (s.route || '') + r.piste + ',';
           if (!junction) {
             s.done++;
-            if (s.route !== s.lastRoute) s.happy = clamp(s.happy + 2, 0, 100);   // likes variety
+            if (s.route !== s.lastRoute) { s.happy = clamp(s.happy + 2, 0, 100); this.note('variety', 2); }   // likes variety
             s.lastRoute = s.route; s.route = '';
           }
           s.last = r; s.state = 'atNode'; s.node = r.b; s.edge = null;
@@ -1666,10 +1688,10 @@ const Game = {
       }
       case 'eat':
         if (!s.seated) {                               // waiting for a table
-          s.queued += dt; s.happy -= dt * 0.006;
+          s.queued += dt; s.happy -= dt * 0.006; this.note('table', -dt * 0.006, s.place.food ? s.place.food.name : s.place.name);
           if ((s.place.eating || 0) < this.seats(s.place)) this.takeSeat(s);
           else if (s.queued > 5 * 60 && (s.recheck = (s.recheck || 0) + dt) > 120 && this.eatElsewhere(s)) { /* heading off to another place */ }
-          else if (s.queued > 20 * 60) { this.warn('full', `${s.place.food ? s.place.food.name : s.place.name} is full and guests are walking away hungry. Build more restaurants.`); this.stats.hungry++; s.happy -= 6; this.leaveTable(s); s.state = 'atNode'; }
+          else if (s.queued > 20 * 60) { this.warn('full', `${s.place.food ? s.place.food.name : s.place.name} is full and guests are walking away hungry. Build more restaurants.`); this.stats.hungry++; s.happy -= 6; this.note('full', -6, s.place.food ? s.place.food.name : s.place.name); this.leaveTable(s); s.state = 'atNode'; }
         } else {
           s.eatLeft -= dt;
           if (s.eatLeft <= 0) { const p = s.place; this.leaveTable(s); s.state = 'atNode'; s.node = p.food && p.links.length ? p.links.find((m) => !m.food) || p.links[0] : p; }
@@ -1681,6 +1703,8 @@ const Game = {
         s.d += SKILL[s.skill].speed * s.pace * (0.6 + 0.6 * Math.min(1, steep / 0.6)) * dt;
         if (s.d >= L.path.length) {
           s.happy = clamp(s.happy + 9 * clamp(L.drop / 300, 0.25, 1.5) + 2, 0, 100);   // fresh tracks
+          const top = L.from.lifts && L.from.lifts.find((x) => x.b === L.from);
+          this.note('freeride', 9 * clamp(L.drop / 300, 0.25, 1.5) + 2, top ? top.name : null);
           s.done++; this.stats.freeride = (this.stats.freeride || 0) + 1;
           s.state = 'atNode'; s.node = L.to; s.line = null; s.last = null;
           if (!Net.nodes.includes(L.to)) this.strand(s);                      // that lift was removed meanwhile
@@ -1722,7 +1746,7 @@ const Game = {
   serialize() {
     return {
       v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
-      rep: this.rep, debtDays: this.debtDays, stats: this.stats,
+      rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined,
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
@@ -1773,11 +1797,14 @@ const Game = {
     if (d.trees) Terrain.applyTreeMask(d.trees);
     Object.assign(this, { money: d.money, day: d.day, time: d.time, rep: d.rep, debtDays: d.debtDays || 0 });
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
+    if (!d.stats || d.stats.repStart == null) this.stats.repStart = this.rep;   // older saves
+    this.prevStats = d.prev || null;
     if (this.time >= DAY_END) this.nextDay();
   },
 
   nextDay() {
     this.day++; this.time = DAY_START; this.dayOver = false; this.arrivalAcc = 0;
+    this.prevStats = this.stats;
     this.newDayStats();
   },
 

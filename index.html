@@ -50,7 +50,7 @@
     <span class="stat"><i>Time</i><b id="clock"></b></span>
     <span class="stat"><i>On slopes</i><b id="guests"></b></span>
     <span class="stat"><i>Happiness</i><b id="happy"></b></span>
-    <span class="stat"><i>Reputation</i><b id="rep"></b></span>
+    <button id="rep-stat" class="stat stat-btn" title="Why is the reputation this high or low?"><i>Reputation ⓘ</i><b id="rep"></b></button>
     <span class="stat"><i>Costs / day</i><b id="costs"></b></span>
     <span class="stat"><i>Forest</i><b id="forest"></b></span>
     <span class="stat wide"><i>Status</i><b id="status"></b></span>
@@ -178,6 +178,12 @@
     <div id="plans-list"></div>
     <div class="row"><span>Total</span><b id="plans-total"></b></div>
     <button id="plans-build-all" class="primary-btn">Build all</button>
+  </div>
+
+  <div id="rep-panel" class="side-panel" hidden>
+    <div class="ph"><b style="flex:1">⭐ Reputation</b><button id="rep-close" aria-label="Close">✕</button></div>
+    <div id="rep-days" class="rep-days"><button data-day="today" class="active">Today</button><button data-day="prev">Yesterday</button></div>
+    <div id="rep-body"></div>
   </div>
 
   <div id="danger" hidden></div>

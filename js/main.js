@@ -49,9 +49,61 @@ const UI = {
       <div class="row"><span>Stranded at dead ends</span><b>${fmt(st.stranded)}</b></div>
       <div class="row"><span>Reputation</span><b>${Math.round(Game.rep)}%</b></div>
       <div class="row"><span>Balance</span><b class="${Game.money < 0 ? 'neg' : ''}">${money(Game.money)}</b></div>` +
-      UI.dangers().map((d) => `<p class="danger">${d}</p>`).join('');
+      UI.repLosses(st) + UI.dangers().map((d) => `<p class="danger">${d}</p>`).join('');
     $('#summary-title').textContent = `Day ${Game.day} is over`;
     $('#summary').hidden = false;
+  },
+  // Why the reputation is where it is: `st` is one day's stats, repEnd the reputation at the end of it.
+  repReport(st, repEnd, live) {
+    const repStart = st.repStart != null ? st.repStart : repEnd, d = repEnd - repStart;
+    const arrive = st.arriveN ? st.arriveSum / st.arriveN : 65;
+    const leave = st.left ? st.happySum / st.left : null;
+    let h = `<div class="rep-head"><b>${Math.round(repEnd)}%</b>` +
+      (Math.abs(d) >= 0.5 ? `<span class="rep-trend ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(Math.round(d))} since the morning</span>` : '<span class="rep-trend">steady since the morning</span>') + '</div>';
+    h += `<p class="rep-why">Reputation drifts toward how happy guests are when they go home. An unhappy guest pulls it down twice as hard as a happy one lifts it.</p>`;
+    if (!st.visitors) return h + `<p class="rep-empty">No guests ${live ? 'yet today' : 'that day'}.</p>`;
+    if (leave === null) {
+      const now = Game.avgHappy();
+      h += `<p class="rep-why">Guests arrived at about <b>${Math.round(arrive)}%</b>. Nobody has gone home yet, so the reputation hasn't moved${now !== null ? `; guests on the slopes are at <b>${Math.round(now)}%</b> right now` : ''}.</p>`;
+    } else {
+      const dir = leave < repEnd - 2 ? 'so it is falling' : leave > repEnd + 2 ? 'so it is rising' : 'so it holds about here';
+      h += `<p class="rep-why">Guests arrived at about <b>${Math.round(arrive)}%</b> and ${live ? 'have left' : 'left'} at <b>${Math.round(leave)}%</b> on average, ${dir}.`;
+      if (st.wantSum) {
+        const runs = st.runsSum / st.left, want = st.wantSum / st.left;
+        h += ` They went home after <b>${runs.toFixed(1)}</b> runs each, though they came for about ${want.toFixed(0)}.` +
+          (runs < want * 0.6 ? ' Every run adds to their day, so queues, slow lifts and long walks that cut it short cost happiness too.' : '');
+      }
+      h += '</p>';
+    }
+    const items = moodItems(st), bad = items.filter((i) => i.per < 0), good = items.filter((i) => i.per > 0);
+    const max = Math.max(1, ...items.map((i) => Math.abs(i.per)));
+    const row = (i) => {
+      const M = MOOD[i.key];
+      let extra = '';
+      if (i.key === 'queue' && st.gaveUp) {
+        const at = Object.entries((st.moodSrc || {}).gaveUp || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${fmt(v)} at ${k}`);
+        extra = ` ${fmt(st.gaveUp)} guest${st.gaveUp > 1 ? 's' : ''} gave up and went home${at.length ? ` (${at.join(', ')})` : ''}.`;
+      }
+      return `<div class="rep-item"><div class="top"><span>${M.name}</span><span class="pts ${i.per < 0 ? 'neg' : 'pos'}">${pts(i.per)} per guest</span></div>` +
+        `<div class="rep-bar ${i.per < 0 ? 'neg' : 'pos'}" style="width:${Math.round((Math.abs(i.per) / max) * 100)}%;color:${i.per < 0 ? '#d6332f' : '#1a8f4c'}"></div>` +
+        (i.srcs.length ? `<div class="src">${i.per < 0 ? 'Mostly' : 'From'} ${i.srcs.map(([k, v]) => `${k} (${pts(v)})`).join(', ')}</div>` : '') +
+        (i.per < 0 && M.tip ? `<div class="tip">${M.tip}${extra}</div>` : '') + '</div>';
+    };
+    h += '<div class="rep-sec">Costing happiness</div>' + (bad.length ? bad.map(row).join('') : '<p class="rep-empty">Nothing worth mentioning.</p>');
+    h += '<div class="rep-sec">Adding happiness</div>' + (good.length ? good.map(row).join('') : '<p class="rep-empty">Nothing yet.</p>');
+    const by = (st.leftBy || []).map((x, k) => ({ k, n: x[0], avg: x[0] ? x[1] / x[0] : null })).filter((x) => x.n);
+    if (by.length > 1) {
+      const worst = by.reduce((a, b) => (b.avg < a.avg ? b : a));
+      h += '<div class="rep-sec">Happiness when they leave</div>' + by.map((x) =>
+        `<div class="rep-skill${x === worst && x.avg < (leave || 0) - 5 ? ' worst' : ''}"><span>${SKILL[x.k].name} (${fmt(x.n)})</span><b>${Math.round(x.avg)}%</b></div>`).join('');
+    }
+    return h;
+  },
+  // the three biggest losses, for the end-of-day summary
+  repLosses(st) {
+    const bad = moodItems(st).filter((i) => i.per <= -0.5).slice(0, 3);
+    if (!bad.length) return '';
+    return `<p class="rep-why"><b>Biggest happiness losses:</b> ${bad.map((i) => `${MOOD[i.key].name.toLowerCase()}${i.srcs.length ? ` (mostly ${i.srcs[0][0]})` : ''} ${pts(i.per)}`).join(' · ')} per guest. Click Reputation in the top bar for details.</p>`;
   },
   dangers() {
     const out = [];
@@ -72,6 +124,38 @@ const UI = {
     $('#gameover').hidden = false;
   },
 };
+
+// What moves guests' happiness, for the reputation panel. `tip` says what to do about a loss.
+const MOOD = {
+  queue: { name: 'Waiting in lift queues', tip: 'Guests lose patience after 8 minutes in a queue. Give the busy lift more capacity (a faster line, more carriers or a bigger type), or build a second lift next to it.' },
+  cold: { name: 'Long, cold rides on open chairs', tip: 'Open chairs get cold after about 5 minutes. Upgrade to a bubble chair or a gondola, or speed the line up.' },
+  tbar: { name: 'Beginners on T-bars and button lifts', tip: 'Beginners struggle on surface lifts. Give them a magic carpet or a chairlift up to their blue runs.' },
+  sidehill: { name: 'Pistes that lean sideways', tip: 'Beginners mind it most. Terraform these runs (in the run tool), or redraw them closer to the fall line.' },
+  strand: { name: 'Dead ends, walking back', tip: 'Every run should end at a lift or a lodge. Guests got stuck after these:' },
+  refund: { name: 'Nothing they could ski (refunded)', tip: 'Every kind of guest needs a run they can ski from a lift at the base: beginners need blue runs, intermediates blue or red.' },
+  hungry: { name: "Couldn't get to food in time", tip: 'Build a mountain hut or a restaurant near your busy lifts and runs.' },
+  full: { name: 'Restaurants full, walked away hungry', tip: 'These places are too small for the crowd. Build another hut or restaurant nearby.' },
+  table: { name: 'Waiting for a table', tip: 'These places are too small for the crowd. Build another hut or restaurant nearby.' },
+  late: { name: 'Long way to food', tip: 'Guests got hungry far from anywhere to eat. Build places to eat on the mountain.' },
+  ride: { name: 'Lift rides' },
+  runs: { name: 'Skiing runs that suit them' },
+  variety: { name: 'Trying a different way down' },
+  freeride: { name: 'Fresh tracks off-piste' },
+  food: { name: 'Meals and coffee' },
+};
+
+// Happiness points per guest by cause, biggest first: { key, per, srcs: [[name, per]] }
+function moodItems(st) {
+  const n = Math.max(1, st.visitors || 0), out = [];
+  for (const [key, sum] of Object.entries(st.mood || {})) {
+    if (!MOOD[key] || Math.abs(sum / n) < 0.05) continue;
+    const srcs = Object.entries((st.moodSrc || {})[key] || {}).map(([k, v]) => [k, v / n])
+      .filter(([, v]) => Math.abs(v) >= Math.abs(sum / n) * 0.08).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3);
+    out.push({ key, per: sum / n, srcs });
+  }
+  return out.sort((a, b) => Math.abs(b.per) - Math.abs(a.per));
+}
+const pts = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}`;
 
 const App = {
   tool: 'select', draft: null, hover: null, preview: null, liftType: 'chair4', foodType: 'hut', panelLift: null,
@@ -400,7 +484,15 @@ const App = {
     $('#contours').onclick = () => this.toggleContours();
     $('#earthworks').onclick = () => this.toggleEarthworks();
     $('#plan-mode').onclick = () => this.setPlanMode(!this.planMode);
-    $('#plans-btn').onclick = () => { $('#plans-panel').hidden = !$('#plans-panel').hidden; this.refreshPlans(); };
+    $('#plans-btn').onclick = () => { $('#plans-panel').hidden = !$('#plans-panel').hidden; $('#rep-panel').hidden = true; $('#rep-stat').classList.remove('active'); this.refreshPlans(); };
+    this.repDay = 'today';
+    $('#rep-stat').onclick = () => {
+      const open = $('#rep-panel').hidden;
+      $('#rep-panel').hidden = !open; $('#rep-stat').classList.toggle('active', open);
+      if (open) { $('#plans-panel').hidden = true; this.refreshRep(); }
+    };
+    $('#rep-close').onclick = () => { $('#rep-panel').hidden = true; $('#rep-stat').classList.remove('active'); };
+    for (const b of document.querySelectorAll('#rep-days button')) b.onclick = () => { this.repDay = b.dataset.day; this.refreshRep(); };
     $('#plans-close').onclick = () => { $('#plans-panel').hidden = true; };
     $('#plans-build-all').onclick = () => this.buildAllPlans();
     $('#grade-it').onclick = () => { this.grading = true; this.syncRunOptions(); };
@@ -1790,6 +1882,19 @@ const App = {
     requestAnimationFrame(() => this.loop());
   },
 
+  refreshRep() {
+    if ($('#rep-panel').hidden) return;
+    const prev = Game.prevStats;
+    if (!prev) this.repDay = 'today';
+    for (const b of document.querySelectorAll('#rep-days button')) {
+      b.classList.toggle('active', b.dataset.day === this.repDay);
+      if (b.dataset.day === 'prev') b.disabled = !prev;
+    }
+    $('#rep-body').innerHTML = this.repDay === 'prev'
+      ? UI.repReport(prev, Game.stats.repStart != null ? Game.stats.repStart : Game.rep, false)
+      : UI.repReport(Game.stats, Game.rep, true);
+  },
+
   updateHud() {
     const hh = Math.floor(Game.time / 3600), mm = Math.floor((Game.time % 3600) / 60);
     $('#money').textContent = money(Game.money);
@@ -1800,6 +1905,7 @@ const App = {
     $('#happy').textContent = a === null ? '—' : `${a > 70 ? '😀' : a > 45 ? '🙂' : '😟'} ${Math.round(a)}%`;
     $('#rep').textContent = `${Math.round(Game.rep)}%`;
     $('#rep').classList.toggle('neg', Game.rep < MIN_REP + 15);
+    if ((this.repTick = (this.repTick || 0) + 1) % 4 === 0) this.refreshRep();
     $('#costs').textContent = money(-Game.dailyCost());
     $('#forest').textContent = `${Math.round(Game.forestLeft() * 100)}%`;
     $('#forest').classList.toggle('neg', Game.scenery() < 1);

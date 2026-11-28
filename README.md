@@ -123,6 +123,14 @@ To move a save without the server:
    Each sits within 160 m of a lift station, a piste or a lodge, joined by a footpath, with its terrace facing downhill. Restaurants earn food and drink sales but cost money to run every day. A full restaurant makes guests wait, and guests who can't get to food in time get unhappy.
 5. Skiers lose happiness from long queues, from dead ends (they have to walk back), and from having nothing they can ski. Happiness drives reputation, and reputation drives visitor numbers.
 
+   **Why is my reputation low?** Click **Reputation ⓘ** in the top bar. The panel shows:
+   - whether the reputation is rising or falling today, and how happy guests are when they arrive and when they leave (the reputation drifts toward that);
+   - how many runs they got in, compared with how many they came for;
+   - what cost and what added happiness, in points per guest, with the lifts, pistes or restaurants behind each one and what to do about it;
+   - how happy each kind of guest (beginners, intermediates, experts, freeriders) was when they left.
+
+   Switch between today and yesterday. The end-of-day summary lists the three biggest losses.
+
 **Planning:** switch on **📐 Plan only** in the toolbar, and new lifts and runs become blueprints, drawn as blue ghosts. Plans are free: they cut no trees, move no earth, and skiers ignore them. You can still change a planned lift's type, edit its pylons, or delete the plan. The **📐 Plans** panel in the top bar lists every plan with its current price and any inspection problems, and builds them one at a time or all at once. Building pays the real cost at that moment, then fells the trees and does the earthworks. Plans are saved.
 
 **Camera:** drag to rotate, right-drag to pan, and scroll to zoom toward the cursor. WASD or the arrow keys move, Q/E turn, and double-click (in View mode) flies there.
