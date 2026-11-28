@@ -1497,32 +1497,33 @@ const Lifts = {
     // ---- the beam ----
     if (style === 'funitelJasna') {
       // box beam with the deck on it, a V-truss and railings above
-      const D = 3.0;
-      this._box(parts, 'galv', FS, xr * 2, 0.9, zf * 2 + 0.4, 0, yB + 0.45, 0);
-      this._box(parts, 'grate', FS, xr * 2, 0.1, zf * 2 + 0.3, 0, yB + 0.95, 0);
+      const D = 3.4;
+      this._box(parts, 'galv', FS, xr * 2 + 0.4, 1.3, zf * 2 + 0.6, 0, yB + 0.65, 0);         // deep box beam
+      this._box(parts, 'grate', FS, xr * 2, 0.1, zf * 2 + 0.5, 0, yB + 1.35, 0);
       for (const z of [-zf, zf]) {
-        strut([-xr, yB + D, z], [xr, yB + D, z], 0.24);
+        strut([-xr, yB + D, z], [xr, yB + D, z], 0.62);                                         // top chord
         const n = 6;
         for (let k = 0; k < n; k++) {
           const x0 = -xr + (2 * xr * k) / n, x1 = -xr + (2 * xr * (k + 1)) / n, xm = (x0 + x1) / 2;
-          strut([xm, yB + 0.9, z], [x0, yB + D, z], 0.18); strut([xm, yB + 0.9, z], [x1, yB + D, z], 0.18);
+          strut([xm, yB + 1.3, z], [x0, yB + D, z], 0.46); strut([xm, yB + 1.3, z], [x1, yB + D, z], 0.46);
         }
-        for (const x of [-xr, xr]) strut([x, yB + 0.9, z], [x, yB + D, z], 0.2);
+        for (const x of [-xr, xr]) strut([x, yB + 1.3, z], [x, yB + D, z], 0.55);
         strut([-xr, yB + 2.0, z * 1.05], [xr, yB + 2.0, z * 1.05], 0.05);                    // railing
       }
-      for (const x of [-xr, -xr / 3, xr / 3, xr]) strut([x, yB + D, -zf], [x, yB + D, zf], 0.12);
+      for (const x of [-xr, -xr / 3, xr / 3, xr]) strut([x, yB + D, -zf], [x, yB + D, zf], 0.4);
       this._box(parts, 'accent', FS, 0.5, 0.4, 0.5, 0, yB + D + 0.3, 0);
     } else {
       const D = style === 'funitelBox' ? 3.2 : 2.6;
-      for (const y of [yB, yB + D]) for (const z of [-zf, zf]) strut([-xr, y, z], [xr, y, z], 0.32);
-      const nb = Math.max(6, 2 * Math.round(xr / 2.4));
+      for (const y of [yB, yB + D]) for (const z of [-zf, zf]) strut([-xr, y, z], [xr, y, z], 0.62);   // chords
+      const nb = Math.max(6, 2 * Math.round(xr / 3.2));
       for (let k = 0; k <= nb; k++) {
         const x = -xr + (2 * xr * k) / nb, x2 = -xr + (2 * xr * (k + 1)) / nb;
         for (const z of [-zf, zf]) {
-          strut([x, yB, z], [x, yB + D, z], 0.16);
-          if (k < nb) strut(k % 2 ? [x, yB, z] : [x, yB + D, z], k % 2 ? [x2, yB + D, z] : [x2, yB, z], 0.13);
+          strut([x, yB, z], [x, yB + D, z], 0.42);
+          if (k < nb) strut(k % 2 ? [x, yB, z] : [x, yB + D, z], k % 2 ? [x2, yB + D, z] : [x2, yB, z], 0.38);
         }
-        strut([x, yB, -zf], [x, yB, zf], 0.12);
+        strut([x, yB, -zf], [x, yB, zf], 0.32);
+        strut([x, yB + D, -zf], [x, yB + D, zf], 0.28);
       }
       if (style === 'funitel') for (const sx of [-1, 1]) strut([0, yB - 1.2, 0], [sx * xr * 0.35, yB, 0], 0.3);
       this._box(parts, 'grate', FS, xr * 2 + 0.4, 0.14, zf * 2 + 1.0, 0, yB + D + 0.1, 0);
@@ -1542,20 +1543,20 @@ const Lifts = {
       const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55, xo = bx + side * 1.55, xm = bx + side * 0.8;
       for (let k = 0; k < n; k++) {
         const a = at(k), b = at(k + 1);
-        this._strut(parts, K, FL, [bx, G(a), a], [bx, G(b), b], 0.42);                                  // girder
+        this._strut(parts, K, FL, [bx, G(a), a], [bx, G(b), b], 0.55);                                  // girder
         this._plank(parts, 'grate', FL, [xm, C(a), a], [xm, C(b), b], 1.5, 0.12);                       // catwalk
-        this._strut(parts, K, FL, [xo, C(a) + 1.1, a], [xo, C(b) + 1.1, b], 0.05);                     // its railing
+        this._strut(parts, K, FL, [xo, C(a) + 1.1, a], [xo, C(b) + 1.1, b], 0.08);                     // its railing
       }
-      for (const set of Object.keys(t.bal)) for (const [bs, by] of t.bal[set]) this._strut(parts, K, FL, [bx, G(bs), bs], [bx, by, bs], 0.18);
+      for (const set of Object.keys(t.bal)) for (const [bs, by] of t.bal[set]) this._strut(parts, K, FL, [bx, G(bs), bs], [bx, by, bs], 0.28);
       for (const k of [0, n >> 1, n]) {                                                              // frames down to the catwalk
         const z = at(k);
-        this._strut(parts, K, FL, [bx, G(z), z], [xo, G(z), z], 0.14);
-        this._strut(parts, K, FL, [xo, G(z), z], [xo, C(z), z], 0.12);
-        if (style === 'funitelBox') this._strut(parts, K, FL, [bx, G(z), z], [xo, C(z) + 1.1, z], 0.08);   // cage diagonals
+        this._strut(parts, K, FL, [bx, G(z), z], [xo, G(z), z], 0.3);
+        this._strut(parts, K, FL, [xo, G(z), z], [xo, C(z), z], 0.26);
+        if (style === 'funitelBox') this._strut(parts, K, FL, [bx, G(z), z], [xo, C(z) + 1.1, z], 0.16);   // cage diagonals
       }
       const zm = p.s, gm = G(zm);
-      this._strut(parts, K, FL, [bx, topAbs, zm], [bx, gm, zm], 0.5);                                 // main hanger
-      for (const dz of [-1, 1]) this._strut(parts, K, FL, [bx, topAbs, zm + dz * 1.1], [bx, G(zm + dz * 3.5), zm + dz * 3.5], 0.2);
+      this._strut(parts, K, FL, [bx, topAbs, zm], [bx, gm, zm], 0.7);                                 // main hanger
+      for (const dz of [-1, 1]) this._strut(parts, K, FL, [bx, topAbs, zm + dz * 1.1], [bx, G(zm + dz * 3.5), zm + dz * 3.5], 0.36);
     }
   },
   // how far above the rope a funitel train's girder runs: over the hold-down wheels, or just over the rope
