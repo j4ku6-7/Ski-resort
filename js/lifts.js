@@ -6,7 +6,10 @@ const PYLONS = {
   mgd: { name: 'Modern MGD tube', cost: 1.15, hMult: 1.15, desc: 'Conical galvanised tube with a box crossarm, catwalks along the sheave trains, a caged ladder and a maintenance gantry, like on modern 8-person gondolas.' },
   tube: { name: 'Classic tube', cost: 1, hMult: 1, desc: 'Slim single tube. Cheapest, standard height.' },
   lattice: { name: 'Lattice truss', cost: 1.5, hMult: 1.6, desc: 'Classic four-legged truss. Expensive, can be built much taller.' },
-  funitel: { name: 'Funitel tower', cost: 1.4, hMult: 1.3, desc: 'One mast on splayed feet under a wide truss beam with a railed deck. The four sheave trains hang below the beam, each outside its pair of ropes so the cabins\' carriages pass, with a catwalk under it.' },
+  funitel: { name: 'Funitel: tube mast on splayed feet', cost: 1.4, hMult: 1.3, desc: 'After Palisades Tahoe: a round mast on four splayed struts under a wide truss beam with a railed deck; the sheave trains hang below the beam, each outside its pair of ropes, with a catwalk.' },
+  funitelJasna: { name: 'Funitel: tube mast, flared head', cost: 1.35, hMult: 1.25, desc: 'After Jasná: a plain round mast with a ladder, flaring into a wedge head under a box beam with a V-truss and railings on top; the sheave trains hang close under the beam on short hangers, with railed catwalks.' },
+  funitelLattice: { name: 'Funitel: lattice tower', cost: 1.6, hMult: 1.6, desc: 'After Val Thorens: a white four-legged lattice tower, wide at the foot and narrow at the top, with a railed platform part way up, under a truss beam with a deck; the sheave trains hang below it with catwalks. Can be built very tall.' },
+  funitelBox: { name: 'Funitel: box-leg A tower', cost: 1.5, hMult: 1.4, desc: 'After Val Thorens: two box legs leaning together across the line, cross-braced low down and joined by a panel and a head box, under a deep truss beam; the sheave trains hang below it in cage frames.' },
   portal: { name: 'Portal frame', cost: 1.3, hMult: 1.25, desc: 'Two legs and a cross beam, straddling wide ropes.' },
   latticePortal: { name: 'Lattice portal', cost: 1.7, hMult: 1.6, desc: 'Two four-legged lattice towers joined by a box-truss girder, straddling the ropes. Expensive, can be built very tall.' },
   twin: { name: 'Twin-leg compression pylon', cost: 2.2, hMult: 1.1, perPylon: true, desc: 'Two box legs one behind the other along the line, under one long platform head with long sheave trains, wide walkways and a gantry over the ropes at each end: for big bends.' },
@@ -100,7 +103,7 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.2, 3.2], pylons: ['funitel', 'portal', 'y', 'twin', 'mgd', 'lattice'],
+    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.2, 3.2], pylons: ['funitel', 'funitelJasna', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
@@ -273,7 +276,7 @@ const Lifts = {
     if (custom) {
       for (const t of custom) {
         if (!(t.s > 0 && t.s < hl)) continue;
-        if (t.type === 'y' || t.type === 'twin') {
+        if ((t.type === 'y' || t.type === 'twin') && (T.pylons || []).includes(t.type)) {
           const twin = t.type === 'twin', sp2 = (twin ? clamp(t.spread || 22, 12, 40) : clamp(t.spread || 16, 8, 30)) / 2, y = ground(t.s) + t.h;
           // a Y can lean: both heads shift along the line by h * tan(lean), keeping their spread
           const lean = twin ? 0 : clamp(t.lean || 0, -MAX_LEAN * 1.5, MAX_LEAN * 1.5), shift = t.h * Math.tan(lean * Math.PI / 180);
@@ -1070,6 +1073,15 @@ const Lifts = {
   },
 
   // flat plank from p1 to p2 (direction in the y-z plane), `w` wide across the line, `th` thick
+  // a box section from p1 to p2 in any direction, wx by wz across (kept facing the frame's x and z when it leans)
+  _bar(parts, key, F, p1, p2, wx, wz) {
+    const d = new THREE.Vector3(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]), L = d.length();
+    if (L < 0.01) return;
+    const g = new THREE.BoxGeometry(wx, L, wz);
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, (p1[2] + p2[2]) / 2),
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1)));
+    parts.add(key, g, F);
+  },
   _plank(parts, key, F, p1, p2, w, th) {
     const dy = p2[1] - p1[1], dzz = p2[2] - p1[2], L = Math.hypot(dy, dzz);
     if (L < 0.01) return;
@@ -1219,7 +1231,8 @@ const Lifts = {
     const HL = Math.hypot(H, dz), FS = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(dz, Math.max(1, H))));
     // Portals carry their beam over the ropes (the carriers' hangers and the T-bar rods pass under it),
     // and every sheave train hangs from it on the outer side of its rope. 3S saddles still sit on a beam.
-    const overhead = (style === 'portal' || style === 'latticePortal' || style === 'funitel') && !T.saddles && !p.ypair;
+    const funi = style.startsWith('funitel');
+    const overhead = (style === 'portal' || style === 'latticePortal' || funi) && !T.saddles && !p.ypair;
     let topAbs = p.y + (surface ? 1.8 : 2.8);
     if (overhead && t.bal.hold) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
     // hangers from the arm to the balancer of each set, on every rope
@@ -1372,52 +1385,8 @@ const Lifts = {
       }
       if (surface) this._box(parts, 'steel', FS, reach * 2, 1.2, 1.6, 0, HL, 0);
       else head(FS, HL, 'steel');
-    } else if (style === 'funitel') {
-      // Funitel tower, after photos: a tapered mast between the two tracks (the cabins pass either side),
-      // four splayed struts at its foot, and on top a wide box-truss beam over all the ropes with a railed
-      // deck. The sheave trains hang from the beam (drawn above) and each has a catwalk under it.
-      const yB = ((topAbs - gy) * HL) / Math.max(1, H), D = 2.6, zf = 1.2, xr = T.gauge + ext + 1.6;
-      const rb = 1.15 + HL * 0.012, rt = 0.85;
-      this._box(parts, 'concrete', F, 6.5, 1.6, 6.5, 0, 0, 0);
-      this._cyl(parts, 'galv', FS, rt, rb, yB + 0.4, 0, -0.4, 0, 18);                              // the mast
-      ladder(FS, rb, 1.5, yB - 0.3);
-      const hf = Math.min(14, yB * 0.24);
-      for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {                              // splayed feet
-        this._strut(parts, 'galv', FS, [sx * 3.6, 0.3, sz * 3.6], [sx * rb * 0.6, hf, sz * rb * 0.6], 0.28);
-        this._box(parts, 'concrete', F, 1.4, 0.8, 1.4, sx * 3.6, 0.1, sz * 3.6);
-      }
-      for (const [ax, az, bx2, bz2] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]])   // ring tie
-        this._strut(parts, 'galv', FS, [ax * 2.5, hf * 0.3, az * 2.5], [bx2 * 2.5, hf * 0.3, bz2 * 2.5], 0.12);
-      this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);                  // head flange
-      // the truss beam: four chords, verticals and diagonals on both faces, ties across
-      for (const y of [yB, yB + D]) for (const z of [-zf, zf]) this._strut(parts, 'galv', FS, [-xr, y, z], [xr, y, z], 0.32);
-      const nb = Math.max(6, 2 * Math.round(xr / 2.4));
-      for (let k = 0; k <= nb; k++) {
-        const x = -xr + (2 * xr * k) / nb, x2 = -xr + (2 * xr * (k + 1)) / nb;
-        for (const z of [-zf, zf]) {
-          this._strut(parts, 'galv', FS, [x, yB, z], [x, yB + D, z], 0.16);
-          if (k < nb) this._strut(parts, 'galv', FS, k % 2 ? [x, yB, z] : [x, yB + D, z], k % 2 ? [x2, yB + D, z] : [x2, yB, z], 0.13);
-        }
-        this._strut(parts, 'galv', FS, [x, yB, -zf], [x, yB, zf], 0.12);
-      }
-      for (const sx of [-1, 1]) this._strut(parts, 'galv', FS, [0, yB - 1.2, 0], [sx * xr * 0.35, yB, 0], 0.3);   // knees under the beam
-      this._box(parts, 'grate', FS, xr * 2 + 0.4, 0.14, zf * 2 + 1.0, 0, yB + D + 0.1, 0);                 // deck
-      for (const z of [-(zf + 0.45), zf + 0.45]) {
-        this._strut(parts, 'galv', FS, [-xr, yB + D + 1.2, z], [xr, yB + D + 1.2, z], 0.06);
-        for (let k = 0; k <= nb; k += 2) { const x = -xr + (2 * xr * k) / nb; this._strut(parts, 'galv', FS, [x, yB + D, z], [x, yB + D + 1.2, z], 0.05); }
-      }
-      this._box(parts, 'accent', FS, 0.6, 0.45, 0.6, 0, yB + D + 0.5, 0);                              // obstruction light
-      // a catwalk under each sheave train, outside its rope, railed on the outer edge
-      for (const sgn of [1, -1]) for (const o of T.ropes || [0]) {
-        const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55;
-        const bals = Object.values(t.bal).flat(), yw = Math.min(p.y - 1.6, ...bals.map((q) => q[1] - 0.9));
-        const z0 = t.s0 - 1.2, z1 = t.s1 + 1.2, xm = bx + side * 0.75;
-        this._plank(parts, 'grate', FL, [xm, yw, z0], [xm, yw, z1], 1.5, 0.12);
-        this._strut(parts, 'galv', FL, [bx + side * 1.5, yw, z0], [bx + side * 1.5, yw + 1.1, z0], 0.05);
-        this._strut(parts, 'galv', FL, [bx + side * 1.5, yw, z1], [bx + side * 1.5, yw + 1.1, z1], 0.05);
-        this._strut(parts, 'galv', FL, [bx + side * 1.5, yw + 1.1, z0], [bx + side * 1.5, yw + 1.1, z1], 0.05);
-        for (const zz of [z0, z1]) this._strut(parts, 'galv', FL, [bx + side * 1.5, yw, zz], [bx + side * 0.2, topAbs, p.s], 0.12);   // its hangers from the beam
-      }
+    } else if (funi) {
+      this._funitelTower(parts, style, l, P, p, t, F, FS, FL, ((topAbs - gy) * HL) / Math.max(1, H), topAbs, HL, ladder);
     } else if (style === 'portal' || style === 'latticePortal') {
       // the legs stand outside the carriers (which hang centred under each track), and a tie between
       // them only goes in below the carriers' bottoms. On a T-bar the legs stand outside the riders
@@ -1446,6 +1415,136 @@ const Lifts = {
       }
       else head(FS, HL, 'steel');                                   // same crossarm + gantry as the lattice pylon
       if (!surface) for (let y = 2; y < HL - 2; y += 1.4) this._box(parts, 'dark', FS, 0.6, 0.08, 0.08, 0, y, rb + 0.25);
+    }
+  },
+
+  // Funitel towers, after photos. All carry a wide beam over the four ropes (yB = its bottom in the
+  // pylon frame FS) from which the sheave trains hang (the hangers are drawn in pylon()), each outside
+  // its pair of ropes, with a catwalk; the mast (or legs) differ:
+  //  funitel        Palisades Tahoe: round mast on four splayed struts, box-truss beam with a deck
+  //  funitelJasna   Jasná: plain round mast flaring into a wedge head, box beam with a V-truss on top,
+  //                 the trains close under the beam
+  //  funitelLattice Val Thorens: white four-legged lattice tower tapering upward, platform part way up
+  //  funitelBox     Val Thorens: two box legs leaning together across the line, X-braced low down
+  _funitelTower(parts, style, l, P, p, t, F, FS, FL, yB, topAbs, HL, ladder) {
+    const T = l.T, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), xr = T.gauge + ext + 1.6, zf = 1.2;
+    const K = style === 'funitelLattice' ? 'frame' : 'galv';
+    const strut = (a, b, r, key = K, M = FS) => this._strut(parts, key, M, a, b, r);
+    // ---- the mast ----
+    if (style === 'funitel') {
+      const rb = 1.15 + HL * 0.012, rt = 0.85;
+      this._box(parts, 'concrete', F, 6.5, 1.6, 6.5, 0, 0, 0);
+      this._cyl(parts, 'galv', FS, rt, rb, yB + 0.4, 0, -0.4, 0, 18);
+      ladder(FS, rb, 1.5, yB - 0.3);
+      const hf = Math.min(14, yB * 0.24);
+      for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+        strut([sx * 3.6, 0.3, sz * 3.6], [sx * rb * 0.6, hf, sz * rb * 0.6], 0.28);
+        this._box(parts, 'concrete', F, 1.4, 0.8, 1.4, sx * 3.6, 0.1, sz * 3.6);
+      }
+      for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * 2.5, hf * 0.3, az * 2.5], [bx * 2.5, hf * 0.3, bz * 2.5], 0.12);
+      this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);
+    } else if (style === 'funitelJasna') {
+      const r = 0.95 + HL * 0.006;
+      this._box(parts, 'concrete', F, 4.5, 1.6, 4.5, 0, 0, 0);
+      this._cyl(parts, 'galv', FS, r + 0.35, r + 0.35, 0.5, 0, 0.8, 0, 18);                // base flange
+      const yH = yB - 4.5;                                                                   // where the head starts
+      this._cyl(parts, 'galv', FS, r, r, yH - 1, 0, 1, 0, 18);
+      for (let y = 8; y < yH - 2; y += 9) this._cyl(parts, 'galv', FS, r + 0.12, r + 0.12, 0.25, 0, y, 0, 18);   // flange rings
+      ladder(FS, r, 1.5, yH);
+      // wedge head: a solid trapezoid flaring from the mast out under the beam
+      const wedge = new THREE.CylinderGeometry(3.6 * Math.SQRT2, r * Math.SQRT2, yB - yH, 4, 1);
+      wedge.rotateY(Math.PI / 4); wedge.scale(1, 1, 0.4); wedge.translate(0, (yH + yB) / 2, 0);
+      parts.add('galv', wedge, FS);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) this._bar(parts, 'dark', FS, [sx * r * 0.95, yH + 0.1, sz * r * 0.42], [sx * 3.55, yB - 0.05, sz * 1.43], 0.06, 0.06);   // edges
+    } else if (style === 'funitelLattice') {
+      const wb = Math.max(3, HL * 0.17), wt = 1.4, segs = Math.max(3, Math.ceil(yB / 6)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+      const corner = (u, sx, sz) => { const w = wb + (wt - wb) * Math.pow(u, 0.8); return [sx * w, yB * u, sz * w * 0.8]; };
+      for (const [sx, sz] of C) { this._box(parts, 'concrete', F, 1.6, 1.2, 1.6, sx * wb, 0, sz * wb * 0.8); strut(corner(0, sx, sz), corner(1, sx, sz), 0.32); }
+      for (let k = 0; k < segs; k++) {
+        const u0 = k / segs, u1 = (k + 1) / segs;
+        for (let c = 0; c < 4; c++) {
+          const [ax, az] = C[c], [bx, bz] = C[(c + 1) % 4];
+          strut(corner(u1, ax, az), corner(u1, bx, bz), 0.14);
+          strut(corner(u0, ax, az), corner(u1, bx, bz), 0.11);
+          strut(corner(u0, bx, bz), corner(u1, ax, az), 0.11);
+        }
+      }
+      // railed platform part way up, and a ladder up one face
+      const uP = 0.62, yP = yB * uP, wP = wb + (wt - wb) * Math.pow(uP, 0.8) + 0.9;
+      this._box(parts, 'grate', FS, wP * 2, 0.14, wP * 1.6, 0, yP, 0);
+      for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * wP, yP + 1.1, az * wP * 0.8], [bx * wP, yP + 1.1, bz * wP * 0.8], 0.05);
+      for (const lx of [-0.3, 0.3]) strut([lx, 0.5, -wb * 0.8 - 0.4], [lx, yB, -wt * 0.8 - 0.4], 0.05);
+      for (let k = 1; k < segs * 4; k++) { const u = k / (segs * 4), z = -(wb + (wt - wb) * u) * 0.8 - 0.4; strut([-0.3, yB * u, z], [0.3, yB * u, z], 0.04); }
+    } else {                                                                                   // funitelBox
+      const xb = 3.4 + yB * 0.07, xt = 1.1, yJ = yB * 0.55;
+      for (const sx of [-1, 1]) {
+        this._box(parts, 'concrete', F, 2.4, 1.4, 3, sx * xb, 0, 0);
+        this._bar(parts, 'galv', FS, [sx * xb, 0, 0], [sx * xt, yB, 0], 1.1, 1.6);           // box leg
+        for (const sz of [-0.82, 0.82]) this._bar(parts, 'dark', FS, [sx * xb, 0.5, sz], [sx * xt, yB - 0.5, sz], 0.08, 0.06);   // edge seams
+      }
+      const lx = (u) => xb + (xt - xb) * u;
+      for (let k = 0; k < 3; k++) {                                                          // X-bracing low down
+        const u0 = (k * 0.18) + 0.04, u1 = u0 + 0.18;
+        strut([-lx(u0), yB * u0, 0], [lx(u1), yB * u1, 0], 0.16); strut([lx(u0), yB * u0, 0], [-lx(u1), yB * u1, 0], 0.16);
+        strut([-lx(u1), yB * u1, 0], [lx(u1), yB * u1, 0], 0.12);
+      }
+      this._box(parts, 'galv', FS, lx(yJ / yB) * 2 - 1.2, 0.5, 1.0, 0, yJ, 0);                // tie
+      this._box(parts, 'galv', FS, 1.6, yB - yJ - 2.5, 0.9, 0, (yB + yJ) / 2 - 1.2, 0);       // centre panel
+      this._box(parts, 'grate', FS, lx(yJ / yB) * 2, 0.12, 2.6, 0, yJ + 0.3, 0);               // service platform
+      this._box(parts, 'galv', FS, xt * 2 + 1.8, 2.4, 2.0, 0, yB - 1.2, 0);                   // head box
+    }
+    // ---- the beam ----
+    if (style === 'funitelJasna') {
+      // box beam with the deck on it, a V-truss and railings above
+      const D = 3.0;
+      this._box(parts, 'galv', FS, xr * 2, 0.9, zf * 2 + 0.4, 0, yB + 0.45, 0);
+      this._box(parts, 'grate', FS, xr * 2, 0.1, zf * 2 + 0.3, 0, yB + 0.95, 0);
+      for (const z of [-zf, zf]) {
+        strut([-xr, yB + D, z], [xr, yB + D, z], 0.24);
+        const n = 6;
+        for (let k = 0; k < n; k++) {
+          const x0 = -xr + (2 * xr * k) / n, x1 = -xr + (2 * xr * (k + 1)) / n, xm = (x0 + x1) / 2;
+          strut([xm, yB + 0.9, z], [x0, yB + D, z], 0.18); strut([xm, yB + 0.9, z], [x1, yB + D, z], 0.18);
+        }
+        for (const x of [-xr, xr]) strut([x, yB + 0.9, z], [x, yB + D, z], 0.2);
+        strut([-xr, yB + 2.0, z * 1.05], [xr, yB + 2.0, z * 1.05], 0.05);                    // railing
+      }
+      for (const x of [-xr, -xr / 3, xr / 3, xr]) strut([x, yB + D, -zf], [x, yB + D, zf], 0.12);
+      this._box(parts, 'accent', FS, 0.5, 0.4, 0.5, 0, yB + D + 0.3, 0);
+    } else {
+      const D = style === 'funitelBox' ? 3.2 : 2.6;
+      for (const y of [yB, yB + D]) for (const z of [-zf, zf]) strut([-xr, y, z], [xr, y, z], 0.32);
+      const nb = Math.max(6, 2 * Math.round(xr / 2.4));
+      for (let k = 0; k <= nb; k++) {
+        const x = -xr + (2 * xr * k) / nb, x2 = -xr + (2 * xr * (k + 1)) / nb;
+        for (const z of [-zf, zf]) {
+          strut([x, yB, z], [x, yB + D, z], 0.16);
+          if (k < nb) strut(k % 2 ? [x, yB, z] : [x, yB + D, z], k % 2 ? [x2, yB + D, z] : [x2, yB, z], 0.13);
+        }
+        strut([x, yB, -zf], [x, yB, zf], 0.12);
+      }
+      if (style === 'funitel') for (const sx of [-1, 1]) strut([0, yB - 1.2, 0], [sx * xr * 0.35, yB, 0], 0.3);
+      this._box(parts, 'grate', FS, xr * 2 + 0.4, 0.14, zf * 2 + 1.0, 0, yB + D + 0.1, 0);
+      for (const z of [-(zf + 0.45), zf + 0.45]) {
+        strut([-xr, yB + D + 1.2, z], [xr, yB + D + 1.2, z], 0.06);
+        for (let k = 0; k <= nb; k += 2) { const x = -xr + (2 * xr * k) / nb; strut([x, yB + D, z], [x, yB + D + 1.2, z], 0.05); }
+      }
+      this._box(parts, 'accent', FS, 0.6, 0.45, 0.6, 0, yB + D + 0.5, 0);
+    }
+    // ---- a catwalk under (Jasná: beside) each sheave train, outside its rope ----
+    const bals = Object.values(t.bal).flat();
+    for (const sgn of [1, -1]) for (const o of T.ropes || [0]) {
+      const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55;
+      const yw = Math.min(p.y - 1.6, ...bals.map((q) => q[1] - 0.9));
+      const z0 = t.s0 - 1.2, z1 = t.s1 + 1.2, xm = bx + side * 0.75, xo = bx + side * 1.5;
+      this._plank(parts, 'grate', FL, [xm, yw, z0], [xm, yw, z1], 1.5, 0.12);
+      for (const zz of [z0, z1]) this._strut(parts, K, FL, [xo, yw, zz], [xo, yw + 1.1, zz], 0.05);
+      this._strut(parts, K, FL, [xo, yw + 1.1, z0], [xo, yw + 1.1, z1], 0.05);
+      if (style === 'funitelBox') {                                                          // cage frame round the train
+        for (const zz of [z0, z1]) this._strut(parts, K, FL, [xo, yw + 1.1, zz], [xo, topAbs, zz], 0.14);
+        for (const zz of [z0, z1]) this._strut(parts, K, FL, [bx + side * 0.2, topAbs, zz], [xo, topAbs, zz], 0.12);
+        this._strut(parts, K, FL, [xo, (yw + topAbs) / 2, z0], [xo, (yw + topAbs) / 2, z1], 0.08);
+      } else for (const zz of [z0, z1]) this._strut(parts, K, FL, [xo, yw, zz], [bx + side * 0.2, topAbs, p.s], 0.12);
     }
   },
 
