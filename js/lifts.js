@@ -1547,23 +1547,24 @@ const Lifts = {
     const up = this._funiGirderUp(t);
     const S0 = t.s0 - 0.8, S1 = t.s1 + 0.8, n = Math.max(2, Math.ceil((S1 - S0) / 2)), at = (k) => S0 + ((S1 - S0) * k) / n;
     const G = (s) => t.yAt(s) + up, C = (s) => t.yAt(s) - 0.9;
+    // the walkway is a compact platform under the beam (as in the photo), however long the train
+    const W0 = Math.max(S0, p.s - 3.5), W1 = Math.min(S1, p.s + 3.5), nw = Math.max(2, Math.ceil((W1 - W0) / 1.5)), atw = (k) => W0 + ((W1 - W0) * k) / nw;
     for (const sgn of [1, -1]) for (const o of T.ropes || [0]) {
       const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55;
       const xi = bx + side * 0.35, xo = bx + side * 1.7, xm = (xi + xo) / 2;
-      for (let k = 0; k < n; k++) {
-        const a = at(k), b = at(k + 1);
-        this._strut(parts, K, FL, [bx, G(a), a], [bx, G(b), b], 0.55);                                  // girder
+      for (let k = 0; k < n; k++) { const a = at(k), b = at(k + 1); this._strut(parts, K, FL, [bx, G(a), a], [bx, G(b), b], 0.45); }   // girder
+      for (let k = 0; k < nw; k++) {
+        const a = atw(k), b = atw(k + 1);
         this._plank(parts, 'grate', FL, [xm, C(a), a], [xm, C(b), b], xo - xi, 0.12);                   // walkway
         this._strut(parts, K, FL, [xo, C(a) + 1.1, a], [xo, C(b) + 1.1, b], 0.08);                     // its railing
         this._strut(parts, K, FL, [xo, C(a), a], [xo, C(b), b], 0.16);                                 // and edge beam
       }
       for (const set of Object.keys(t.bal)) for (const [bs, by] of t.bal[set]) this._strut(parts, K, FL, [bx, G(bs), bs], [bx, by, bs], 0.28);
-      for (let k = 0; k <= n; k += Math.max(1, Math.round(n / 4))) {                                  // railing posts up to the girder
-        const z = at(k);
+      for (const z of [W0, (W0 + W1) / 2, W1]) {                                                    // railing posts up to the girder
         this._strut(parts, K, FL, [xo, C(z), z], [xo, G(z), z], 0.12);
         this._strut(parts, K, FL, [xo, G(z), z], [bx, G(z), z], 0.2);
       }
-      for (const z of [S0, S1]) this._strut(parts, K, FL, [xi, C(z) + 1.1, z], [xo, C(z) + 1.1, z], 0.08);   // end rails
+      for (const z of [W0, W1]) this._strut(parts, K, FL, [xi, C(z) + 1.1, z], [xo, C(z) + 1.1, z], 0.08);   // end rails
       const zm = p.s;
       for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, G(zm + dz), zm + dz], 0.6, 0.6);   // two box posts
       if (S1 - S0 > 8) for (const z of [S0 + 1, S1 - 1]) this._strut(parts, K, FL, [bx, topAbs, zm + Math.sign(z - zm) * 1.1], [bx, G(z), z], 0.3);
