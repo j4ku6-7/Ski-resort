@@ -125,23 +125,7 @@ To move a save without the server:
 
    Each hanger's spring box pulls its rod out down to the rider on the way up and reels it in on the way back. Riders are drawn at the same size as chairlift riders, and the rope stays above their heads. Choose a style for the whole lift in its panel, or for a single pylon in the pylon editor. Each pylon carries sheave trains tilted to the rope angle, with more wheels where the rope bends more, and hold-down wheels above the rope where it bends upward over a pylon in a dip. At the stations the rope runs in level and wraps half way round each bullwheel. Stations have concrete plinths, glass walls, gabled roofs in the lift's accent colour, a visible bullwheel and a boarding deck, and the bottom station has a machine house. Chairs and cabins can be painted in nine colours.
 
-   **Lift dimensions** (metres; the cross-arm is about as wide as the rope spacing):
-
-   | Lift | Standard pylon height | Stem (base → top) | Cross-arm / rope spacing |
-   |---|---|---|---|
-   | T-bar | 7 | 0.45 → 0.3, T-bracket | 2.5 |
-   | Poma | 6 (rope ~5–6 m up) | 0.45 → 0.35, side brackets, return rope 1.5 m higher | 2.5 |
-   | Dual Poma | 6 | 0.45 → 0.35, mast between the lines | ~4 shared arm |
-   | Double chair | 10 | 0.6 → 0.4 | 3.6, slim arm |
-   | Detachable quad / six | 12 / 13 | 1.2 → 0.8 | 5.0 / 5.8, the six's arm box deeper |
-   | Gondolas (6, 8, 10) | 14 / 15 / 16 | 1.5 → 1.0 | 5.8 – 6.2 |
-   | Funitel | 20 | 2 m mast (or the A-frame tower) | tracks 3.2 m gauge, ~11 m span |
-   | 3S | 35 | lattice | ~14 |
-   | Aerial tramway | 36 | lattice or portal | 20 |
-
-   The automatic layout puts pylons at these heights (taller where the ground needs it); the pylon editor goes up to each type's maximum. Poma sheaves are 1 m across. Older saves' hand-placed layouts that no longer pass are refitted when loaded.
-
-   **Real size:** everything is drawn at real size: lifts, pylons (as above, with 0.3 m sheaves and ropes a few centimetres thick), chairs, cabins, T-bars and platters, the people (1.7 m, queuing about a metre apart), trees (spruces 15–30 m tall), the base lodge (three storeys), restaurants' parasols and the footpaths (2.5 m wide). A drag lift's rope runs about 4.5–7 m above its track. At the stations the rope comes in just above the carriers' floor, so they arrive at the boarding deck: about 5 m up on chairlifts and gondolas. The 3S and the aerial tramway board on an upper floor with the rope 15 m up, as their stations are built. Loading a save from before this, hand-placed pylons that no longer pass inspection first get automatic wheel counts and a small lift; if that's not enough, the lift gets automatic pylons, and a message says which.
+   **Real size:** everything is drawn at real size: lifts, pylons (a chairlift pylon is about 10–12 m tall, with 0.3 m sheaves and ropes a few centimetres thick), chairs, cabins, T-bars and platters, the people (1.7 m, queuing about a metre apart), trees (spruces 15–30 m tall), the base lodge (three storeys), restaurants' parasols and the footpaths (2.5 m wide). A T-bar's rope runs about 6–9 m above its track. At the stations the rope comes in just above the carriers' floor, so they arrive at the boarding deck: about 5 m up on chairlifts and gondolas. The 3S and the aerial tramway board on an upper floor with the rope 15 m up, as their stations are built. Loading a save from before this, hand-placed pylons that no longer pass inspection first get automatic wheel counts and a small lift; if that's not enough, the lift gets automatic pylons, and a message says which.
 
    **Funitel geometry:** each track has two ropes exactly 3.2 m apart, and the cabin hangs *between* them, not under a beam: a grip on each rope, a carriage frame spanning between them, and arms on both sides that bow outward from the grips down to the cabin roof. Like every lift, it is drawn at real size.
 
