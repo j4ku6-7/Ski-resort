@@ -446,6 +446,7 @@ const App = {
     if (save && Game.refit) UI.toast(`This mountain now uses sharper survey terrain (${Game.map.dem === 'swissalti3d' ? 'swisstopo swissALTI3D' : 'IGN RGE ALTI'}), so the ground is more rugged than when you saved.` +
       (Game.refit.raised.length ? ` Hand-placed pylons on ${Game.refit.raised.join(', ')} were raised a few metres to clear it.` : '') +
       (Game.refit.auto.length ? ` ${Game.refit.auto.join(', ')} got automatic pylons, as the hand-placed ones no longer fitted.` : ''));
+    if (save && Game.wheeled && Game.wheeled.length) UI.toast(`Sheaves now carry the rope and carriers of the spans either side (at most ${SPAN_PER_WHEEL} m each), so pylons between long spans need more of them. ${Game.wheeled.join(', ')} got extra wheels where you had set too few.`);
     if (save && Game.raised.length) UI.toast(`The mountain is now mapped every 10 m instead of 20 m. Some hand-placed pylons on ${Game.raised.join(', ')} were raised a few metres, free of charge, so the carriers clear bumps the old map smoothed over.`);
     setInterval(() => Save.write(), 20000);
     addEventListener('beforeunload', () => Save.write(true));

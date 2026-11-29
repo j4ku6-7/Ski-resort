@@ -139,6 +139,7 @@ const POMA_STATION_H = 7;                    // rope height at a Poma station (t
 const POMA_RELAX = 35;                       // near a station the rope may come down to it
 const CS = 2.5;                             // carriers drawn 2.5x real size so they read at map scale
 const MAX_BEND = 4.5;                       // max rope deflection per sheave, degrees (inspection rule)
+const SPAN_PER_WHEEL = 40;                  // each sheave carries at most this much of the spans either side (m): the rope and carriers hanging there
 const WHEEL_R = 0.3 * CS, WHEEL_SP = WHEEL_R * 2.2;
 // A lift type can draw its carriers at another scale (none does now: all are CS times real size).
 const CAR_SCALE = {};
@@ -529,7 +530,9 @@ const Lifts = {
       if (T.saddles) mode = mode3s();
       let yAt, slopeAt, s0, s1, wheelS = [], n, perWheel;
       if (i === j) {
-        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / MAX_BEND) / 2));
+        // enough wheels for the turn (at most MAX_BEND each) and for the load: half of each span either side
+        const load = (next.s - prev.s) / 2;
+        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / MAX_BEND, load / SPAN_PER_WHEEL) / 2));
         n = surface ? 2 : Math.max(2, Math.min(16, first.wheels || autoN));
         const Lt = (n - 1) * sp, c = first.s, y = first.y, tilt = (a1 + a2) / 2;
         yAt = (s) => y + Math.tan(tilt) * (s - c) - (Lt > 0 ? (bend / (2 * Lt)) * (s - c) * (s - c) : 0);
@@ -585,7 +588,7 @@ const Lifts = {
         perWheel = deg / n;
       }
       out.push({ i, j, s0, s1, Lt: s1 - s0, s: (s0 + s1) / 2, y: yAt((s0 + s1) / 2), yAt, slopeAt, wheelS, a1, a2, bend, deg,
-                 perWheel, press, mode, n, r, sp, auto: !first.wheels, linked: j > i });
+                 perWheel, press, mode, n, r, sp, auto: !first.wheels, linked: j > i, load: (next.s - prev.s) / 2 });
       i = j + 1;
     }
     return out;
@@ -642,6 +645,7 @@ const Lifts = {
         if (t.j - t.i === MAX_LINKED - 1 && P.prof[t.j].link && t.j < P.prof.length - 2) issues.push(`At most ${MAX_LINKED} pylons can share one sheave train`);
         const name = t.linked ? `P${t.i}–P${t.j}` : `P${t.i}`;
         if (t.perWheel > MAX_BEND) issues.push(`${name}: the rope bends ${t.perWheel.toFixed(1)}° per wheel (max ${MAX_BEND}°). Add wheels.`);
+        if (!T.saddles && t.i === t.j && t.load / t.n > SPAN_PER_WHEEL * 1.25) issues.push(`${name}: each wheel carries ${Math.round(t.load / t.n)} m of rope and carriers (max ${SPAN_PER_WHEEL}). Add wheels (${2 * Math.ceil(t.load / SPAN_PER_WHEEL / 2)}).`);
         if (T.saddles ? !t.press && t.deg > 0.3 : t.mode === 'support' && !t.press && t.deg > 0.3) issues.push(T.saddles
           ? `${name}: the track ropes lift off the saddles. A 3S carriage rolls on top of them, so only the haul rope can be held down. Make this pylon taller.`
           : `${name}: the rope lifts off the support wheels. Use top or top-and-bottom wheels.`);

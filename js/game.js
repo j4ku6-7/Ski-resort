@@ -643,6 +643,24 @@ const Net = {
     return { raised, auto };
   },
 
+  // Saves from before wheels carried the spans' load: wheel counts the player set that are now too few
+  // for the rope hanging either side are raised to what it needs. Returns the names of lifts changed.
+  addWheelsForLoad() {
+    const changed = [];
+    for (const l of this.lifts) {
+      const P = l.profileP;
+      if (!l.customTowers || !P || !P.trains || l.T.saddles || l.T.kind === 'surface') continue;
+      let any = false;
+      for (const t of P.trains) {
+        const src = P.prof[t.i].src;
+        if (t.i !== t.j || !src || !src.wheels || t.load / t.n <= SPAN_PER_WHEEL * 1.25) continue;
+        src.wheels = Math.min(16, 2 * Math.ceil(t.load / SPAN_PER_WHEEL / 2)); any = true;
+      }
+      if (any) { const wasOpen = l.opt.open; this.rebuildLift(l); if (!l.issues.length && wasOpen) l.opt.open = true; changed.push(l.name); }
+    }
+    return changed;
+  },
+
   // keep the player's pylons when a lift end moves: same ground positions, re-measured along the new line
   reprojectTowers(l, oldA, oldDir) {
     if (!l.customTowers) return;
@@ -2395,6 +2413,7 @@ const Game = {
       v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather,
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
+      wheelLoad: 1,                                  // sheave counts follow the spans' load
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
@@ -2444,6 +2463,7 @@ const Game = {
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
     this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
+    this.wheeled = d.wheelLoad ? [] : Net.addWheelsForLoad();         // older saves: enough wheels for the spans' load
     // the map was rebaked from a sharper terrain model since this save was made
     this.refit = (d.dem || 'terrarium') !== (this.map.dem || 'terrarium') && (d.cell || 20) <= Terrain.cell ? Net.refitTerrain() : null;
     Net.pruneNodes();
