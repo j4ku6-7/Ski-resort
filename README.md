@@ -175,7 +175,7 @@ To move a save without the server:
    - a **Mountain hut** (90 seats);
    - a **Panorama restaurant** (260 seats).
 
-   Each sits within 160 m of a lift station, a piste or a lodge, joined by a footpath, with its terrace facing downhill. Restaurants earn food and drink sales but cost money to run every day. A full restaurant makes guests wait, and guests who can't get to food in time get unhappy.
+   Each sits within 160 m of a lift station, a piste or a lodge, joined by a footpath, with its terrace facing downhill. Click a restaurant or hut to open its panel: how many guests are eating there, its running cost, and its **connections**. **🥾 Add a footpath** joins it to any piste point, lodge, lift station or other restaurant within 220 m, **✕** removes a footpath (with none left, nobody can get there), and you can demolish it from the panel too. Restaurants earn food and drink sales but cost money to run every day. A full restaurant makes guests wait, and guests who can't get to food in time get unhappy.
 5. Skiers lose happiness from long queues, from dead ends (they have to walk back), and from having nothing they can ski. Happiness drives reputation, and reputation drives visitor numbers.
 
    **Why is my reputation low?** Click **Reputation ⓘ** in the top bar. The panel shows:

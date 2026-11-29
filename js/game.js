@@ -752,18 +752,20 @@ const Net = {
     return !n.base && !n.runs.length && !n.links.length && n.lifts.every((x) => x === l);
   },
 
-  // Player joins a station to a lodge, another station or a point on a piste with a footpath (free).
-  footpathPlan(l, end, t) {
-    const n = l[end];
+  // Player joins a station (or a restaurant: footpathPlanAt) to a lodge, another station, a restaurant or a
+  // point on a piste with a footpath (free).
+  footpathPlan(l, end, t) { return this.footpathPlanAt(l[end], t); },
+  footpathPlanAt(n, t) {
     if (!t || !(t.node || t.junction)) return { ok: false, msg: 'Point at a lodge, a lift station or a piste' };
-    if (t.node === n) return { ok: false, msg: 'That is this station itself' };
+    if (t.node === n) return { ok: false, msg: 'That is this place itself' };
     if (t.node && n.links.includes(t.node)) return { ok: false, msg: 'Already joined by a footpath' };
     const d = Math.hypot(t.x - n.x, t.z - n.z);
     if (d > 220) return { ok: false, msg: `Too far (${Math.round(d)} m, max 220 m of footpath)` };
     return { ok: true, msg: null, n, t, d };
   },
-  addFootpath(l, end, t) {
-    const fp = this.footpathPlan(l, end, t);
+  addFootpath(l, end, t) { return this.addFootpathAt(l[end], t); },
+  addFootpathAt(n, t) {
+    const fp = this.footpathPlanAt(n, t);
     if (!fp.ok) return fp;
     const p = { ...t };
     this.resolveJunction(p);
@@ -800,6 +802,14 @@ const Net = {
     this.version++;
     return { ok: true, node: J };
   },
+  // A restaurant's footpaths, for its panel
+  foodConnections(n) {
+    return n.links.map((m) => {
+      const what = m.base ? (m.name || 'lodge') : m.food ? m.food.name : m.lifts.length ? `${m.lifts[0].name} station` : m.runs.length ? `piste ${m.runs[0].name}` : 'a junction';
+      return { kind: 'path', m, label: `🥾 footpath to ${what} · ${Math.round(Math.hypot(m.x - n.x, m.z - n.z))} m` };
+    });
+  },
+
   // What a station connects to, for the lift panel: pistes, other lifts, lodges and footpaths.
   connections(l, end) {
     const n = l[end], own = this.whole(l), out = [];

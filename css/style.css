@@ -122,7 +122,7 @@ h1 { font-size: 56px; margin: 0; letter-spacing: -1px; }
 #lp-name { flex: 1; font: inherit; font-weight: 700; font-size: 16px; border: 1px solid transparent; border-radius: 6px; padding: 3px 5px; }
 #lp-name:hover, #lp-name:focus { border-color: #cfd8e3; }
 #lp-close { border: 0; background: #e8eef5; border-radius: 6px; padding: 4px 8px; }
-#food-types .row, #lift-panel .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eef1f5; font-size: 13px; }
+#food-types .row, #lift-panel .row, #food-panel .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eef1f5; font-size: 13px; }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-top: 10px; font-size: 13px; }
 .slider input { grid-column: 1 / -1; width: 100%; }
 .small { font-size: 12px; margin: 4px 0; }
@@ -261,3 +261,9 @@ h1 { font-size: 56px; margin: 0; letter-spacing: -1px; }
 .conn-row button { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 12px; cursor: pointer; }
 .conn-end .ghost-btn { margin-top: 4px; width: 100%; }
 #lp-track { margin: 6px 0; }
+#food-panel .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+#food-panel .ph button { border: 0; background: none; font-size: 16px; cursor: pointer; }
+#fp-conn-box { margin: 8px 0; font-size: 13px; }
+#fp-conn-box summary { cursor: pointer; font-weight: 600; }
+#fp-conn .ghost-btn { margin-top: 6px; width: 100%; }
+.danger-btn { color: #c0392b; }

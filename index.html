@@ -120,6 +120,14 @@
     <p class="dim small">Brush size: this slider, or [ and ]. Earthworks cost €0.50 per m³; trees in the way are felled.</p>
   </div>
 
+  <div id="food-panel" class="side-panel" hidden>
+    <div class="ph"><b id="fp-name"></b><button id="fp-close" aria-label="Close">✕</button></div>
+    <div id="fp-type" class="dim"></div>
+    <div id="fp-stats"></div>
+    <details id="fp-conn-box" open><summary>Connections</summary><div id="fp-conn"></div></details>
+    <button id="fp-remove" class="ghost-btn danger-btn"></button>
+  </div>
+
   <div id="lift-panel" class="side-panel" hidden>
     <div class="ph"><input id="lp-name" maxlength="24" aria-label="Lift name"><button id="lp-close" aria-label="Close">✕</button></div>
     <div id="lp-type" class="dim"></div>

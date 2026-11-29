@@ -409,6 +409,7 @@ const App = {
     this.bindInput();
     this.bindLiftPanel();
     this.bindFlatOptions();
+    this.bindFoodPanel();
     this.bindPylonPanel();
     this.bindProfile();
     this.bindRunOptions();
@@ -544,7 +545,7 @@ const App = {
       else if (e.key === '[' || e.key === ']') {
         this.setBrush(e.key === ']' ? 1 : -1);
       }
-      else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l; this.setTool('select'); if (l) this.openLiftPanel(l); } else if (this.tool === 'station') { this.stationLift = null; this.bend = null; this.liftLine.visible = false; this.setTool('select'); } else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
+      else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l, fn = this.moving && this.moving.node; this.setTool('select'); if (l) this.openLiftPanel(l); else if (fn) this.openFoodPanel(fn); } else if (this.tool === 'station') { this.stationLift = null; this.bend = null; this.liftLine.visible = false; this.setTool('select'); } else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
       else if (e.key === 'Enter') this.finishRun();
       else if (e.key === 'Backspace' && this.draft && this.draft.pts) { this.draft.pts.pop(); this.updateHover(); e.preventDefault(); }
       else if (e.key === 'h' || e.key === 'H') this.toggleContours();
@@ -725,7 +726,7 @@ const App = {
     const at = h ? `<span class="dim">${Math.round(Terrain.elev(h.y))} m · slope ${Math.round(Terrain.slope(h.x, h.z) * 100)}%</span>` : '';
     $('#finish-run').hidden = true;
     $('#grade-it').hidden = true;
-    if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift for its options.';
+    if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift or a restaurant for its options.';
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
     else if (t === 'flatten' && this.flatMode === 'track') {
       // pick the drag lift under the pointer and show what grading its track takes
@@ -760,7 +761,8 @@ const App = {
     }
     else if (t === 'move' && this.moving && this.moving.path) {
       const mp = this.moving.plan, l = this.moving.l, which = this.moving.end === 'a' ? 'bottom' : 'top';
-      hint = !mp ? `Point at a lodge, a lift station or a piste to join ${l.name}'s ${which} station to · Esc to cancel` :
+      const from = this.moving.node ? this.moving.node.food.name : `${l.name}'s ${which} station`;
+      hint = !mp ? `Point at a lodge, a lift station, a restaurant or a piste to join ${from} to · Esc to cancel` :
         !mp.ok ? `<span class="neg">${mp.msg}</span>` :
         `Click to lay a <b>${Math.round(mp.d)} m footpath</b> here (free)${mp.t.junction ? `, joining ${mp.t.junction.run.name} at a junction` : ''} · Esc to cancel`;
     }
@@ -904,6 +906,13 @@ const App = {
       const { l, end } = this.moving, mp = this.moving.plan;
       if (!mp) return;
       if (!mp.ok) return UI.toast(mp.msg);
+      if (this.moving.path && this.moving.node) {                   // from a restaurant
+        const fn = this.moving.node, r = Net.addFootpathAt(fn, mp.t);
+        if (!r.ok) return UI.toast(r.msg);
+        UI.toast(`${fn.food.name} joined by a ${Math.round(r.d)} m footpath. Guests can walk it both ways.`);
+        this.endMove(); Save.write(); this.setTool('select'); this.openFoodPanel(fn);
+        return;
+      }
       if (this.moving.path) {
         const r = Net.addFootpath(l, end, mp.t);
         if (!r.ok) return UI.toast(r.msg);
@@ -940,6 +949,9 @@ const App = {
       this.applyPylons();
       return;
     } else if (t === 'select') {
+      const f = h && Net.foodNear(h.x, h.z);
+      if (f) { this.closeLiftPanel(); return this.openFoodPanel(f); }
+      this.closeFoodPanel();
       const e = h && Net.edgeNear(h.x, h.z);
       if (e && e.kind === 'lift') this.openLiftPanel(e); else this.closeLiftPanel();
     } else if (t === 'lift' && h) {
@@ -1278,7 +1290,7 @@ const App = {
 
   // footpath mode: snap to a lodge / station (not this one) or a point on a piste
   hoverFootpath(hit) {
-    const m = this.moving, n = m.l[m.end];
+    const m = this.moving, n = m.node || m.l[m.end];
     let t = null;
     if (hit) {
       let bd = SNAP;
@@ -1289,7 +1301,7 @@ const App = {
       const j = !t && Net.nearestRunPoint(hit.x, hit.z);
       if (j) t = { x: j.x, z: j.z, y: j.y, junction: j };
     }
-    m.plan = hit ? Net.footpathPlan(m.l, m.end, t) : null;
+    m.plan = hit ? Net.footpathPlanAt(n, t) : null;
     if (!t) return;
     const col = m.plan.ok ? 0x3dff9a : 0xff4d4d, y = (x, z) => Terrain.height(x, z) + 3;
     const pts = [], k = Math.max(2, Math.ceil(Math.hypot(t.x - n.x, t.z - n.z) / 6));
@@ -1774,7 +1786,55 @@ const App = {
     }
   },
 
+  // ---------- a restaurant's panel: what it is, how busy, and its footpaths ----------
+  openFoodPanel(n) {
+    this.closeLiftPanel();
+    this.panelFood = n;
+    $('#food-panel').hidden = false;
+    this.refreshFoodPanel();
+  },
+  closeFoodPanel() { this.panelFood = null; $('#food-panel').hidden = true; },
+  refreshFoodPanel() {
+    const n = this.panelFood;
+    if (!n || !n.food || !Net.nodes.includes(n)) return this.closeFoodPanel();
+    const T = FOOD_TYPES[n.food.type], seated = Game.skiers.filter((s) => s.state === 'eat' && s.place === n).length;
+    $('#fp-name').textContent = n.food.name;
+    $('#fp-type').textContent = `${T.name} · ${T.seats} seats`;
+    $('#fp-stats').innerHTML = `<div class="row"><span>Guests now</span><b>${fmt(seated)} of ${T.seats}</b></div>
+      <div class="row"><span>Running cost</span><b class="neg">${money(-T.op)}/day</b></div>`;
+    const items = Net.foodConnections(n);
+    const html = (items.length ? items.map((c, i) => `<div class="conn-row"><span>${c.label}</span><button data-fconn="del" data-i="${i}" title="Remove this footpath">✕</button></div>`).join('')
+      : '<div class="conn-row neg small">no footpath: nobody can get here</div>') +
+      `<button class="ghost-btn small" data-fconn="add">🥾 Add a footpath to a piste, lodge, station or restaurant</button>`;
+    if ($('#fp-conn').innerHTML !== html) $('#fp-conn').innerHTML = html;
+    $('#fp-remove').textContent = `Remove ${T.name.toLowerCase()} (refund ${money(T.cost * 0.5)})`;
+  },
+  bindFoodPanel() {
+    $('#fp-close').onclick = () => this.closeFoodPanel();
+    $('#fp-conn').onclick = (ev) => {
+      const b = ev.target.closest('[data-fconn]'), n = this.panelFood;
+      if (!b || !n) return;
+      if (b.dataset.fconn === 'add') {
+        this.closeFoodPanel();
+        this.moving = { node: n, plan: null, path: true };
+        this.setTool('move');
+        this.flyTo({ x: n.x, y: n.y, z: n.z }, 420);
+        return;
+      }
+      const c = Net.foodConnections(n)[+b.dataset.i];
+      if (c) { Net.removeFootpath(n, c.m); UI.toast(n.links.length ? 'Footpath removed' : `Footpath removed: nobody can get to ${n.food.name} now`); Save.write(); }
+      this.refreshFoodPanel();
+    };
+    $('#fp-remove').onclick = () => {
+      const n = this.panelFood; if (!n) return;
+      const name = n.food.name, refund = FOOD_TYPES[n.food.type].cost * 0.5;
+      UI.ask(`Remove ${name}?`, `<p>It is demolished and you get back ${money(refund)}, half of what it cost.</p><p class="danger">This can't be undone.</p>`, 'Remove',
+        () => { if (!Net.nodes.includes(n)) return; this.closeFoodPanel(); Net.removeFood(n); UI.toast(`Removed ${name}. Refund ${money(refund)}`); Save.write(); this.updateHover(); });
+    };
+  },
+
   openLiftPanel(l) {
+    this.closeFoodPanel && this.panelFood && this.closeFoodPanel();
     l = Net.head(l);                                  // a bent Poma opens as one lift
     this.panelLift = l;
     const p = $('#lift-panel'), T = l.T;
@@ -2171,6 +2231,7 @@ const App = {
       }
     }
     if (this.panelLift) this.refreshLiftPanel();
+    if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();
   },
 };
