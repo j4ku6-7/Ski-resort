@@ -1419,7 +1419,8 @@ const Lifts = {
       this._lattice3s(parts, T, F, FS, HL, ropeTop - H);
     } else if (style === 'lattice') {
       const wb = Math.max(2.4, HL * 0.13), wt = 1.3, segs = Math.max(2, Math.ceil(HL / 7)), r0 = 0.45;
-      const corner = (u, sx, sz) => { const w = wb + (wt - wb) * u; return [sx * w, HL * u, sz * w]; };
+      const g0 = {}; for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) g0[sx + ',' + sz] = Math.min(0, this._floor(FS, sx * wb, sz * wb));
+      const corner = (u, sx, sz) => { const w = wb + (wt - wb) * u, b = g0[sx + ',' + sz]; return [sx * w, b + (HL - b) * u, sz * w]; };
       const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
       for (const [sx, sz] of C) this._strut(parts, 'steel', FS, corner(0, sx, sz), corner(1, sx, sz), r0 * 1.5);
       for (let k = 0; k < segs; k++) {
@@ -1447,8 +1448,9 @@ const Lifts = {
       if (style === 'portal') {
         const splay = yB * 0.07, bh = 1.8 * k;
         for (const sx of [-1, 1]) {
-          this._strut(parts, 'steel', FS, [sx * (lx + splay), 0, 0], [sx * lx, yB + bh, 0], 1.6 * k);
-          this._box(parts, 'concrete', F, 3.5 * k + 0.6, 1.4, 3.5 * k + 0.6, sx * (lx + splay), 0.2, 0);
+          const fl = this._floor(FS, sx * (lx + splay), 0);
+          this._strut(parts, 'steel', FS, [sx * (lx + splay), fl, 0], [sx * lx, yB + bh, 0], 1.6 * k);
+          this._box(parts, 'concrete', F, 3.5 * k + 0.6, 1.4, 3.5 * k + 0.6, sx * (lx + splay), this._floor(F, sx * (lx + splay), 0) + 0.5, 0);
           this._strut(parts, 'steel', FS, [sx * lx, yB - 2.4 * k - 0.6, 0], [sx * (lx - 2.4 * k - 0.6), yB, 0], 0.55 * k);   // knee brace
         }
         this._box(parts, 'steel', FS, lx * 2 + 2.4 * k, bh, 2 * k, 0, yB + bh / 2, 0);
@@ -1486,8 +1488,8 @@ const Lifts = {
       ladder(FS, rb, 1.5, yB - 0.3);
       const hf = Math.min(14, yB * 0.24);
       for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
-        strut([sx * 4.6, 0.3, sz * 4.6], [sx * rb * 0.62, hf, sz * rb * 0.62], 0.34);
-        this._box(parts, 'concrete', F, 1.6, 0.8, 1.6, sx * 4.6, 0.1, sz * 4.6);
+        strut([sx * 4.6, this._floor(FS, sx * 4.6, sz * 4.6) + 0.3, sz * 4.6], [sx * rb * 0.62, hf, sz * rb * 0.62], 0.34);
+        this._box(parts, 'concrete', F, 1.6, 0.8, 1.6, sx * 4.6, this._floor(F, sx * 4.6, sz * 4.6) + 0.4, sz * 4.6);
       }
       for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * 3.4, hf * 0.3, az * 3.4], [bx * 3.4, hf * 0.3, bz * 3.4], 0.14);
       this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);
@@ -1506,8 +1508,9 @@ const Lifts = {
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) this._bar(parts, 'dark', FS, [sx * r * 0.97, yH + 0.05, sz * r * 0.6], [sx * wt * 0.99, yB - 0.05, sz * wt * 0.6], 0.07, 0.07);   // edges
     } else if (style === 'funitelLattice') {
       const wb = Math.max(3, HL * 0.17), wt = 1.4, segs = Math.max(3, Math.ceil(yB / 6)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
-      const corner = (u, sx, sz) => { const w = wb + (wt - wb) * Math.pow(u, 0.8); return [sx * w, yB * u, sz * w * 0.8]; };
-      for (const [sx, sz] of C) { this._box(parts, 'concrete', F, 1.6, 1.2, 1.6, sx * wb, 0, sz * wb * 0.8); strut(corner(0, sx, sz), corner(1, sx, sz), 0.32); }
+      const gb = {}; for (const [sx, sz] of C) gb[sx + ',' + sz] = this._floor(FS, sx * wb, sz * wb * 0.8);
+      const corner = (u, sx, sz) => { const w = wb + (wt - wb) * Math.pow(u, 0.8), b = gb[sx + ',' + sz]; return [sx * w, b + (yB - b) * u, sz * w * 0.8]; };
+      for (const [sx, sz] of C) { this._box(parts, 'concrete', F, 1.6, 1.2, 1.6, sx * wb, this._floor(F, sx * wb, sz * wb * 0.8) + 0.3, sz * wb * 0.8); strut(corner(0, sx, sz), corner(1, sx, sz), 0.32); }
       for (let k = 0; k < segs; k++) {
         const u0 = k / segs, u1 = (k + 1) / segs;
         for (let c = 0; c < 4; c++) {
@@ -1528,11 +1531,11 @@ const Lifts = {
       const ax = 2.0, az = 1.5, r = 0.75;                                    // thick tubes, set a little wider apart
       const yK = Math.max(yB * 0.35, yB - 10), sp = Math.max(2.6, yK * 0.16);   // the straight top part is 10 m whatever the height; the rest splays
       const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
-      const foot = (sx, sz) => [sx * (ax + sp), 0.2, sz * (az + sp * 0.75)], knee = (sx, sz) => [sx * ax, yK, sz * az], head = (sx, sz) => [sx * ax, yB, sz * az];
+      const foot = (sx, sz) => [sx * (ax + sp), this._floor(FS, sx * (ax + sp), sz * (az + sp * 0.75)) + 0.3, sz * (az + sp * 0.75)], knee = (sx, sz) => [sx * ax, yK, sz * az], head = (sx, sz) => [sx * ax, yB, sz * az];
       const lerp = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
       for (const [sx, sz] of C) {
         const f = foot(sx, sz);
-        this._box(parts, 'concrete', F, 2.6, 1.4, 2.6, f[0], -0.2, f[2]);
+        this._box(parts, 'concrete', F, 2.6, 1.4, 2.6, f[0], this._floor(F, f[0], f[2]) + 0.3, f[2]);
         this._tube(parts, 'galv', FS, f, knee(sx, sz), r);
         this._tube(parts, 'galv', FS, knee(sx, sz), head(sx, sz), r * 0.92);
         this._cyl(parts, 'galv', FS, r + 0.12, r + 0.12, 0.35, sx * ax, yK - 0.17, sz * az, 14);           // splice collar at the knee
@@ -1561,8 +1564,9 @@ const Lifts = {
     } else {                                                                                   // funitelBox
       const xb = 3.4 + yB * 0.07, xt = 1.1, yJ = yB * 0.55;
       for (const sx of [-1, 1]) {
-        this._box(parts, 'concrete', F, 2.4, 1.4, 3, sx * xb, 0, 0);
-        this._bar(parts, 'galv', FS, [sx * xb, 0, 0], [sx * xt, yB, 0], 1.1, 1.6);           // box leg
+        const fl = this._floor(FS, sx * xb, 0);
+        this._box(parts, 'concrete', F, 2.4, 1.4, 3, sx * xb, this._floor(F, sx * xb, 0) + 0.4, 0);
+        this._bar(parts, 'galv', FS, [sx * xb, fl, 0], [sx * xt, yB, 0], 1.1, 1.6);           // box leg
         for (const sz of [-0.82, 0.82]) this._bar(parts, 'dark', FS, [sx * xb, 0.5, sz], [sx * xt, yB - 0.5, sz], 0.08, 0.06);   // edge seams
       }
       const lx = (u) => xb + (xt - xb) * u;
@@ -1654,6 +1658,13 @@ const Lifts = {
   },
   // how far above the rope a funitel train's girder runs: over the hold-down wheels, or just over the rope
   _funiGirderUp(t) { return t.mode !== 'support' ? 2 * t.r + 1.9 : 1.4; },
+
+  // Height of the ground under local point (x, z) of frame M, in M's own y (feet that spread out on a
+  // slope reach down, or stop, at the ground there instead of the pylon's centre height)
+  _floor(M, x, z) {
+    const v = new THREE.Vector3(x, 0, z).applyMatrix4(M);
+    return Terrain.height(v.x, v.z) - v.y - 0.3;
+  },
 
   // A spoked wheel at c (frame F): axis 'x' turns in the line's vertical plane, 'y' lies flat.
   _spokedWheel(parts, F, c, R, axis, rimT = Math.max(0.06, R * 0.1)) {
@@ -1863,10 +1874,11 @@ const Lifts = {
     const r = (x) => x * Math.max(k, 0.4);                          // member radius
     for (const sx of [-1, 1]) {
       const cx = (u) => sx * (lx + splay * (1 - u));
-      const at = (u, a, b) => [cx(u) + a * (wb + (wt - wb) * u), Ht * u, b * (zb + (zt - zb) * u)];
+      const base = {}; for (const [a, b] of C) base[a + ',' + b] = this._floor(FS, cx(0) + a * wb, b * zb);
+      const at = (u, a, b) => { const g = base[a + ',' + b]; return [cx(u) + a * (wb + (wt - wb) * u), g + (Ht - g) * u, b * (zb + (zt - zb) * u)]; };
       for (const [a, b] of C) {
         this._tube(parts, K, FS, at(0, a, b), at(1, a, b), r(0.32));
-        this._box(parts, 'concrete', F, 1.8 * k + 0.4, 1.2, 1.8 * k + 0.4, at(0, a, b)[0], 0.2, at(0, a, b)[2]);
+        this._box(parts, 'concrete', F, 1.8 * k + 0.4, 1.2, 1.8 * k + 0.4, at(0, a, b)[0], this._floor(F, at(0, a, b)[0], at(0, a, b)[2]) + 0.5, at(0, a, b)[2]);
       }
       for (let j = 0; j < segs; j++) {
         const u0 = j / segs, u1 = (j + 1) / segs;
