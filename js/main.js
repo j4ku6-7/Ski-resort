@@ -2248,7 +2248,7 @@ const App = {
     {
       const w = Game.weather, W = WEATHER[w.kind], pw = Game.powder(), held = Net.lifts.filter((l) => l.windHold && !Lifts.partnerBelow(l));
       const valley = Game.windAt(Net.nodes.filter((n) => n.base).reduce((m, n) => Math.min(m, n.y), Infinity));
-      $('#weather').textContent = `${W.icon} ${pw >= 1 ? `${Math.round(pw)} cm powder · ` : ''}${Math.round(valley)} km/h${held.length ? ` · 🌬️ ${held.length} stopped` : ''}`;
+      $('#weather').textContent = `${W.icon} ${W.name} · ${pw >= 1 ? `${Math.round(pw)} cm powder · ` : ''}wind ${Math.round(valley)} km/h${held.length ? ` · 🌬️ ${held.length} lift${held.length > 1 ? 's' : ''} stopped` : ''}`;
       $('#weather-stat').title = `${W.name}. ${w.fresh ? `${w.fresh} cm of fresh snow overnight${pw >= 1 ? `, ${Math.round(pw)} cm still untracked: freeriders come for it` : ', tracked out now'}. ` : ''}` +
         `Wind ${Math.round(valley)} km/h in the valley, more higher up.${held.length ? ` Stopped by the wind: ${held.map((l) => l.name).join(', ')}.` : ''} Tomorrow: ${WEATHER[w.tomorrow].name.toLowerCase()}.`;
     }
