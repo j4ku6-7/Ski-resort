@@ -1658,7 +1658,7 @@ const Game = {
       return;
     }
     l.clock += dt;
-    // a detachable lift's carriers: launched from the garage in the morning one by one (l.fill: how far
+    // a detachable lift's carriers: launched from the bottom station in the morning one by one (l.fill: how far
     // along the loop the first one has got), taken off at closing as they come back (l.drain)
     const det = Lifts.detachable(T), loop = l.upPath.length + l.downPath.length;
     if (det) {
@@ -2371,7 +2371,7 @@ const Game = {
 
   nextDay() {
     this.day++; this.time = DAY_START; this.dayOver = false; this.arrivalAcc = 0;
-    for (const l of Net.lifts) { l.fill = 0; l.drain = null; }     // the carriers spent the night in the garage
+    for (const l of Net.lifts) { l.fill = 0; l.drain = null; }     // the carriers spent the night in the station
     this.prevStats = this.stats;
     this.newDayStats();
   },
@@ -2468,19 +2468,11 @@ const Game = {
       } else if (T.model) {
         const sp = v * Lifts.interval(l), up = l.upPath, Lr = up.length, Ld = l.downPath.length;
         const det = Lifts.detachable(T), on = (pos) => !det || l.fill == null || (pos <= l.fill && (l.drain == null || pos >= l.drain));
-        let present = 0;
         for (let d = (l.dist % sp); d < Lr; d += sp) {
-          if (on(d)) { const p = up.at(d, TMP); putCar(T.model, p.x, p.y, p.z, l.quat); present++; }
+          if (on(d)) { const p = up.at(d, TMP); putCar(T.model, p.x, p.y, p.z, l.quat); }
         }
         for (let d = (l.dist % sp); d < Ld; d += sp) {
-          if (on(Lr + d)) { const p = l.downPath.at(d, TMP); putCar(T.model, p.x, p.y, p.z, l.quatDown); present++; }
-        }
-        if (det && !Lifts.partnerBelow(l)) {            // the rest are parked in the garage behind the bottom station
-          const G = Lifts.garageLayout(l), stored = Math.max(0, Math.min(G.fleet, G.across * G.rows) - present), a = l.a;
-          for (let k = 0; k < stored; k++) {
-            const [x, y, w] = Lifts.garageSpot(G, k), z = -w;                     // the bottom station's frame: z = -w
-            putCar(T.model, a.x - px * x + ux * z, a.y + y, a.z - pz * x + uz * z, l.quat);
-          }
+          if (on(Lr + d)) { const p = l.downPath.at(d, TMP); putCar(T.model, p.x, p.y, p.z, l.quatDown); }
         }
       }
       const visible = !T.enclosed;
