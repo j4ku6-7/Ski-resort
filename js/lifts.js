@@ -315,7 +315,7 @@ const Lifts = {
       for (let k = prof.length - 1; k >= 0; k--) if (!prof[k].exit && prof[k].s > 0 && prof[k].s < hl && (prof[k].s < 70 || prof[k].s > hl - 70)) prof.splice(k, 1);
     }
     prof.sort((p, q) => p.s - q.s);
-    for (let iter = 0; iter < 80; iter++) {
+    const clearance = () => { for (let iter = 0; iter < 80; iter++) {
       let low = null, lack = 0, high = null, highC = T.maxClear;
       for (let i = 0; i < prof.length - 1; i++) {
         const p = prof[i], q = prof[i + 1];
@@ -332,6 +332,42 @@ const Lifts = {
       if (s === null) break;
       prof.push({ s, y: ground(s) + H });
       prof.sort((p, q) => p.s - q.s);
+    } };
+    clearance();
+    // The exit pylons carry the rope on the straight line from the station to the first line pylon, so
+    // it hardly bends on them; one only stands taller where that line would bring the cabins too close
+    // to the snow (it never stands shorter than EH, nor taller than a pylon can be).
+    if (prof.some((q) => q.exit)) {
+      const EH = Math.max(SH, (T.hang || 1) * CS + 5.5), hMax = this.maxPylonH(T, 'mgd');
+      for (const fromEnd of [false, true]) {
+        const ex = prof.filter((q) => q.exit && (fromEnd ? q.s > hl / 2 : q.s < hl / 2));
+        if (!ex.length) continue;
+        const st = fromEnd ? prof[prof.length - 1] : prof[0];
+        const rest = prof.filter((q) => !q.exit && q !== st && q.s > 0 && q.s < hl);
+        const nx = fromEnd ? (rest.length ? rest[rest.length - 1] : prof[0]) : (rest.length ? rest[0] : prof[prof.length - 1]);
+        for (const e of ex) {
+          const u = (e.s - st.s) / ((nx.s - st.s) || 1), g = ground(e.s);
+          e.y = clamp(st.y + (nx.y - st.y) * u, g + EH, g + Math.min(hMax, EH + 8));   // low guides, not towers
+        }
+        // between them the cabins must still clear the snow: lift the nearer exit pylon where they don't
+        const chain = [st, ...ex.sort((p, q) => Math.abs(p.s - st.s) - Math.abs(q.s - st.s)), nx];
+        const need = this.hangOf(T) + 1.5;
+        for (let it = 0; it < 20; it++) {
+          let worst = 0, at = null;
+          for (let k = 0; k < chain.length - 1; k++) {
+            const A = chain[k].s < chain[k + 1].s ? chain[k] : chain[k + 1], Bq = A === chain[k] ? chain[k + 1] : chain[k];
+            for (let ss = A.s + 3; ss < Bq.s - 3; ss += 3) {
+              if (ss < 15 || ss > hl - 15) continue;                      // inside the station's mouth
+              const d = need - (cy(A, Bq, ss) - ground(ss));
+              if (d > worst) { worst = d; at = ss; }
+            }
+          }
+          if (!at) break;
+          const e = ex.reduce((b, q) => (Math.abs(q.s - at) < Math.abs(b.s - at) ? q : b));
+          e.y = Math.min(ground(e.s) + hMax, e.y + worst + 0.5);
+        }
+      }
+      clearance();                                       // the spans beyond the exits, with their final heights
     }
     out.prof = prof;
     // bend relief: where one pylon would turn the rope more than its wheels allow, add close
@@ -351,8 +387,18 @@ const Lifts = {
       // link every pylon within the grown span
       const lo = worst.s0 - 34, hi = worst.s1 + 34, idx = [];
       for (let k = 1; k < prof.length - 1; k++) if (prof[k].s >= lo && prof[k].s <= hi) idx.push(k);
-      for (let q = 0; q < idx.length - 1 && q < MAX_LINKED - 1; q++) if (prof[idx[q + 1]].s - prof[idx[q]].s <= MAX_LINK_GAP && !prof[idx[q]].exit && !prof[idx[q + 1]].exit) prof[idx[q]].link = true;
+      for (let q = 0; q < idx.length - 1 && q < MAX_LINKED - 1; q++) if (prof[idx[q + 1]].s - prof[idx[q]].s <= MAX_LINK_GAP) prof[idx[q]].link = true;
       if (!added && idx.length <= members) break;
+    }
+    // A train that would reach past the next pylon (a long one for a big turn, e.g. by a station in a
+    // hollow) is joined with that pylon's into one linked battery, so they share one smooth row of wheels
+    for (let iter = 0; iter < 8 && T.kind !== 'surface'; iter++) {
+      const tr = this.trains(T, out);
+      const over = tr.find((t) => t.i === t.j && ((t.i > 1 && t.s0 < prof[t.i - 1].s + 2) || (t.i < prof.length - 2 && t.s1 > prof[t.i + 1].s - 2)));
+      if (!over) break;
+      const k = over.i, nb = over.s0 < prof[k - 1].s + 2 && k > 1 ? k - 1 : k + 1, lo = Math.min(k, nb);
+      if (prof[lo + 1].s - prof[lo].s > MAX_LINK_GAP || prof[lo].link) break;
+      prof[lo].link = true;
     }
     out.towers = prof.length - 2;
     out.trains = this.trains(T, out);
@@ -1281,8 +1327,10 @@ const Lifts = {
     const funi = style.startsWith('funitel');
     const overhead = (style === 'portal' || style === 'latticePortal' || funi) && !T.saddles && !p.ypair;
     let topAbs = p.y + (surface ? 1.8 : 2.8);
-    if (overhead && t.bal.hold) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
-    if (funi) topAbs = Math.max(topAbs, t.yAt(p.s) + this._funiGirderUp(t) + 1.4);   // the trains' girders hang under the beam
+    // a portal hangs each train straight from its beam, so the beam clears the train's highest rocker; a
+    // funitel tower hangs it from a girder that follows the train, so its beam only clears the girder here
+    if (overhead && t.bal.hold && !funi) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
+    if (funi) topAbs = Math.max(p.y + 2.8, ...[-1, 0, 1].map((d) => t.yAt(p.s + d) + this._funiGirderUp(t) + 1.4));
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       const bal = t.bal[set].reduce((b, q) => (Math.abs(q[0] - p.s) < Math.abs(b[0] - p.s) ? q : b));
