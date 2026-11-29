@@ -583,27 +583,6 @@ const Net = {
     return raised;
   },
 
-  // Saves from before carriers were drawn at real size: hand-placed pylons were laid out for the old giant
-  // cabins and tall stations. Where one now fails inspection, first let its sheave trains choose their own
-  // wheels, then lift its pylons a little; if it still fails, give it automatic pylons. Returns the names
-  // of lifts that changed, and of those that got automatic pylons.
-  fitRealScale() {
-    const fixed = [], auto = [];
-    for (const l of this.lifts) {
-      if (!l.customTowers || !l.customTowers.length || !l.issues.length || l.T.kind === 'surface') continue;
-      const orig = l.customTowers.map((t) => ({ ...t })), had = l.issues.length;
-      l.customTowers = l.customTowers.map(({ wheels, ...t }) => t);
-      this.rebuildLift(l);
-      if (l.issues.length) this.clearFinerGround([l]);
-      if (!l.issues.length) { fixed.push(l.name); continue; }
-      l.customTowers = null; this.rebuildLift(l);
-      if (l.issues.length >= had) { l.customTowers = orig; this.rebuildLift(l); continue; }   // no better: leave it
-      auto.push(l.name);
-    }
-    for (const l of this.lifts) if (!l.issues.length && l.wasOpen && (fixed.includes(l.name) || auto.includes(l.name)) && !l.planned) l.opt.open = true;
-    return { fixed, auto };
-  },
-
   // keep the player's pylons when a lift end moves: same ground positions, re-measured along the new line
   reprojectTowers(l, oldA, oldDir) {
     if (!l.customTowers) return;
@@ -2288,8 +2267,7 @@ const Game = {
       bases: Net.nodes.filter((n) => n.base).map((n) => ({ id: n.id, name: n.name })),
       lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
-      tracks: 1,
-      realScale: 1,                                 // carriers at real size (older saves' pylon layouts are refitted)                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
+      tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
       runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, gradeDeg: r.gradeDeg, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined })),
       trees: Terrain.treeMask(),
       earthworks: this.earthworks,
@@ -2312,7 +2290,6 @@ const Game = {
       plan.joinWith = null; plan.line = l.line || null;
       plan.oldTrack = l.oldTrack || (!d.tracks && LIFT_TYPES[l.type].kind === 'surface');
       const built = Net.buildLift(plan, true, l.opt, l.name);
-      built.wasOpen = !!(l.opt && l.opt.open);      // as the player left it (a failed inspection closes it here)
       if (l.awaitTrack) built.awaitTrack = true;
     }
     for (const r of d.runs) {
@@ -2333,7 +2310,6 @@ const Game = {
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
     this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
-    this.rescaled = d.realScale ? { fixed: [], auto: [] } : Net.fitRealScale();
     Net.pruneNodes();
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);
@@ -2428,13 +2404,13 @@ const Game = {
           const k = Lr / (L || 1);
           for (const c of l.carriers) c.riders.forEach((s, j) => {
             const p = (j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp).at(c.d * k, TMP);
-            hang(p, l.quat, Terrain.height(p.x, p.z) + (CS < 3 ? 1.0 : 2.8));
+            hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);
           });
           for (const r of Lifts.pomaReturning(l)) { const p = (r.line && l.downPath2 ? l.downPath2 : l.downPath).at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); }
         } else for (let d = (l.dist % sp); d < Lr; d += sp) {
           for (const [ru, rd] of l.ropeUp2 ? [[l.ropeUp, l.downPath], [l.ropeUp2, l.downPath2]] : [[l.ropeUp, l.downPath]]) {
             let p = ru.at(d, TMP);
-            hang(p, l.quat, Terrain.height(p.x, p.z) + (CS < 3 ? 1.0 : 2.8));   // at the riders' hips
+            hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);               // at the riders' hips
             p = rd.at(d, TMP);
             hang(p, l.quatDown, p.y - box - 1.2);
           }
@@ -2452,11 +2428,11 @@ const Game = {
         c.riders.forEach((s, k) => {
           if (T.kind === 'aerial') {
             const o = (k - (n - 1) / 2) * 0.62 * CS;
-            putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, 0.55 * CS / 3.5 + (CS < 3 ? 0.03 : 0), s.skill);   // sitting, to the chair's scale
+            putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, 0.55, s.skill);
           } else {                                                    // same size as chair riders, on the snow
             const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 1.5 : -1.5) : 0;   // dual Poma: one on each line
             const x = p.x + px * o, z = p.z + pz * o;
-            putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + (CS < 3 ? 0.9 : 3.1), z, CS < 3 ? 0.17 : 0.6, s.skill);   // a person on the snow
+            putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + 3.1, z, 0.6, s.skill);
           }
         });
       }

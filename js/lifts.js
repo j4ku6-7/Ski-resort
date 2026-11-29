@@ -107,7 +107,7 @@ const LIFT_TYPES = {
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
-    gauge: 9, towerGap: 380, towerH: 30, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
+    gauge: 9, towerGap: 380, towerH: 30, stationH: 7.5, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
     desc: 'Each cabin hangs between two ropes 3.2 m apart, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
   },
   gondola3s: {
@@ -136,12 +136,12 @@ const POMA_RISE = 3;                         // a Poma's return rope runs this m
 const POMA_WHEEL = { R: 0.85, d: 1.15, e: 0.3 };
 const POMA_STATION_H = 7;                    // rope height at a Poma station (the photos' stations are low)
 const POMA_RELAX = 35;                       // near a station the rope may come down to it
-const CS = 1;                               // carriers drawn at real size (was 3.5x for the map); everything else follows
+const CS = 3.5;                             // carriers drawn 3.5x real size so they read at map scale
 const MAX_BEND = 4.5;                       // max rope deflection per sheave, degrees (inspection rule)
 const WHEEL_R = 0.3 * CS, WHEEL_SP = WHEEL_R * 2.2;
 // Carriers whose ropes are close together are drawn nearer real size, or they wouldn't fit between them:
 // a funitel's cabin hangs between its two ropes, 3.2 m apart.
-const CAR_SCALE = {};
+const CAR_SCALE = { funitel: 1.3 };
 const carScale = (model) => CAR_SCALE[model] || CS;
 const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4;
 const SHEAVE_MODES = { auto: 'Automatic', support: 'Bottom (support)', hold: 'Top (hold-down)', both: 'Top and bottom' };
@@ -270,7 +270,7 @@ const Lifts = {
     const out = { hl, ux, uz, px: -uz, pz: ux, ground, prof: [], towers: 0, sag: T.sag, drop: this.ropeDrop(T), saddles: !!T.saddles };
     if (T.kind === 'belt') { out.prof = [{ s: 0, y: ya }, { s: hl, y: yb }]; return out; }
     const SH = this.stationH(T), prof = [{ s: 0, y: ya + SH }, { s: hl, y: yb + SH }];   // the rope at the stations
-    const approach = SH < H ? 45 : 0;                // where the rope comes down into a low station
+    const approach = T.stationH ? 45 : 0;            // where the rope comes down into a low station
     // surface lifts: the rope stays above the riders' heads (they're drawn at map scale too)
     const minClear = T.kind === 'surface' ? 9.5 : this.hangOf(T) + 3;
     const cy = (p, q, s) => {
@@ -808,7 +808,7 @@ const Lifts = {
       // carriage frame spanning between them just below, and on each side two arms that come down and
       // in from the grips (bowed outward) to the cabin roof's edge. The cabin is narrower than the
       // ropes' spacing and hangs centred between them.
-      const S = carScale('funitel'), rx = 1.6 / S, w = 2.05, h = 2.35, d = 2.7, roof = -1.25, CAR = 0x50565e;
+      const S = CAR_SCALE.funitel, rx = 1.6 / S, w = 2.05, h = 2.35, d = 2.7, roof = -1.25, CAR = 0x50565e;
       for (const sx of [-1, 1]) {
         box(0.2, 0.26, 0.7, sx * rx, -0.06, 0, DARK);                                       // grip jaws on the rope
         box(0.12, 0.3, 0.12, sx * rx, -0.3, 0, DARK);
@@ -1793,13 +1793,7 @@ const Lifts = {
   // how far a lift's carriers reach below the rope, as drawn (metres)
   hangOf(T) { return (T.hang || 1) * carScale(T.model); },
   // the rope's height at the stations (lower than on the line where the carriers are drawn near real size)
-  stationH(T) {
-    if (T.stationH) return T.stationH;
-    // big long-span lifts (3S, tramway) board on an upper floor, the rope well up, as their stations are built
-    if (T.saddles || T.kind === 'tram') return 15;
-    if (T.kind === 'aerial') return this.hangOf(T) + 1.4;           // the carriers' floor just above the deck
-    return T.towerH;
-  },
+  stationH(T) { return T.stationH || T.towerH; },
 
   // Lattice portal: at each end a four-legged lattice tower tapering upwards, standing outside the
   // carriers; across the top a box-truss girder that carries the sheave trains; knee braces in the
@@ -2128,13 +2122,13 @@ const Lifts = {
   // in shafts (valley) or around anchor bollards (mountain). The haul rope turns on a big horizontal
   // wheel: the tensioned return wheel in the valley, the drive wheel with motor and gearbox on top.
   // Local frame: z = o * w, where w is the distance outward from the line (w < 0 is towards the line).
-  tramFloor(T) { return this.stationH(T) - 6.7 * CS; },        // cabin floor above the station node
+  tramFloor(T) { return T.towerH - 6.7 * CS; },        // cabin floor above the station node
   _vwheel(parts, key, F, R, x, y, z) {                  // vertical sheave turning along the line
     const t = new THREE.TorusGeometry(R, 0.35, 6, 28); t.rotateY(Math.PI / 2); t.translate(x, y, z); parts.add(key, t, F);
     this._box(parts, 'steel', F, 0.9, 0.9, 0.9, x, y, z);
   },
   tramStation(parts, F, T, o, valley) {
-    const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = 2.1 * CS + 0.4;
+    const H = T.towerH, g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = 2.1 * CS + 0.4;
     const box = (key, x0, x1, y0, y1, w0, w1) =>
       this._box(parts, key, F, Math.abs(x1 - x0), y1 - y0, Math.abs(w1 - w0), (x0 + x1) / 2, (y0 + y1) / 2, o * (w0 + w1) / 2);
     const W0 = -14, W1 = 43, BAY = 14, R0 = -17, R1 = W1 + 1.5;
@@ -2359,7 +2353,7 @@ const Lifts = {
   // tram mid-station as two wings: podium, platforms at cabin floor, glass hall; a portal on each
   // wing's entrance; each section's track ropes over saddles onto bollards near the node
   _tramJunction(parts, T, wings, node) {
-    const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = 2.1 * CS + 0.4, top = H + 7;
+    const H = T.towerH, g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = 2.1 * CS + 0.4, top = H + 7;
     const xi = g - cw, xo = g + cw;
     wings.forEach((wg, n) => {
       const Fm = wg.F, box = (key, x0, x1, y0, y1, z0, z1) =>
