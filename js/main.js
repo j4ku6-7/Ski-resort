@@ -147,6 +147,8 @@ const MOOD = {
   runs: { name: 'Skiing runs that suit them' },
   variety: { name: 'Trying a different way down' },
   freeride: { name: 'Fresh tracks off-piste' },
+  powder: { name: 'Fresh powder' },
+  wind: { name: 'Lifts stopped by the wind', tip: 'Guests waiting for a lift lose patience when the wind stops it. Lifts with a higher wind limit (a funitel or a 3S, gondolas over chairlifts) keep running in storms; the limit for each type is in its description.' },
   food: { name: 'Meals and coffee' },
   view: { name: 'Enjoying a viewpoint' },
   explore: { name: 'Skiing over to another part of the mountain' },
@@ -346,6 +348,14 @@ const App = {
     const scene = this.scene = new THREE.Scene();
     scene.background = new THREE.Color(0xb9d2ec);
     scene.fog = new THREE.Fog(0xb9d2ec, 12000, 30000);
+    // falling snow round the camera (shown while it snows)
+    {
+      const N = 5000, pos = new Float32Array(N * 3);
+      for (let i = 0; i < N; i++) { pos[3 * i] = (Math.random() - 0.5) * 800; pos[3 * i + 1] = (Math.random() - 0.5) * 500; pos[3 * i + 2] = (Math.random() - 0.5) * 800; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.snowfall = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, transparent: true, opacity: 0.85, depthWrite: false }));
+      this.snowfall.frustumCulled = false; this.snowfall.visible = false; scene.add(this.snowfall);
+    }
     this.hemi = new THREE.HemisphereLight(0xe6f1ff, 0x7d828c, 0.7);
     this.sun = new THREE.DirectionalLight(0xfff1dc, 0.85);
     scene.add(this.hemi, this.sun);
@@ -698,7 +708,7 @@ const App = {
     if (!e || !this.mouse) return;
     if (e.kind === 'lift') {
       const w = Net.lineInfo(e), h = w.head;            // a bent Poma shows as the one lift it is
-      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
+      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${h.windHold ? ` <span class="neg">🌬️ stopped by the wind (${Math.round(h.wind || 0)} km/h, limit ${h.T.windMax})</span>` : ''}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
         ${fmt(w.len)} m long · climbs ${fmt(w.vert)} m · ${w.towers} towers${w.bends ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : ''}<br>
         ${fmt(Lifts.capacity(h))} skiers/h · ride ${(w.ride / 60).toFixed(1)} min<br>
         queue ${h.queue.length}${h.queue.length ? ` · wait ~${Math.round(Lifts.waitTime(h) / 60)} min` : ''}` +
@@ -1908,7 +1918,8 @@ const App = {
     const sp = Net.pylonStylePlan(l, $('#lp-pylon').value);
     $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
     const endOf = (e) => (e === 'a' ? l : w.tail);
-    $('#lp-inspect').innerHTML = (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
+    $('#lp-inspect').innerHTML = (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: ${Math.round(l.wind || 0)} km/h at the top, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when the wind eases.</p>` : '') +
+      `<p class="dim small">Wind now ${Math.round(l.wind || Game.windAt(Math.max(l.a.y, w.tail.b.y)))} km/h at the top · runs up to ${l.T.windMax} km/h</p>` + (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
       ['a', 'b'].filter((e) => Net.isolatedEnd(endOf(e), e)).map((e) => `<p class="danger">⚠ The ${e === 'a' ? 'bottom' : 'top'} station isn't connected to any run, lodge or footpath, so skiers can't ${e === 'a' ? 'get to it' : 'leave it'}.</p>`).join('');
     $('#lp-path-a').hidden = !Net.isolatedEnd(l, 'a');
     $('#lp-path-b').hidden = !Net.isolatedEnd(w.tail, 'b');
@@ -2158,6 +2169,30 @@ const App = {
     if (this.editGroup) for (const m of this.editGroup.children) if (m.userData.handle) m.scale.setScalar(Math.max(1, c.position.distanceTo(m.position) / 350));
   },
 
+  // the sky, fog, sunlight and falling snow for today's weather
+  showWeather(dt) {
+    const w = Game.weather, W = WEATHER[(w && w.kind) || 'sun'];
+    if (this._sky !== W) {
+      this._sky = W;
+      this.scene.background.set(W.sky); this.scene.fog.color.set(W.sky);
+      this.scene.fog.far = W.fog + 12000; this.scene.fog.near = Math.min(12000, W.fog * 0.4);
+    }
+    if (W !== WEATHER.sun) this.sun.intensity *= W === WEATHER.cloud ? 0.7 : W === WEATHER.snow ? 0.55 : 0.4;
+    const snowing = w && (w.kind === 'snow' || w.kind === 'storm');
+    this.snowfall.visible = !!snowing;
+    if (!snowing) return;
+    // the box of flakes follows the camera; they fall, drift with the wind, and wrap round
+    const c = this.camera.position, P = this.snowfall.geometry.attributes.position, a = P.array, fall = 6 * dt, drift = (Game.windAt(c.y) / 3.6) * dt * 0.6;
+    this.snowfall.position.copy(c);
+    for (let i = 0; i < a.length; i += 3) {
+      a[i + 1] -= fall * (0.7 + ((i * 7) % 10) / 20); a[i] += drift;
+      if (a[i + 1] < -250) a[i + 1] += 500;
+      if (a[i] > 400) a[i] -= 800;
+    }
+    P.needsUpdate = true;
+    this.snowfall.material.size = w.kind === 'storm' ? 2.8 : 2.2;
+  },
+
   loop() {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
@@ -2168,6 +2203,7 @@ const App = {
     this.sun.position.set(Math.cos(ang) * 10000 + Terrain.W / 2, Math.sin(ang) * 7000 + 2000, Terrain.D / 2 + 6000);
     this.sun.target.position.set(Terrain.W / 2, 0, Terrain.D / 2); this.sun.target.updateMatrixWorld();
     this.sun.intensity = 0.55 + 0.4 * Math.sin(Math.PI * f);
+    this.showWeather(dt);
     this.updateCamera(dt);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -2209,6 +2245,13 @@ const App = {
     const a = Game.avgHappy();
     $('#happy').textContent = a === null ? '—' : `${a > 70 ? '😀' : a > 45 ? '🙂' : '😟'} ${Math.round(a)}%`;
     $('#rep').textContent = `${Math.round(Game.rep)}%`;
+    {
+      const w = Game.weather, W = WEATHER[w.kind], pw = Game.powder(), held = Net.lifts.filter((l) => l.windHold && !Lifts.partnerBelow(l));
+      const valley = Game.windAt(Net.nodes.filter((n) => n.base).reduce((m, n) => Math.min(m, n.y), Infinity));
+      $('#weather').textContent = `${W.icon} ${pw >= 1 ? `${Math.round(pw)} cm powder · ` : ''}${Math.round(valley)} km/h${held.length ? ` · 🌬️ ${held.length} stopped` : ''}`;
+      $('#weather-stat').title = `${W.name}. ${w.fresh ? `${w.fresh} cm of fresh snow overnight${pw >= 1 ? `, ${Math.round(pw)} cm still untracked: freeriders come for it` : ', tracked out now'}. ` : ''}` +
+        `Wind ${Math.round(valley)} km/h in the valley, more higher up.${held.length ? ` Stopped by the wind: ${held.map((l) => l.name).join(', ')}.` : ''} Tomorrow: ${WEATHER[w.tomorrow].name.toLowerCase()}.`;
+    }
     $('#rep').classList.toggle('neg', Game.rep < MIN_REP + 15);
     if ((this.repTick = (this.repTick || 0) + 1) % 4 === 0) this.refreshRep();
     this.refreshViews();
@@ -2222,8 +2265,9 @@ const App = {
     if (danger) $('#danger').textContent = danger;
     $('#status').textContent = Game.open ? (Game.time < LAST_ARRIVAL ? `${Math.round(Game.demandPerHour())} arrivals/h` : 'Ticket office closed') : 'Closed — build a lift and a run';
     for (const l of Net.lifts) {
-      const q = l.queue.length;
-      l.label.show(q > 0 && !(l.T.bends && Lifts.partnerBelow(l)));
+      const q = l.queue.length, inner = l.T.bends && Lifts.partnerBelow(l);
+      if (l.windHold && !inner && !Lifts.partnerBelow(l)) { l.label.show(true); l.label.set(`🌬️ ${l.name} · wind ${Math.round(l.wind || 0)} km/h`); l.label.el.classList.add('long'); continue; }
+      l.label.show(q > 0 && !inner);
       if (q) {
         const w = Lifts.waitTime(l) / 60;
         l.label.set(`${l.name} · ${q}${w >= 1 ? ` · ${Math.round(w)} min` : ''}`);

@@ -50,6 +50,12 @@ To move a save without the server:
 ## How to play
 1. **Lift**: pick a type, then click the bottom station and the top. The ends snap to lodges (⌂) and to run ends. Towers are placed automatically wherever the rope would touch the snow, or would hang too high above it for chairs, and each tower costs money.
 
+**Weather.** Every day has its weather, shown in the top bar (hover it for details and tomorrow's forecast); it comes in spells, so a snowy day is often followed by more.
+- **Sunny** days bring 15% more visitors, **cloudy** ones the usual, **snowy** ones 15% fewer and a **storm** half. Open chairs feel colder in bad weather.
+- **Fresh powder:** snow that fell overnight (deepest after snow or a storm, and a sunny day after a storm is a powder day) brings more visitors and many more freeriders: their share grows from 8% up to 45% with the untracked snow, and fresh tracks in powder make them happier. They track it out during the day; the top bar shows how much is left.
+- **Wind** builds towards midday, gusts, and blows harder higher up. A lift stops while the wind at its top station is over its limit, and starts again when it eases; guests waiting for it give up and lose a little happiness. Limits (km/h): chairlifts 55–70 (the bubble chair 70), T-bars 75, Pomas 70, gondolas 70–80, the aerial tramway 90, the funitel 110 and the 3S 120. A stopped lift says so on its label, in its tooltip and in its panel.
+- It snows on screen when it snows, and the sky and haze follow the weather.
+
    | Type | Capacity | Speed | Notes |
    |---|---|---|---|
    | Magic carpet | 1 600/h | 0.9 m/s | ≤ 220 m and ≤ 25% grade, for the beginner area |

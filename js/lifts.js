@@ -25,14 +25,14 @@ const PYLONS = {
 // ropes: extra rope offsets around each side (twin-rope funitel, tricable 3S).
 const LIFT_TYPES = {
   carpet: {
-    name: 'Magic carpet', icon: '▭', kind: 'belt', model: null, pylons: [],
+    name: 'Magic carpet', windMax: 999, icon: '▭', kind: 'belt', model: null, pylons: [],
     speed: 0.9, interval: 2.2, seats: 1, minLen: 20, maxLen: 220, minVert: 2, maxGrade: 0.25,
     baseCost: 15000, perM: 150, towerCost: 0, opBase: 400, opPerM: 2, cold: 0.5,
     gauge: 0, towerGap: 0, towerH: 0, sag: 0, comfort: 1, station: 0x6d7a88, color: 0x2a2d31,
     desc: 'A conveyor belt for the beginner area. Short and gentle only.',
   },
   tbar: {
-    name: 'T-bar', icon: '⊤', kind: 'surface', model: 'tbar', pylons: ['tube', 'portal', 'latticePortal'],
+    name: 'T-bar', windMax: 75, icon: '⊤', kind: 'surface', model: 'tbar', pylons: ['tube', 'portal', 'latticePortal'],
     maxSpan: 150, maxTowerH: 18,
     speed: 3, interval: 4.5, seats: 2, minLen: 100, maxLen: 1500, minVert: 10, maxGrade: 0.6,
     baseCost: 30000, perM: 45, towerCost: 3000, opBase: 1200, opPerM: 0.8, cold: 1.2,
@@ -40,14 +40,14 @@ const LIFT_TYPES = {
     desc: 'A cheap surface lift that drags skiers uphill. Beginners hate it, and slopes are limited to 60%.',
   },
   poma: {
-    name: 'Poma (button lift)', icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
+    name: 'Poma (button lift)', windMax: 70, icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
     speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVatoert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
   },  poma2: {
-    name: 'Dual Poma (twin button lift)', icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual', 'pomaDip'], dual: true,
+    name: 'Dual Poma (twin button lift)', windMax: 70, icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual', 'pomaDip'], dual: true,
     maxSpan: 140, maxTowerH: 16,
     speed: 3, interval: 3.5, seats: 2, minLen: 80, maxLen: 1200, minVert: 8, maxGrade: 0.55,
     baseCost: 42000, perM: 62, towerCost: 4200, opBase: 1700, opPerM: 1.1, cold: 1.2,
@@ -56,7 +56,7 @@ const LIFT_TYPES = {
   },
 
   chair2: {
-    name: 'Double chair', icon: '⑂', kind: 'aerial', model: 'chair2', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
+    name: 'Double chair', windMax: 55, icon: '⑂', kind: 'aerial', model: 'chair2', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
     maxSpan: 300, maxTowerH: 40,
     speed: 2.3, interval: 5.5, seats: 2, minLen: 150, maxLen: 2200, minVert: 20,
     baseCost: 40000, perM: 45, towerCost: 6000, opBase: 1500, opPerM: 1.0, cold: 1,
@@ -64,7 +64,7 @@ const LIFT_TYPES = {
     desc: 'Fixed-grip double chair. Cheap but slow; long rides get cold.',
   },
   chair4: {
-    name: 'Detachable quad', icon: '⑃', kind: 'aerial', model: 'chair4', pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
+    name: 'Detachable quad', windMax: 60, icon: '⑃', kind: 'aerial', model: 'chair4', pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
     maxSpan: 350, maxTowerH: 45,
     speed: 5, interval: 6, seats: 4, minLen: 150, maxLen: 3000, minVert: 20,
     baseCost: 120000, perM: 70, towerCost: 9000, opBase: 3000, opPerM: 1.6, cold: 1,
@@ -72,7 +72,7 @@ const LIFT_TYPES = {
     desc: 'High-speed chairs that slow down in the stations. The workhorse lift.',
   },
   chair6: {
-    name: '6-seat bubble chair', icon: '⑆', kind: 'aerial', model: 'chair6', bubble: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
+    name: '6-seat bubble chair', windMax: 70, icon: '⑆', kind: 'aerial', model: 'chair6', bubble: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
     maxSpan: 350, maxTowerH: 45,
     speed: 5, interval: 5.4, seats: 6, minLen: 150, maxLen: 3200, minVert: 20,
     baseCost: 200000, perM: 90, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0.3,
@@ -80,7 +80,7 @@ const LIFT_TYPES = {
     desc: 'High capacity, with weather bubbles and heated seats.',
   },
   gondola6: {
-    name: '6-person gondola', icon: '▢', kind: 'aerial', model: 'cabin6', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
+    name: '6-person gondola', windMax: 70, icon: '▢', kind: 'aerial', model: 'cabin6', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
     maxSpan: 500, maxTowerH: 60,
     speed: 5, interval: 9, seats: 6, minLen: 300, maxLen: 5000, minVert: 30,
     baseCost: 190000, perM: 100, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0,
@@ -88,7 +88,7 @@ const LIFT_TYPES = {
     desc: 'Compact enclosed cabins. A cheaper gondola for medium-length lifts.',
   },
   gondola: {
-    name: '8-person gondola', icon: '▣', kind: 'aerial', model: 'gondola', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
+    name: '8-person gondola', windMax: 75, icon: '▣', kind: 'aerial', model: 'gondola', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
     maxSpan: 600, maxTowerH: 65,
     speed: 6, interval: 10, seats: 8, minLen: 300, maxLen: 6000, minVert: 30,
     baseCost: 250000, perM: 120, towerCost: 15000, opBase: 6000, opPerM: 2.5, cold: 0,
@@ -96,7 +96,7 @@ const LIFT_TYPES = {
     desc: 'Enclosed cabins for long lifts from the valley. Warm and comfortable.',
   },
   gondola10: {
-    name: '10-person gondola', icon: '▤', kind: 'aerial', model: 'cabin10', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
+    name: '10-person gondola', windMax: 80, icon: '▤', kind: 'aerial', model: 'cabin10', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
     maxSpan: 650, maxTowerH: 70,
     speed: 6, interval: 10, seats: 10, minLen: 300, maxLen: 6500, minVert: 30,
     baseCost: 330000, perM: 140, towerCost: 18000, opBase: 7000, opPerM: 2.8, cold: 0,
@@ -104,7 +104,7 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelQuad', 'funitelLattice', 'funitelBox'],
+    name: 'Funitel', windMax: 110, icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelQuad', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
@@ -112,7 +112,7 @@ const LIFT_TYPES = {
     desc: 'Each cabin hangs between its two ropes, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
   },
   gondola3s: {
-    name: '3S tricable gondola', icon: '⫴', kind: 'aerial', model: 'cabin3s', enclosed: true, pylons: ['lattice', 'y', 'portal'],
+    name: '3S tricable gondola', windMax: 120, icon: '⫴', kind: 'aerial', model: 'cabin3s', enclosed: true, pylons: ['lattice', 'y', 'portal'],
     // per track: two track ropes the carriage rolls on, the haul rope centred between them and lower,
     // clamped by the grip. On the pylons the track ropes lie in saddles, the haul rope runs on sheaves.
     ropes: [-1.2, 0, 1.2], ropeY: [0, -1.3, 0], haulRope: 1, saddles: true,
@@ -123,7 +123,7 @@ const LIFT_TYPES = {
     desc: 'Two track ropes per direction carry the cabins, a haul rope pulls them: kilometre-long spans with only a few huge pylons, 32 people per cabin.',
   },
   tram: {
-    name: 'Aerial tramway', icon: '⛫', kind: 'tram', model: 'tram', enclosed: true, ropes: [-2, 0, 2], ropeY: [0, -2, 0], haulRope: 1, saddles: true, pylons: ['lattice', 'portal'],
+    name: 'Aerial tramway', windMax: 90, icon: '⛫', kind: 'tram', model: 'tram', enclosed: true, ropes: [-2, 0, 2], ropeY: [0, -2, 0], haulRope: 1, saddles: true, pylons: ['lattice', 'portal'],
     maxSpan: 3000, maxTowerH: 120,
     speed: 10, seats: 80, dwell: 90, minLen: 400, maxLen: 5000, minVert: 100,
     baseCost: 600000, perM: 250, towerCost: 90000, opBase: 9000, opPerM: 3, cold: 0,
@@ -215,9 +215,11 @@ const Lifts = {
     });
     return out;
   },
-  capacity(l) { return l.opt.open ? (l.T.seats / this.interval(l)) * 3600 : 0; },
+  // open and not stopped by the wind
+  running(l) { return !!(l.opt.open && !l.windHold); },
+  capacity(l) { return this.running(l) ? (l.T.seats / this.interval(l)) * 3600 : 0; },
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
-  waitTime(l) { return l.opt.open ? Math.ceil(l.queue.length / l.T.seats) * this.interval(l) : Infinity; },
+  waitTime(l) { return this.running(l) ? Math.ceil(l.queue.length / l.T.seats) * this.interval(l) : Infinity; },
   dailyCost(l) {
     const T = l.T, base = T.bends && this.partnerBelow(l) ? 0 : T.opBase;   // a bent Poma is one lift: one crew
     const full = base + T.opPerM * l.len + (l.towers || 0) * T.towerCost * 0.002;

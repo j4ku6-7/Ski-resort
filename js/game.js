@@ -40,6 +40,22 @@ const MEALS = {
   lunch: { name: 'lunch', spend: 21, mins: [30, 50], happy: 12, chance: 0.92, from: 11.5, to: 13.25 },
   afternoon: { name: 'an afternoon coffee', spend: 6, mins: [15, 25], happy: 6, chance: 0.4, from: 14.25, to: 15.5 },
 };
+// ---------- weather ----------
+// Each day has a kind (which tomorrow's is follows from: weather comes in spells), the snow that fell
+// overnight (fresh powder: freeriders come for it and track it out during the day), and a wind that
+// rises and falls over the day and blows harder higher up. Lifts stop while the wind at their stations
+// is over what their type can take (windMax), and start again once it eases.
+const WEATHER = {
+  sun:   { name: 'Sunny', icon: '☀️', visitors: 1.15, wind: [5, 25], night: [0, 0], cold: 0.8, sky: 0xb9d2ec, fog: 30000,
+           next: { sun: 0.5, cloud: 0.3, snow: 0.15, storm: 0.05 } },
+  cloud: { name: 'Cloudy', icon: '☁️', visitors: 1.0, wind: [10, 35], night: [0, 5], cold: 1.1, sky: 0xc5cdd7, fog: 16000,
+           next: { sun: 0.35, cloud: 0.3, snow: 0.25, storm: 0.1 } },
+  snow:  { name: 'Snowing', icon: '🌨️', visitors: 0.85, wind: [15, 45], night: [8, 25], cold: 1.5, sky: 0xcfd5dc, fog: 6500,
+           next: { sun: 0.3, cloud: 0.3, snow: 0.25, storm: 0.15 } },
+  storm: { name: 'Storm', icon: '🌬️', visitors: 0.5, wind: [55, 100], night: [20, 45], cold: 2.2, sky: 0xa8b0ba, fog: 3200,
+           next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
+};
+const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
 const PEOPLE = 3;                       // people drawn 3x real size (1.7 m -> about 5 m), so they show on the map
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
 
@@ -1511,6 +1527,7 @@ const Game = {
     initAssets();
     this.map = map; this.scene = scene;
     this.money = START_MONEY; this.day = 1; this.time = DAY_START; this.rep = 50;
+    this.weather = this.newWeather(null);
     this.skiers = []; this.speed = 1; this.paused = false; this.dayOver = false; this.arrivalAcc = 0;
     this.debtDays = 0; this.over = null; this.earthworks = []; this.prevStats = null;
     this.newDayStats();
@@ -1525,6 +1542,48 @@ const Game = {
     this.carMeshes = Lifts.makeCarrierMeshes(scene);
     this.skillColors = SKILL.map((s) => new THREE.Color(s.color));
     this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._q = new THREE.Quaternion();
+  },
+
+  // today's weather from yesterday's: the snow that fell in the night comes with yesterday's clouds
+  newWeather(prev = null) {
+    const kind = prev && prev.tomorrow ? prev.tomorrow : pickWeather(WEATHER[(prev && prev.kind) || 'sun'].next);
+    const W = WEATHER[kind], fellWith = WEATHER[(prev && prev.kind) || kind], rnd = (a, b) => a + Math.random() * (b - a);
+    const fresh = Math.round(rnd(...fellWith.night) * (prev ? 1 : 0.5) + (kind === 'snow' || kind === 'storm' ? rnd(3, 10) : 0));
+    return { kind, fresh, wind: Math.round(rnd(...W.wind)), phase: Math.random() * 6.28, tomorrow: pickWeather(W.next) };
+  },
+  // the wind (km/h) at elevation y (game height) right now: it builds towards midday and gusts, and the
+  // mountain tops get more of it than the valley
+  windAt(y) {
+    const w = this.weather || { wind: 10, phase: 0 }, h = this.time / 3600;
+    const day = 0.75 + 0.3 * Math.sin(((h - 9) / 7) * Math.PI + w.phase) + 0.12 * Math.sin(h * 5.3 + w.phase * 3);
+    const base = Net.nodes.filter((n) => n.base).reduce((m, n) => Math.min(m, n.y), Infinity);
+    return w.wind * day * (1 + 0.9 * Math.max(0, (y - (isFinite(base) ? base : y)) / 1500));
+  },
+  // how much of the night's powder is still untracked (cm): freeriders track it out during the day
+  powder() {
+    const w = this.weather; if (!w || !w.fresh) return 0;
+    return w.fresh * Math.max(0, 1 - (this.stats.freeride || 0) / (40 + w.fresh * 6));
+  },
+  // stop a lift while the wind at its stations is over its limit; start it again once it eases (10% below)
+  checkWind() {
+    for (const l of Net.lifts) {
+      if (l.planned) continue;
+      const lim = l.T.windMax || 999, w = this.windAt(Math.max(l.a.y, l.b.y));
+      l.wind = w;
+      if (!l.windHold && w > lim) {
+        l.windHold = true;
+        const left = [...l.queue, ...(l.downQueue || [])];
+        for (const s of left) { s.state = 'atNode'; s.edge = null; s.down = false; s.happy = clamp(s.happy - 3, 0, 100); this.note('wind', -3, l.name); }
+        l.queue.length = 0; l.downQueue = [];
+        this.stats.windStops = (this.stats.windStops || 0) + 1;
+        if (typeof UI !== 'undefined' && UI.toast && !Lifts.partnerBelow(l)) UI.toast(`🌬️ ${l.name} stopped: wind ${Math.round(w)} km/h at the top (its limit is ${lim})`);
+        Net.version++;
+      } else if (l.windHold && w < lim * 0.9) {
+        l.windHold = false;
+        if (typeof UI !== 'undefined' && UI.toast && !Lifts.partnerBelow(l)) UI.toast(`${l.name} is running again (wind ${Math.round(w)} km/h)`);
+        Net.version++;
+      }
+    }
   },
 
   newDayStats() {
@@ -1560,7 +1619,8 @@ const Game = {
     return n;
   },
 
-  liftCapacity() { return Net.lifts.reduce((s, l) => s + Lifts.capacity(l), 0); },
+  // what the open lifts carry per hour (wind holds included: guests set out before they know about them)
+  liftCapacity() { return Net.lifts.reduce((s, l) => s + (l.opt.open ? (l.T.seats / Lifts.interval(l)) * 3600 : 0), 0); },
 
   // villages joined to the lifts bring guests who stay right on the slopes: up to +40 % visitors
   villageDraw() {
@@ -1575,7 +1635,8 @@ const Game = {
     for (const r of Net.runs) if (!r.planned) { km += r.len / 1000; kinds.add(r.diff); }
     const d = (30 + km * 55) * (0.35 + (1.3 * this.rep) / 100) * (0.7 + 0.15 * kinds.size) * this.scenery() * this.villageDraw();
     const h = this.time / 3600, tod = h < 11 ? 1.5 : h < 13 ? 0.9 : 0.4;
-    return Math.min(d * tod, this.liftCapacity() * 0.35);
+    const W = WEATHER[(this.weather && this.weather.kind) || 'sun'], pow = this.weather ? Math.min(0.6, (this.weather.fresh || 0) / 50) : 0;
+    return Math.min(d * tod * W.visitors * (1 + pow), this.liftCapacity() * 0.35);
   },
 
   update(dtReal) {
@@ -1590,6 +1651,8 @@ const Game = {
       this.arrivalAcc += (this.demandPerHour() / 3600) * dt;
       while (this.arrivalAcc >= 1) { this.arrivalAcc -= 1; if (this.skiers.length < MAX_SKIERS) this.spawn(); }
     }
+    this.windClock = (this.windClock || 0) + dt;
+    if (this.windClock >= 60) { this.windClock = 0; this.checkWind(); }       // every game minute
     for (const l of Net.lifts) this.stepLift(l, dt);
     // how busy each piste and restaurant is right now: guests choose the quieter ones
     for (const r of Net.runs) r.load = 0;
@@ -1647,7 +1710,7 @@ const Game = {
 
   stepLift(l, dt) {
     if (l.planned) return;
-    const T = l.T, open = l.opt.open, v = Lifts.speed(l), L = l.upPath.length;
+    const T = l.T, open = Lifts.running(l), v = Lifts.speed(l), L = l.upPath.length;
     if (!l.downQueue) { l.downQueue = []; l.downCarriers = []; }
     // a Poma's platters: the stock lives at the bottom of the line (a curve pylon launches none)
     const poma = T.model === 'poma', pool = poma && !atCurve(l) ? l : null;
@@ -1718,7 +1781,7 @@ const Game = {
         s.state = 'atNode'; s.node = l.b; s.edge = null; s.cameBy = l;
         if (bend) continue;
         // ride comfort: long open rides are cold, cabins are cosy, T-bars are hard for beginners
-        const mins = L / v / 60, cold = T.cold * Math.max(0, mins - 5) * 1.2, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
+        const mins = L / v / 60, cold = T.cold * Math.max(0, mins - 5) * 1.2 * WEATHER[(this.weather && this.weather.kind) || 'sun'].cold, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
         const h = 1 + (T.comfort || 0) * 0.5 - cold - tb;
         this.note('ride', 1 + (T.comfort || 0) * 0.5, l.name); this.note('cold', -cold, l.name); this.note('tbar', -tb, l.name);
         s.happy = clamp(s.happy + h, 0, 100);
@@ -1727,7 +1790,9 @@ const Game = {
   },
 
   spawn() {
-    const u = Math.random(), skill = u < 0.33 ? 0 : u < 0.74 ? 1 : u < 0.92 ? 2 : FREERIDER;
+    // fresh powder brings freeriders: their share grows with the snow still untracked
+    const pf = clamp(0.08 * (1 + this.powder() / 10), 0.08, 0.45), u = Math.random() * 0.92 / (1 - pf);
+    const skill = u < 0.33 ? 0 : u < 0.74 ? 1 : u < 0.92 ? 2 : FREERIDER;
     // where they're staying: a village (by its size) or anywhere near a lodge
     const bases = Net.nodes.filter((n) => n.base), lodges = bases.filter((n) => !n.village);
     let w = Math.random() * bases.reduce((a, n) => a + (n.village ? n.beds : 1), 0), home = lodges[0];
@@ -1812,7 +1877,7 @@ const Game = {
     const max = SKILL[skill].maxDiff, hubs = Net.hubOf(n);
     let best = Infinity, any = false;
     for (const h of hubs) {
-      for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l) && this.liftUseful(l, skill)) { any = true; best = Math.min(best, Lifts.waitTime(l)); }
+      for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && this.liftUseful(l, skill)) { any = true; best = Math.min(best, Lifts.waitTime(l)); }
       for (const r of h.runs) if (r.a === h && !r.planned && r.diff <= max && !hubs.includes(r.b)) { any = true; best = Math.min(best, this.runCrowdCost(r, skill) + this.hassleAhead(r.b, skill)); }
     }
     const v = Math.min(1800, any ? best : 0);
@@ -1822,7 +1887,7 @@ const Game = {
   // at a base area: the shortest queue for a lift that leads somewhere for this guest, plus what's above it
   baseHassle(b, skill) {
     let best = 1800;
-    for (const h of Net.hubOf(b)) for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l) && this.liftUseful(l, skill))
+    for (const h of Net.hubOf(b)) for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && this.liftUseful(l, skill))
       best = Math.min(best, Lifts.waitTime(l) + 0.25 * this.hassleAhead(l.b, skill));
     return best;
   },
@@ -1832,7 +1897,7 @@ const Game = {
   // Travel time from every node to the nearest place to eat, for one skill level: skiing (only
   // runs they can ski), lifts (queue + ride) and footpaths. Refreshed every few game minutes, since
   // queues change. Reverse Dijkstra from all the restaurants and lodges.
-  canRideDown(l) { return !!(l.T.enclosed && l.opt.open && !l.planned); },
+  canRideDown(l) { return !!(l.T.enclosed && Lifts.running(l) && !l.planned); },
   downWait(l) { return Math.ceil(((l.downQueue || []).length + 1) / l.T.seats) * Lifts.interval(l); },
   // ways a guest can ride down from these hub nodes: enclosed lifts whose top station is here
   downRides(hubs) {
@@ -1849,7 +1914,7 @@ const Game = {
     if (this._te[skill]) return this._te[skill];
     const sk = SKILL[skill], out = [];
     for (const r of Net.runs) if (!r.planned && r.diff <= sk.maxDiff) out.push([r.a, r.b, r.path.length / (sk.speed * 0.9)]);
-    for (const l of Net.lifts) if (!l.planned && l.opt.open) out.push([l.a, l.b, Lifts.waitTime(l) + Lifts.rideTime(l)]);
+    for (const l of Net.lifts) if (!l.planned && Lifts.running(l)) out.push([l.a, l.b, Lifts.waitTime(l) + Lifts.rideTime(l)]);
     for (const l of Net.lifts) if (this.canRideDown(l)) out.push([l.b, l.a, this.downWait(l) + Lifts.rideTime(l)]);
     for (const p of Net.paths) { const t = Math.hypot(p.a.x - p.b.x, p.a.z - p.b.z) / 1.4; out.push([p.a, p.b, t], [p.b, p.a, t]); }
     return (this._te[skill] = out);
@@ -1934,7 +1999,7 @@ const Game = {
     const opts = [];
     for (const h of hubs) {
       for (const r of h.runs) if (r.a === h && !r.planned && r.diff <= max) opts.push([r, 1]);
-      for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l)) opts.push([l, 1]);
+      for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l)) opts.push([l, 1]);
     }
     for (const d of this.downRides(hubs)) opts.push([d, 1]);
     const go = this.toward(s, opts, 'food');
@@ -1973,7 +2038,7 @@ const Game = {
       for (const m of n.links) if (!seen.has(m)) { seen.add(m); q.push(m); }
       for (const r of n.runs) if (r.a === n && !r.planned && r.diff <= max) return true;
       if (SKILL[skill].offPiste && this.freeLines(n).length) return true;
-      for (const l of n.lifts) if (l.a === n && l.opt.open && !l.planned && !seen.has(l.b)) { seen.add(l.b); q.push(l.b); }
+      for (const l of n.lifts) if (l.a === n && Lifts.running(l) && !l.planned && !seen.has(l.b)) { seen.add(l.b); q.push(l.b); }
     }
     return false;
   },
@@ -2006,13 +2071,13 @@ const Game = {
 
   canStart(n0, skill) {
     return Net.hubOf(n0).some((n) => n.runs.some((r) => r.a === n && !r.planned && r.diff <= SKILL[skill].maxDiff) ||
-           n.lifts.some((l) => l.a === n && l.opt.open && !l.planned && !atCurve(l) && this.liftUseful(l, skill)));
+           n.lifts.some((l) => l.a === n && Lifts.running(l) && !l.planned && !atCurve(l) && this.liftUseful(l, skill)));
   },
 
   decide(s) {
     // on a bent Poma the riders stay hooked on round the curve pylon
     const onBend = s.cameBy && s.cameBy.T.bends && s.cameBy.b === s.node && Lifts.partnerAbove(s.cameBy);
-    if (onBend && onBend.opt.open) {
+    if (onBend && Lifts.running(onBend)) {
       s.edge = onBend; s.cameBy = null; s.state = 'queue'; s.wait = 0; onBend.queue.unshift(s);
       return;
     }
@@ -2054,7 +2119,7 @@ const Game = {
       opts.push([r, w]);
     }
     for (const h of hubs) for (const l of h.lifts) {
-      if (l.a !== h || !l.opt.open || l.planned || !this.liftUseful(l, s.skill)) continue;
+      if (l.a !== h || !Lifts.running(l) || l.planned || !this.liftUseful(l, s.skill)) continue;
       if (atCurve(l)) continue;                                    // no getting on at a curve pylon
       // pick by expected wait + ride time; beginners avoid T-bars, everyone likes a warm cabin
       let w = 3 / (1 + (Lifts.waitTime(l) + Lifts.rideTime(l) * 0.3) / 300);
@@ -2076,7 +2141,7 @@ const Game = {
     const downs = this.downRides(hubs);
     const goalOpts = () => {
       const all = opts.filter(([e]) => e.kind === 'run').map(([e]) => [e, 1]);
-      for (const h of hubs) for (const l of h.lifts) if (l.a === h && l.opt.open && !l.planned && !atCurve(l)) all.push([l, 1]);
+      for (const h of hubs) for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l)) all.push([l, 1]);
       return all.concat(downs.map((d) => [d, 1]));
     };
     if (s.need) {
@@ -2157,7 +2222,7 @@ const Game = {
     const from = this.routeFrom(s.skill, s.node), c = [];
     for (const n of Net.nodes) {
       if (hubs.includes(n) || s.seen.has(n.id) || n === s.home) continue;
-      if (!(n.village || n.lifts.some((l) => l.b === n && !l.planned && l.opt.open))) continue;
+      if (!(n.village || n.lifts.some((l) => l.b === n && !l.planned && Lifts.running(l)))) continue;
       const t = from.get(n), d = Math.hypot(n.x - s.node.x, n.z - s.node.z);
       if (t == null || t < 240 || t > 3600 || d < 900 || !this.canStart(n, s.skill)) continue;
       const starts = Net.hubOf(n).reduce((a, h) => a + h.runs.filter((r) => r.a === h && !r.planned && r.diff <= SKILL[s.skill].maxDiff).length, 0);
@@ -2258,9 +2323,11 @@ const Game = {
         const steep = clamp(-p.dy / Math.max(0.2, Math.hypot(p.dx, p.dz)), 0, 1);
         s.d += SKILL[s.skill].speed * s.pace * (0.6 + 0.6 * Math.min(1, steep / 0.6)) * dt;
         if (s.d >= L.path.length) {
-          s.happy = clamp(s.happy + 9 * clamp(L.drop / 300, 0.25, 1.5) + 2, 0, 100);   // fresh tracks
+          const pw = Math.min(10, this.powder() / 3);                          // powder: deep snow, untracked
+          s.happy = clamp(s.happy + 9 * clamp(L.drop / 300, 0.25, 1.5) + 2 + pw, 0, 100);   // fresh tracks
           const top = L.from.lifts && L.from.lifts.find((x) => x.b === L.from);
           this.note('freeride', 9 * clamp(L.drop / 300, 0.25, 1.5) + 2, top ? top.name : null);
+          if (pw > 0.5) this.note('powder', pw, top ? top.name : null);
           s.done++; this.stats.freeride = (this.stats.freeride || 0) + 1;
           s.state = 'atNode'; s.node = L.to; s.line = null; s.last = null;
           if (!Net.nodes.includes(L.to)) this.strand(s);                      // that lift was removed meanwhile
@@ -2310,7 +2377,7 @@ const Game = {
   serialize() {
     return {
       v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
-      rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined,
+      rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather,
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
@@ -2364,6 +2431,7 @@ const Game = {
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);
     Object.assign(this, { money: d.money, day: d.day, time: d.time, rep: d.rep, debtDays: d.debtDays || 0 });
+    this.weather = d.weather && WEATHER[d.weather.kind] ? d.weather : this.newWeather(null);
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
     if (!d.stats || d.stats.repStart == null) this.stats.repStart = this.rep;   // older saves
     this.prevStats = d.prev || null;
@@ -2372,6 +2440,8 @@ const Game = {
 
   nextDay() {
     this.day++; this.time = DAY_START; this.dayOver = false; this.arrivalAcc = 0;
+    this.weather = this.newWeather(this.weather);
+    for (const l of Net.lifts) l.windHold = false;
     for (const l of Net.lifts) { l.fill = 0; l.drain = null; }     // the carriers spent the night in the station
     this.prevStats = this.stats;
     this.newDayStats();
