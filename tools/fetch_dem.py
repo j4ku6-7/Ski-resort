@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-"""Download real elevation data (AWS Terrain Tiles, Terrarium encoding) for each
-resort and bake it into a small JS data file the game loads with a <script> tag.
+"""Download real elevation data for each resort and bake it into a small JS data file the game
+loads with a <script> tag.
+
+Sources: the national survey models where they are openly served (much sharper than the global
+tiles, which are only about 25-30 m in most of the Alps):
+  - France: IGN RGE ALTI (1 m lidar), sampled through the Geoplateforme WMS-R as raw floats
+  - Switzerland: swisstopo swissALTI3D (2 m tiles from the STAC catalogue)
+  - elsewhere: AWS Terrain Tiles (Terrarium encoding)
+Each 10 m grid point averages four samples 2.5 m around it, so the real detail shows without aliasing.
 
 Usage:  python3 tools/fetch_dem.py            (writes data/<resort>.js)
 """
@@ -13,6 +20,11 @@ CELL = 10.0  # metres between grid samples (zoom-14 tiles are about 6.5 m per pi
 TREE_CELL = 20.0  # trees are laid out on this coarser grid, the resolution maps were first baked at,
                   # so felled-tree masks in older saves keep pointing at the same trees
 TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+IGN_URL = ("https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
+           "&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&FORMAT=image/x-bil;bits=32&CRS=EPSG:4326"
+           "&BBOX={s},{w},{n},{e}&WIDTH={W}&HEIGHT={H}")
+SWISS_STAC = "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d/items?bbox={w},{s},{e},{n}&limit=100"
+UA = {"User-Agent": "ski-resort-dem-fetch"}
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.environ.get("DEM_CACHE", os.path.join(ROOT, ".dem-cache"))
 
@@ -119,6 +131,7 @@ RESORTS = {
     },
     # The steep ones. Coordinates of stations/peaks from OpenStreetMap (© OpenStreetMap contributors, ODbL).
     "grandsmontets": {
+        "source": "ign",
         "name": "Chamonix – Grands Montets",
         "region": "Mont Blanc massif, France",
         "level": "Expert",
@@ -139,6 +152,7 @@ RESORTS = {
         ],
     },
     "titlis": {
+        "source": "swisstopo",
         "name": "Engelberg – Titlis",
         "region": "Uri Alps, Switzerland",
         "level": "Expert",
@@ -190,6 +204,7 @@ RESORTS = {
         ],
     },
     "lagrave": {
+        "source": "ign",
         "name": "La Grave – La Meije",
         "region": "Écrins, France",
         "level": "Expert",
@@ -235,6 +250,122 @@ def get_tile(z, x, y):
     return a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
 
 
+def fetch(url, path=None):
+    """GET url (cached in .dem-cache under path)"""
+    if path:
+        os.makedirs(CACHE, exist_ok=True)
+        path = os.path.join(CACHE, path)
+        if os.path.exists(path):
+            return open(path, "rb").read()
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        data = r.read()
+    if path:
+        open(path, "wb").write(data)
+    return data
+
+
+# ---- France: IGN RGE ALTI (1 m lidar) through the WMS-R ----
+# Fetched on its own grid (Lambert-93) at its full 1 m, a square kilometre at a time, and averaged to
+# 2 m here: asking the server for coarser or lat/lon pixels makes it skip rows unevenly (stripes).
+def wgs84_to_l93(lat, lon):
+    n, C, Xs, Ys, e, l0 = 0.7256077650532670, 11754255.4261, 700000.0, 12655612.0499, 0.0818191910428158, math.radians(3)
+    p = np.radians(lat)
+    L = np.log(np.tan(math.pi / 4 + p / 2)) - e / 2 * np.log((1 + e * np.sin(p)) / (1 - e * np.sin(p)))
+    r, g = C * np.exp(-n * L), n * (np.radians(lon) - l0)
+    return Xs + r * np.sin(g), Ys - r * np.cos(g)
+
+
+def grid_ign(key, lats, lons):
+    dlat, dlon = lats[0] - lats[1], lons[1] - lons[0]
+    LA, LO = np.meshgrid(lats, lons, indexing="ij")
+    pts = [wgs84_to_l93(LA + dy * dlat, LO + dx * dlon) for dy in (-0.25, 0.25) for dx in (-0.25, 0.25)]
+    xmin = min(p[0].min() for p in pts) - 20; xmax = max(p[0].max() for p in pts) + 20
+    ymin = min(p[1].min() for p in pts) - 20; ymax = max(p[1].max() for p in pts) + 20
+    kx0, kx1, ky0, ky1 = int(xmin // 1000), int(xmax // 1000), int(ymin // 1000), int(ymax // 1000)
+    nx, ny = kx1 - kx0 + 1, ky1 - ky0 + 1
+    print(f"   IGN RGE ALTI: {nx * ny} km² at 1 m")
+    mos = np.full((ny * 500, nx * 500), np.nan, dtype=np.float32)   # 2 m, north row first
+    for ky in range(ky0, ky1 + 1):
+        for kx in range(kx0, kx1 + 1):
+            url = ("https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap"
+                   "&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&FORMAT=image/x-bil;bits=32&CRS=EPSG:2154"
+                   f"&BBOX={kx * 1000},{ky * 1000},{kx * 1000 + 1000},{ky * 1000 + 1000}&WIDTH=1000&HEIGHT=1000")
+            raw = fetch(url, f"ign1m_{kx}_{ky}.bil")
+            a = np.frombuffer(raw, dtype="<f4")
+            if a.size != 1000 * 1000:
+                raise SystemExit(f"{key}: IGN answered {len(raw)} bytes for km {kx},{ky}: {raw[:200]!r}")
+            a = a.reshape(1000, 1000).astype(np.float32)
+            a[a < -1000] = np.nan                                  # no data (outside France)
+            r0, c0 = (ky1 - ky) * 500, (kx - kx0) * 500
+            mos[r0:r0 + 500, c0:c0 + 500] = a.reshape(500, 2, 500, 2).mean(axis=(1, 3))
+    xo, yt = kx0 * 1000, (ky1 + 1) * 1000
+    def sample(x, y):                                          # bilinear on the 2 m mosaic
+        px, py = (x - xo) / 2 - 0.5, (yt - y) / 2 - 0.5
+        ix = np.clip(np.floor(px).astype(int), 0, mos.shape[1] - 2); iy = np.clip(np.floor(py).astype(int), 0, mos.shape[0] - 2)
+        fx, fy = np.clip(px - ix, 0, 1), np.clip(py - iy, 0, 1)
+        return (mos[iy, ix] * (1 - fx) * (1 - fy) + mos[iy, ix + 1] * fx * (1 - fy)
+                + mos[iy + 1, ix] * (1 - fx) * fy + mos[iy + 1, ix + 1] * fx * fy)
+    g = sum(sample(x, y) for x, y in pts) / 4
+    bad = ~np.isfinite(g)
+    return np.where(bad, 0, g).astype(np.float64), bad
+
+
+# ---- Switzerland: swissALTI3D 2 m tiles (LV95) ----
+def wgs84_to_lv95(lat, lon):
+    """swisstopo's approximate formulas (good to about a metre)"""
+    p = (lat * 3600 - 169028.66) / 10000
+    l = (lon * 3600 - 26782.5) / 10000
+    E = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3
+    N = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3
+    return E, N
+
+
+def grid_swiss(key, lats, lons):
+    s, n, w, e = lats[-1], lats[0], lons[0], lons[-1]
+    items, url = [], SWISS_STAC.format(w=w - 0.01, s=s - 0.01, e=e + 0.01, n=n + 0.01)
+    while url:                                          # the catalogue answers in pages of 100
+        page = json.loads(fetch(url))
+        items += page["features"]
+        url = next((l["href"] for l in page.get("links", []) if l.get("rel") == "next"), None)
+    tiles = {}
+    for it in items:                                    # one per square km (the newest survey wins)
+        asset = next((a for k, a in it["assets"].items() if k.endswith(".tif") and float(a.get("eo:gsd", 0)) == 2.0), None)
+        if not asset:
+            continue
+        name = it["id"]                                 # swissalti3d_<year>_<E km>-<N km>
+        year, ek_nk = name.split("_")[1], name.split("_")[2]
+        ek, nk = (int(v) for v in ek_nk.split("-"))
+        if (ek, nk) not in tiles or tiles[(ek, nk)][0] < year:
+            tiles[(ek, nk)] = (year, asset["href"])
+    print(f"   swissALTI3D: {len(tiles)} tiles")
+    arrays = {}
+    for (ek, nk), (year, href) in tiles.items():
+        raw = fetch(href, f"swiss_{ek}_{nk}.tif")
+        arrays[(ek, nk)] = np.asarray(Image.open(io.BytesIO(raw)), dtype=np.float64)   # 500 x 500, 2 m, north row first
+    def height(E, N):
+        ek, nk = int(E // 1000), int(N // 1000)
+        a = arrays.get((ek, nk))
+        if a is None:
+            return np.nan
+        px, py = (E - ek * 1000) / 2 - 0.5, ((nk + 1) * 1000 - N) / 2 - 0.5
+        ix, iy = min(498, max(0, int(px))), min(498, max(0, int(py)))
+        fx, fy = min(1, max(0, px - ix)), min(1, max(0, py - iy))
+        q = a[iy:iy + 2, ix:ix + 2]
+        return q[0, 0] * (1 - fx) * (1 - fy) + q[0, 1] * fx * (1 - fy) + q[1, 0] * (1 - fx) * fy + q[1, 1] * fx * fy
+    dlat, dlon = lats[0] - lats[1], lons[1] - lons[0]
+    g = np.zeros((len(lats), len(lons)))
+    for j, lat in enumerate(lats):
+        for i, lon in enumerate(lons):
+            v = 0
+            for dy in (-0.25, 0.25):
+                for dx in (-0.25, 0.25):
+                    v += height(*wgs84_to_lv95(lat + dy * dlat, lon + dx * dlon))
+            g[j, i] = v / 4
+    bad = ~np.isfinite(g) | (g < -1000)
+    return np.where(bad, 0, g), bad
+
+
 def build(key, cfg):
     s, w, n, e = cfg["bbox"]
     zoom = cfg.get("zoom", ZOOM)
@@ -272,6 +403,19 @@ def build(key, cfg):
 
     if grid.min() < -450:  # void samples (-32768) would wreck the whole map's encoding
         raise SystemExit(f"{key}: the source tiles have voids at zoom {zoom}; set a different 'zoom' for it")
+
+    # the national survey model where there is one (falling back to the tiles outside its country)
+    dem = "terrarium"
+    src = cfg.get("source")
+    if src:
+        lats = np.array([n - j * CELL / m_per_deg_lat for j in range(gh)])
+        lons = np.array([w + i * CELL / m_per_deg_lon for i in range(gw)])
+        hi, bad = (grid_ign if src == "ign" else grid_swiss)(key, lats, lons)
+        diff = np.abs(hi - grid)[~bad]
+        print(f"   {src}: {100 * (1 - bad.mean()):.1f}% covered, differs from the tiles by {diff.mean():.1f} m on average "
+              f"(roughness {np.abs(np.diff(hi, 2, axis=1))[~bad[:, 1:-1]].mean():.2f} vs {np.abs(np.diff(grid, 2, axis=1)).mean():.2f})")
+        grid = np.where(bad, grid, hi)
+        dem = {"ign": "ign-rgealti", "swisstopo": "swissalti3d"}[src]
     min_h = float(np.floor(grid.min()))
     enc = np.clip(np.round((grid - min_h) * 10), 0, 65535).astype("<u2")
     stride = int(round(TREE_CELL / CELL))
@@ -305,7 +449,7 @@ def build(key, cfg):
 
     out = {
         "key": key, "name": cfg["name"], "region": cfg["region"], "level": cfg.get("level"),
-        "w": gw, "h": gh, "cell": CELL, "minH": min_h, "scale": 0.1,
+        "w": gw, "h": gh, "cell": CELL, "minH": min_h, "scale": 0.1, "dem": dem,
         "treeline": cfg.get("treeline", 1550), "glacier": cfg.get("glacier"),
         "treeCell": TREE_CELL, "treeBase": tree_base,
         "vertical": round(float(grid.max() - grid.min())),

@@ -627,6 +627,22 @@ const Net = {
     return raised;
   },
 
+  // A save made on another terrain model (the map was rebaked from sharper survey data): hand-placed
+  // pylons that now fail inspection are lifted a little, and if that isn't enough the lift gets
+  // automatic pylons. Returns { raised, auto } lift names.
+  refitTerrain() {
+    const raised = this.clearFinerGround(), auto = [];
+    for (const l of this.lifts) {
+      if (!l.customTowers || !l.customTowers.length || !l.issues.length || l.T.kind === 'belt') continue;
+      const orig = l.customTowers, had = l.issues.length, wasOpen = l.opt.open;
+      l.customTowers = null; this.rebuildLift(l);
+      if (l.issues.length >= had) { l.customTowers = orig; this.rebuildLift(l); continue; }   // no better: leave it
+      auto.push(l.name);
+      if (!l.issues.length && wasOpen !== false && !l.planned) l.opt.open = true;
+    }
+    return { raised, auto };
+  },
+
   // keep the player's pylons when a lift end moves: same ground positions, re-measured along the new line
   reprojectTowers(l, oldA, oldDir) {
     if (!l.customTowers) return;
@@ -2378,6 +2394,7 @@ const Game = {
     return {
       v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather,
+      dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
@@ -2427,6 +2444,8 @@ const Game = {
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
     this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
+    // the map was rebaked from a sharper terrain model since this save was made
+    this.refit = (d.dem || 'terrarium') !== (this.map.dem || 'terrarium') && (d.cell || 20) <= Terrain.cell ? Net.refitTerrain() : null;
     Net.pruneNodes();
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);

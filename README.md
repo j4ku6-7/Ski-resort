@@ -7,6 +7,8 @@ A 3D ski-resort builder on real mountains, built with Three.js (vendored, no bui
 ## Resorts
 Each card in the menu shows the resort's level, its vertical drop, how much of the map is gentle enough for blue runs, and how much is cliff.
 
+**Terrain data.** Every map is a 10 m grid of real elevations (`tools/fetch_dem.py` bakes them). Titlis comes from swisstopo's swissALTI3D (2 m survey), and Grands Montets and La Grave from IGN's RGE ALTI (1 m lidar), averaged into each 10 m point, so their crags, gullies and cliffs are the real ones. The other resorts use the global AWS Terrain Tiles, which are smoother (about 10 m in Austria, 25–30 m elsewhere). A save made before its map got sharper terrain is refitted once when loaded: hand-placed pylons that now clip the ground are raised a few metres, or the lift gets automatic pylons, and a message says which.
+
 **Easy**
 - **Jasná – Chopok** (Nízke Tatry)
 - **Tatranská Lomnica** (Vysoké Tatry)
