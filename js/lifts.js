@@ -2169,8 +2169,9 @@ const Lifts = {
       // leaning corner posts at the line end
       if (opts.joint !== 'front') this._bar(parts, 'accent', F, [sx * (hw - 0.3), fy - 1, o * bw0], [sx * (hw - 0.3), top, o * (bw0 - leanF)], 0.7, 0.9);
     }
-    // the lintel over the opening where the line leaves, leaning with the end
-    if (opts.joint !== 'front') this._prism(parts, 'accent', F, o, -hw, hw, [[bw0 - leanF * 0.7, top - 3.2], [bw0 - leanF * 0.7 + 1.2, top - 3.2], [bw0 - leanF + 1.2, top], [bw0 - leanF, top]]);
+    // the end where the line leaves: a leaning wall, glazed up to the band and clad above, with a cutout per track
+    if (opts.joint !== 'front') this._frontWall(parts, F, T, o, bw0, bw0 - leanF, fy - 1, top, hw - 0.6, ['glass', 'accent', band]);
+    if (opts.back && opts.joint !== 'back') this._frontWall(parts, F, T, o, bw1 - 0.5, bw1 + leanB - 0.5, fy - 1, top, hw - 0.6, ['glass', 'accent', band]);   // a mid-station's far end
     box('roof', -hw - 0.6, hw + 0.6, top, top + 0.9, bw0 - leanF - 0.6, bw1 + leanB + 0.6);
     box('accent', -hw - 0.7, hw + 0.7, top - 0.5, top, bw0 - leanF - 0.7, bw1 + leanB + 0.7);
     // the back: a closed wall leaning a little, clad like the sides
@@ -2193,6 +2194,35 @@ const Lifts = {
     // entrance: a canopy over a door in the stone floor
     box('dark', hw - 0.9, hw - 0.5, 0, 3.2, bw1 - 9, bw1 - 5);
     box('roof', hw - 0.5, hw + 3, 3.4, 3.8, bw1 - 10, bw1 - 4);
+  },
+
+  // The wall across the end where the line leaves (shell coordinates: z = o * w), from wB at y0 leaning
+  // out to wT at y1, with a framed cutout over each track that the carriers pass through: as wide as
+  // the carriers (a funitel's: its pair of ropes) with room to spare, from the deck up past the rope and
+  // the grips. key: the wall's material, or [below, above, y] to split it at height y.
+  _frontWall(parts, F, T, o, wB, wT, y0, y1, hw, key) {
+    const g = T.gauge, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), ce = this.carrierExtent(T);
+    const ow = Math.max(ce.hw + 1.2, ext + 1.2), oy0 = Math.max(y0, this.deckY(T) - 1), oy1 = Math.min(y1 - 0.8, this.stationH(T) + 0.9 * CS);
+    const wAt = (y) => wB + (wT - wB) * ((y - y0) / (y1 - y0)), t = 0.5;
+    const [kLow, kHigh, ySplit] = Array.isArray(key) ? key : [key, key, y1];
+    const panel = (x0, x1, ya, yb) => {
+      if (x1 - x0 < 0.05 || yb - ya < 0.05) return;
+      const cut = Math.min(Math.max(ySplit, ya), yb);
+      for (const [k, a, b] of [[kLow, ya, cut], [kHigh, cut, yb]]) if (b - a > 0.05)
+        this._prism(parts, k, F, o, x0, x1, [[wAt(a), a], [wAt(a) + t, a], [wAt(b) + t, b], [wAt(b), b]]);
+    };
+    const xs = [-hw, -g - ow, -g + ow, g - ow, g + ow, hw];
+    panel(xs[0], xs[1], y0, y1); panel(xs[2], xs[3], y0, y1); panel(xs[4], xs[5], y0, y1);   // beside and between the tracks
+    for (const sx of [-1, 1]) {
+      const a = sx * g - ow, b = sx * g + ow;
+      panel(a, b, oy1, y1); panel(a, b, y0, oy0);                                           // over and under the cutout
+      // the cutout's frame: jambs, a lintel and a sill, leaning with the wall
+      const P = (x, y) => [x, y, o * (wAt(y) - 0.1)];
+      this._bar(parts, 'dark', F, P(a, oy0), P(a, oy1), 0.35, 0.35);
+      this._bar(parts, 'dark', F, P(b, oy0), P(b, oy1), 0.35, 0.35);
+      this._bar(parts, 'dark', F, P(a - 0.2, oy1), P(b + 0.2, oy1), 0.45, 0.45);
+      this._bar(parts, 'dark', F, P(a - 0.2, oy0), P(b + 0.2, oy0), 0.3, 0.3);
+    }
   },
 
   // 'wedge', after a modern gondola station: a concrete podium (garage doors, stone panels) up to the
@@ -2228,6 +2258,9 @@ const Lifts = {
     const r0 = bw0 - leanF - 4, r1 = bw1 + 1.5;
     this._prism(parts, 'roof', F, o, -hw - 1.2, hw + 1.2, [[r0, roofAt(r0)], [r1, roofAt(r1)], [r1, roofAt(r1) + 1.1], [r0, roofAt(r0) + 1.1]]);
     this._prism(parts, 'accent', F, o, -hw - 1.25, hw + 1.25, [[r0 - 0.1, roofAt(r0) - 0.1], [r0 + 0.6, roofAt(r0 + 0.6) - 0.1], [r0 + 0.6, roofAt(r0 + 0.6) + 1.2], [r0 - 0.1, roofAt(r0) + 1.2]]);
+    // the glass end leaning out over the line, with a cutout per track
+    if (opts.joint !== 'front') this._frontWall(parts, F, T, o, bw0, bw0 - leanF, fy - 0.8, roofAt(bw0 - leanF), hw - 0.3, 'glass');
+    if (opts.back && opts.joint !== 'back') this._frontWall(parts, F, T, o, bw1 - 0.5, bw1 - 0.5, fy - 0.8, roofAt(bw1), hw - 0.3, 'glass');   // a mid-station's far end
     // the back wall: concrete, closed
     if (!opts.back) box('concrete', -hw, hw, fy - 0.8, roofAt(bw1), bw1 - 0.6, bw1);
     if (opts.joint) return;
@@ -2358,6 +2391,10 @@ const Lifts = {
     for (const sx of [-1, 1]) for (const zz of [-L / 2, 0, L / 2]) this._box(parts, 'steel', F, 1, eave - floor, 1, sx * W / 2, floor + (eave - floor) / 2, zc + zz);
     for (const sx of [-1, 1]) this._box(parts, 'glass', F, 0.3, eave - floor - 2.5, L - 1, sx * W / 2, floor + (eave - floor - 2.5) / 2 + 0.3, zc);
     if (endWall) this._box(parts, 'glass', F, W - 1, eave - floor - 2.5, 0.3, 0, floor + (eave - floor - 2.5) / 2 + 0.3, zc + endWall * L / 2);
+    if (endWall && T.kind === 'aerial') {                                     // the line end: glazed, a cutout per track
+      const wf = (zc - endWall * L / 2) * endWall;                               // its outward distance (z = o * w)
+      this._frontWall(parts, F, T, endWall, wf, wf, floor, eave - 0.3, W / 2 - 0.5, 'glass');
+    }
     for (const sx of [-1, 1]) this._box(parts, 'accent', F, 0.6, 1.6, L + 2, sx * (W / 2 + 0.2), eave - 0.6, zc);
     for (const sx of [-1, 1]) this._box(parts, 'roof', F, half + 0.5, 0.7, L + 3, sx * half / 2 * Math.cos(pitch), eave + 0.3 + half / 2 * Math.sin(pitch), zc, 0, -sx * pitch);
     this._box(parts, 'accent', F, 1.2, 1, L + 3.4, 0, eave + 0.6 + half * Math.sin(pitch), zc);
