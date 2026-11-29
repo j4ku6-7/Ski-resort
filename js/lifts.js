@@ -1493,8 +1493,9 @@ const Lifts = {
       const hb = Math.max(1, H - hf), db = dz - fz, Lb = Math.hypot(hb, db);
       const FB = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, hf, fz)).multiply(new THREE.Matrix4().makeRotationX(Math.atan2(db, hb)));
       this._cyl(parts, 'galv', FB, 0.85, 1.1, Lb - 0.4, 0, 0, 0, 18);                            // branch tube
-      // the head on each branch stays level: both heads carry the same rope through one sheave train
-      head(F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, dz)), H);
+      // the head sits square on top of its branch, tilting with it (its crossarm stays level across the
+      // line, so both heads still carry the rope through one sheave train)
+      head(FB, Lb);
     } else if (style === 'mgd') {
       const rb = 1.25 + H * 0.018, rt = 0.85;
       this._box(parts, 'concrete', F, 5, 1.8, 5, 0, 0.1, 0);                                    // foundation
