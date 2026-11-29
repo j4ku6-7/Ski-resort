@@ -133,11 +133,15 @@ To move a save without the server:
    - **Tube mast on splayed feet** (Palisades Tahoe): a round mast on four splayed struts under a box-truss beam with a railed deck.
    - **Tube mast, flared head** (Jasná, matched to the photo; the default): a plain round mast with flange joints and a ladder, flaring into a wedge head about 4 m wide under a grey box beam. On the beam, front and back, a deep truss: posts at the ends and a double post over the mast, one big inverted V of flat plates in each half, railings along the deck inside it and red markers on the top chord's ends. Each sheave train hangs on two short box posts close under the beam.
    - **Lattice tower** (Val Thorens): a white four-legged lattice tower, wide at the foot and narrow at the top, with a railed platform part way up and a ladder. Can be built tallest.
+   - **Four-tube tower** (Val Thorens): four round tubes, one at each corner, spread wide at the foot and parallel up the top part; X-braced on every face low down, tied with a diagonal in each bay up the shaft, a splice collar where they turn upright, a ladder inside.
    - **Box-leg A tower** (Val Thorens): two box legs leaning together across the line, X-braced low down, joined by a centre panel and a head box under a deep truss beam; each sheave train hangs in a cage frame.
+
+   **Leaving the station:** on chairlifts, gondolas and the funitel the rope leaves each station level with the ground, at the station's height, over two low exit pylons 24 m and 46 m out, and only then climbs to the line. A rope's sag grows with the square of its span, so short spans like these hang almost straight; full sag from about 150 m.
 
    **Station style** (detachable chairs and gondolas, in the lift panel):
    - **Modern canopy**, the default for gondolas: a long, rounded glass hood with a red outline over the station girder, on central columns, with a raised boarding deck and stairs.
-   - **Station building**: a stone-clad ground floor with a clad hall above it, a band of windows, and ends that lean outward.
+   - **Station building** (after the Jasná funitel station; the funitel's default): a stone ground floor with windows and a door under a canopy, up to the deck; above it the hall, its lower half one long window band with mullions and transoms, its upper half clad in the lift's colour in panels. The end where the line leaves leans out over it on leaning corner posts under a lintel; a dark flat roof with a coloured fascia; a railed gallery along one side at deck level; and at the back a darker control block standing above the roof with its antennas.
+   - **Glass wedge** (after a modern gondola station): a concrete podium with garage doors and stone panels up to the deck, and above it a glass hall with mullions under one big roof plane that rises towards the line and overhangs it, the glass end leaning out on concrete fins; low at the back, with a stair up to the deck.
    - **Classic hall**, the default for chairlifts.
 
    Mid-stations take the same style.

@@ -9,6 +9,7 @@ const PYLONS = {
   funitel: { name: 'Funitel: tube mast on splayed feet', cost: 1.4, hMult: 1.3, desc: 'After Palisades Tahoe: a round mast on four splayed struts under a wide truss beam with a railed deck; the sheave trains hang below the beam, each outside its pair of ropes, with a catwalk.' },
   funitelJasna: { name: 'Funitel: tube mast, flared head', cost: 1.35, hMult: 1.25, desc: 'After Jasná: a plain round mast with a ladder, flaring into a wedge head under a box beam; on it a deep truss with a big inverted V in each half, railings and red end markers. The sheave trains hang close under the beam on short box posts, with railed catwalks.' },
   funitelLattice: { name: 'Funitel: lattice tower', cost: 1.6, hMult: 1.6, desc: 'After Val Thorens: a white four-legged lattice tower, wide at the foot and narrow at the top, with a railed platform part way up, under a truss beam with a deck; the sheave trains hang below it with catwalks. Can be built very tall.' },
+  funitelQuad: { name: 'Funitel: four-tube tower', cost: 1.5, hMult: 1.45, desc: 'After Val Thorens: four round tubes, one at each corner, spread wide at the foot and running parallel up the top part, cross-braced low down and tied up the shaft, under a deep truss beam with the sheave trains hanging below it.' },
   funitelBox: { name: 'Funitel: box-leg A tower', cost: 1.5, hMult: 1.4, desc: 'After Val Thorens: two box legs leaning together across the line, cross-braced low down and joined by a panel and a head box, under a deep truss beam; the sheave trains hang below it in cage frames.' },
   portal: { name: 'Portal frame', cost: 1.3, hMult: 1.25, desc: 'Two legs and a cross beam, straddling wide ropes.' },
   latticePortal: { name: 'Lattice portal', cost: 1.7, hMult: 1.6, desc: 'Two four-legged lattice towers joined by a box-truss girder, straddling the ropes. Expensive, can be built very tall.' },
@@ -41,7 +42,7 @@ const LIFT_TYPES = {
   poma: {
     name: 'Poma (button lift)', icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVatoert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
@@ -103,11 +104,11 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelLattice', 'funitelBox'],
+    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelQuad', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
-    gauge: 9, towerGap: 380, towerH: 30, stationH: 12, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
+    gauge: 9, towerGap: 380, towerH: 30, stationH: 13.5, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
     desc: 'Each cabin hangs between its two ropes, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
   },
   gondola3s: {
@@ -172,6 +173,10 @@ class Parts {
 
 // rope sag ratio stored on the profile (set from the lift type in profile())
 function T_sag(P) { return P.sag || 0; }
+// A rope's sag grows with the square of the span (a parabola): `sag` is the ratio for a full-length
+// span (150 m and up); a short span, e.g. from a station to its first pylon, hangs almost straight.
+const SAG_REF = 150;
+function sagOf(sag, span) { return sag * Math.min(1, Math.abs(span) / SAG_REF); }
 
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 
@@ -223,11 +228,11 @@ const Lifts = {
   // Station look for detachable chairs and gondolas: 'hood' (a long glass canopy on a girder, like modern
   // gondola stations), 'building' (stone-clad ground floor, clad hall with a window band and leaning
   // ends) or 'classic' (the open gabled hall). Gondolas default to the canopy, chairs to the classic hall.
-  STATION_STYLES: { hood: 'Modern canopy', building: 'Station building', classic: 'Classic hall' },
+  STATION_STYLES: { hood: 'Modern canopy', building: 'Station building', wedge: 'Glass wedge', classic: 'Classic hall' },
   stationStyle(l) {
     const T = l.T;
     if (T.kind !== 'aerial' || T.station3d === 'fixed') return 'classic';
-    return l.opt.station || (T.enclosed ? 'hood' : 'classic');
+    return l.opt.station || (T.model === 'funitel' ? 'building' : T.enclosed ? 'hood' : 'classic');
   },
 
   // per-lift look
@@ -277,7 +282,7 @@ const Lifts = {
     const minClear = T.kind === 'surface' ? 9.5 : this.hangOf(T) + 3;
     const cy = (p, q, s) => {
       const span = q.s - p.s, u = (s - p.s) / span;
-      return p.y + (q.y - p.y) * u - 4 * T.sag * span * u * (1 - u);
+      return p.y + (q.y - p.y) * u - 4 * sagOf(T.sag, span) * span * u * (1 - u);
     };
     out.cableY = cy;
     if (custom) {
@@ -302,6 +307,13 @@ const Lifts = {
     }
     const n = Math.floor(hl / T.towerGap);
     for (let k = 1; k <= n; k++) { const s = (hl * k) / (n + 1); prof.push({ s, y: ground(s) + H }); }
+    // The rope leaves a station level with the ground, at the station's height, guided over two low exit
+    // pylons, and only then climbs to the line (the short spans hang straight)
+    if (T.kind === 'aerial' && !T.saddles && hl > 260) {
+      const EH = Math.max(SH, (T.hang || 1) * CS + 5.5);              // carriers clear the snow under them
+      for (const d of [24, 46]) prof.push({ s: d, y: ground(d) + EH, exit: true }, { s: hl - d, y: ground(hl - d) + EH, exit: true });
+      for (let k = prof.length - 1; k >= 0; k--) if (!prof[k].exit && prof[k].s > 0 && prof[k].s < hl && (prof[k].s < 70 || prof[k].s > hl - 70)) prof.splice(k, 1);
+    }
     prof.sort((p, q) => p.s - q.s);
     for (let iter = 0; iter < 80; iter++) {
       let low = null, lack = 0, high = null, highC = T.maxClear;
@@ -339,7 +351,7 @@ const Lifts = {
       // link every pylon within the grown span
       const lo = worst.s0 - 34, hi = worst.s1 + 34, idx = [];
       for (let k = 1; k < prof.length - 1; k++) if (prof[k].s >= lo && prof[k].s <= hi) idx.push(k);
-      for (let q = 0; q < idx.length - 1 && q < MAX_LINKED - 1; q++) if (prof[idx[q + 1]].s - prof[idx[q]].s <= MAX_LINK_GAP) prof[idx[q]].link = true;
+      for (let q = 0; q < idx.length - 1 && q < MAX_LINKED - 1; q++) if (prof[idx[q + 1]].s - prof[idx[q]].s <= MAX_LINK_GAP && !prof[idx[q]].exit && !prof[idx[q + 1]].exit) prof[idx[q]].link = true;
       if (!added && idx.length <= members) break;
     }
     out.towers = prof.length - 2;
@@ -355,7 +367,7 @@ const Lifts = {
   pomaProfile(T, a, ya, b, yb, custom) {
     const hl = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / hl, uz = (b.z - a.z) / hl;
     const ground = (s) => Terrain.height(a.x + ux * s, a.z + uz * s), H = T.towerH, minClear = 9.5;
-    const cy = (p, q, s) => { const span = q.s - p.s, u = (s - p.s) / span; return p.y + (q.y - p.y) * u - 4 * T.sag * span * u * (1 - u); };
+    const cy = (p, q, s) => { const span = q.s - p.s, u = (s - p.s) / span; return p.y + (q.y - p.y) * u - 4 * sagOf(T.sag, span) * span * u * (1 - u); };
     // a station end brings the rope down low; a curve pylon (a bent line) keeps it at pylon height
     const isBend = (n) => !!(n && n.lifts && this.bendAt(n)), bA = isBend(a), bB = isBend(b);
     const relax = [bA ? 0 : POMA_RELAX, bB ? 0 : POMA_RELAX];
@@ -416,7 +428,7 @@ const Lifts = {
     const at = (s, y) => pts.push({ x: a.x + ux * s + px * off, y, z: a.z + uz * s + pz * off });
     const span = (s0, y0, s1, y1) => {
       const L = Math.max(0.01, s1 - s0), n = Math.max(1, Math.ceil(L / 15));
-      for (let k = 1; k <= n; k++) { const u = k / n; at(s0 + L * u, y0 + (y1 - y0) * u - 4 * P.sag * L * u * (1 - u)); }
+      for (let k = 1; k <= n; k++) { const u = k / n; at(s0 + L * u, y0 + (y1 - y0) * u - 4 * sagOf(P.sag, L) * L * u * (1 - u)); }
     };
     let s0 = 0, y0 = prof[0].y;
     at(s0, y0);
@@ -497,7 +509,7 @@ const Lifts = {
           s0 = sA - ext; s1 = sB + ext;
           const L = s1 - s0, Din = s0 - from.s, Dout = to.s - s1;
           const M = [[1, 3 * L / 8, L / 8], [1, -Din, 0], [-1, -L / 2, -(L / 2 + Dout)]];
-          const v = [yC, from.y - 4 * sag * Din, 4 * sag * Dout - to.y];
+          const v = [yC, from.y - 4 * sagOf(sag, s0 - from.s) * Din, 4 * sagOf(sag, to.s - s1) * Dout - to.y];
           const det = (A) => A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
           const D = det(M), col = (k) => M.map((row, r) => row.map((x, c2) => (c2 === k ? v[r] : x)));
           return { L, Y0: det(col(0)) / D, m0: det(col(1)) / D, m1: det(col(2)) / D };
@@ -557,6 +569,7 @@ const Lifts = {
         const y = P.cableY(p, q, s), g = P.ground(s), clear = y - hang - g;
         let st;
         if (P.relax && (s < P.relax[0] || s > P.hl - P.relax[1])) st = 'ok';           // coming down into a Poma station
+        else if (T.kind === 'aerial' && (s < 15 || s > P.hl - 15)) st = 'ok';            // inside the station's mouth and its forecourt
         else if (T.kind === 'surface') st = clear < 8 ? 'hit' : clear > T.maxClear ? 'high' : 'ok';
         else st = clear < 1 ? 'hit' : clear < 3 ? 'low' : y - g > T.maxClear ? 'high' : 'ok';
         if (st === 'hit' && !inHit) hitRuns++;
@@ -606,7 +619,7 @@ const Lifts = {
         const sag = T_sag(P);
         for (let j = 1; j <= n; j++) {
           const u = j / n;
-          at(A.s + span * u, A.y + (B.y - A.y) * u - 4 * sag * span * u * (1 - u));
+          at(A.s + span * u, A.y + (B.y - A.y) * u - 4 * sagOf(sag, span) * span * u * (1 - u));
         }
         const t = sup[k + 1];
         if (t.Lt) for (let w = 1; w < t.n; w++) at(t.wheelS[w], t.yAt(t.wheelS[w]));
@@ -1510,6 +1523,40 @@ const Lifts = {
       for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * wP, yP + 1.1, az * wP * 0.8], [bx * wP, yP + 1.1, bz * wP * 0.8], 0.05);
       for (const lx of [-0.3, 0.3]) strut([lx, 0.5, -wb * 0.8 - 0.4], [lx, yB, -wt * 0.8 - 0.4], 0.05);
       for (let k = 1; k < segs * 4; k++) { const u = k / (segs * 4), z = -(wb + (wt - wb) * u) * 0.8 - 0.4; strut([-0.3, yB * u, z], [0.3, yB * u, z], 0.04); }
+    } else if (style === 'funitelQuad') {
+      // four round tubes, one at each corner: spread at the foot, parallel from the knee up to the beam
+      const ax = 1.7, az = 1.25, sp = Math.max(2.6, yB * 0.12), yK = yB * 0.42, r = 0.42;
+      const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+      const foot = (sx, sz) => [sx * (ax + sp), 0.2, sz * (az + sp * 0.75)], knee = (sx, sz) => [sx * ax, yK, sz * az], head = (sx, sz) => [sx * ax, yB, sz * az];
+      const lerp = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
+      for (const [sx, sz] of C) {
+        const f = foot(sx, sz);
+        this._box(parts, 'concrete', F, 1.8, 1.2, 1.8, f[0], -0.2, f[2]);
+        this._tube(parts, 'galv', FS, f, knee(sx, sz), r);
+        this._tube(parts, 'galv', FS, knee(sx, sz), head(sx, sz), r * 0.92);
+        this._cyl(parts, 'galv', FS, r + 0.12, r + 0.12, 0.35, sx * ax, yK - 0.17, sz * az, 14);           // splice collar at the knee
+      }
+      // the splayed part: an X on every face at two levels, rings of ties between them
+      for (let c = 0; c < 4; c++) {
+        const [ax1, az1] = C[c], [ax2, az2] = C[(c + 1) % 4];
+        for (const [u0, u1] of [[0.08, 0.52], [0.52, 1]]) {
+          const a0 = lerp(foot(ax1, az1), knee(ax1, az1), u0), a1 = lerp(foot(ax1, az1), knee(ax1, az1), u1);
+          const b0 = lerp(foot(ax2, az2), knee(ax2, az2), u0), b1 = lerp(foot(ax2, az2), knee(ax2, az2), u1);
+          this._tube(parts, 'galv', FS, a0, b1, 0.13); this._tube(parts, 'galv', FS, b0, a1, 0.13);
+          this._tube(parts, 'galv', FS, a1, b1, 0.16);
+        }
+        // up the shaft: ties every ~7 m, a diagonal in each bay
+        const n = Math.max(2, Math.round((yB - yK) / 7));
+        for (let k = 1; k <= n; k++) {
+          const y0 = yK + ((yB - yK) * (k - 1)) / n, y1 = yK + ((yB - yK) * k) / n;
+          this._tube(parts, 'galv', FS, [ax1 * ax, y1, az1 * az], [ax2 * ax, y1, az2 * az], 0.13);
+          this._tube(parts, 'galv', FS, [ax1 * ax, y0, az1 * az], [ax2 * ax, y1, az2 * az], 0.1);
+        }
+      }
+      // a ladder up the inside and a cabled box on one face
+      for (const lx of [-0.3, 0.3]) this._box(parts, 'galv', FS, 0.07, yB - 1, 0.07, lx, yB / 2, az - 0.2);
+      for (let y = 1; y < yB; y += 0.9) this._box(parts, 'galv', FS, 0.6, 0.05, 0.05, 0, y, az - 0.2);
+      this._box(parts, 'galv', FS, 1.6, 2.4, 0.8, 0, yK + 3, -az);
     } else {                                                                                   // funitelBox
       const xb = 3.4 + yB * 0.07, xt = 1.1, yJ = yB * 0.55;
       for (const sx of [-1, 1]) {
@@ -2096,30 +2143,97 @@ const Lifts = {
       return;
     }
 
-    // 'building': stone ground floor up to the deck, the clad hall above with leaning ends and a
-    // window band, a dark flat roof. The line's end(s) stay open.
-    const top = H + 7, lean = 5;
+    if (style === 'wedge') return this._wedgeShell(parts, F, T, o, wA, wB, opts, { H, g, hw, fy, low, box, d0, d1 });
+
+    // 'building', after the Jasná funitel station: a stone ground floor (windows, a door under a canopy)
+    // up to the deck; above it the hall, its lower part one long window band with mullions and its upper
+    // part clad in the lift's colour in panels; the end where the line leaves leans out over it, and a
+    // dark flat roof with a coloured fascia. Along one side a railed gallery at deck level, and at the
+    // back a darker control block standing above the roof with its antennas.
+    const top = Math.max(H + 7, fy + 12), lean = 5;
     const bw0 = opts.joint === 'front' ? wA : wA + (opts.front ? 4 : 1), bw1 = opts.joint === 'back' ? wB : wB - (opts.back ? 4 : 3);
     const leanF = opts.joint === 'front' ? 0 : lean + 2, leanB = opts.joint === 'back' ? 0 : (opts.back ? lean : 0) + 2;
     box('stone', -(hw - 1), hw - 1, low, fy - 0.8, bw0 + 1, bw1 - 1);
+    const band = fy + (top - fy) * 0.55;                                       // top of the window band
+    const along = (w0, w1, y0, y1, w) => y0 + (y1 - y0) * ((w - w0) / (w1 - w0));   // a leaning end's edge
     for (const sx of [-1, 1]) {
-      for (let w = bw0 + 4; w < bw1 - 4; w += 5) box('glassy', sx * (hw - 1.1), sx * (hw - 0.8), 1.2, Math.max(2, fy - 3), w, w + 2.6);
-      // clad side walls: trapezoids, the top edge longer than the bottom (the ends lean outward)
+      for (let w = bw0 + 4; w < bw1 - 4; w += 4) box('glassy', sx * (hw - 1.1), sx * (hw - 0.8), 1.2, Math.max(2, fy - 3), w, w + 2.2);   // ground-floor windows
+      // the hall's side wall: a trapezoid (the ends lean outward), cladding over the window band
       this._prism(parts, 'accent', F, o, sx > 0 ? hw - 0.6 : -hw, sx > 0 ? hw : -hw + 0.6,
-        [[bw0, fy - 1], [bw1, fy - 1], [bw1 + leanB, top], [bw0 - leanF, top]]);
-      const g0 = fy + 1.8, g1 = Math.min(top - 2.2, fy + 1.8 + (top - fy) * 0.5);
-      box('glass', sx * hw, sx * (hw + 0.35), g0, g1, bw0 + 1, bw1 - 1);
-      for (let w = bw0 + 1; w <= bw1 - 1; w += 3.2) box('dark', sx * hw, sx * (hw + 0.45), g0, g1, w - 0.15, w + 0.15);
-      box('dark', sx * hw, sx * (hw + 0.45), g0 - 0.25, g0 + 0.05, bw0 + 1, bw1 - 1);
-      box('dark', sx * hw, sx * (hw + 0.45), g1 - 0.05, g1 + 0.25, bw0 + 1, bw1 - 1);
+        [[bw0 - leanF * ((band - fy + 1) / (top - fy + 1)), band], [bw1 + leanB * ((band - fy + 1) / (top - fy + 1)), band], [bw1 + leanB, top], [bw0 - leanF, top]]);
+      box('glass', sx * (hw - 0.4), sx * hw, fy + 0.4, band, bw0 + 1, bw1 - 1);                                  // the window band
+      for (let w = bw0 + 1; w <= bw1 - 1; w += 2.6) box('dark', sx * (hw - 0.05), sx * (hw + 0.3), fy + 0.4, band, w - 0.12, w + 0.12);   // mullions
+      for (const y of [fy + 0.4, (fy + band) / 2, band]) box('dark', sx * (hw - 0.05), sx * (hw + 0.3), y - 0.12, y + 0.12, bw0 + 1, bw1 - 1);   // transoms
+      for (let y = band + 1.6; y < top - 0.5; y += 1.6) box('dark', sx * hw, sx * (hw + 0.08), y - 0.04, y + 0.04, bw0 + 1, bw1 - 1);   // cladding panel joints
+      for (let w = bw0 + 3; w < bw1 - 1; w += 3.2) box('dark', sx * hw, sx * (hw + 0.08), band, top - 0.2, w - 0.04, w + 0.04);
+      // leaning corner posts at the line end
+      if (opts.joint !== 'front') this._bar(parts, 'accent', F, [sx * (hw - 0.3), fy - 1, o * bw0], [sx * (hw - 0.3), top, o * (bw0 - leanF)], 0.7, 0.9);
     }
+    // the lintel over the opening where the line leaves, leaning with the end
+    if (opts.joint !== 'front') this._prism(parts, 'accent', F, o, -hw, hw, [[bw0 - leanF * 0.7, top - 3.2], [bw0 - leanF * 0.7 + 1.2, top - 3.2], [bw0 - leanF + 1.2, top], [bw0 - leanF, top]]);
     box('roof', -hw - 0.6, hw + 0.6, top, top + 0.9, bw0 - leanF - 0.6, bw1 + leanB + 0.6);
     box('accent', -hw - 0.7, hw + 0.7, top - 0.5, top, bw0 - leanF - 0.7, bw1 + leanB + 0.7);
+    // the back: a closed wall leaning a little, clad like the sides
     if (!opts.back) this._prism(parts, 'accent', F, o, -hw, hw, [[bw1, fy - 1], [bw1 + 0.7, fy - 1], [bw1 + 2.7, top], [bw1 + 2, top]]);
+    if (opts.joint) return;                                                    // a mid-station wing: no gallery or tower
+    // gallery along one side at deck level, on brackets, railed
+    const gx = hw + 0.2, gw = 1.8;
+    box('grate', gx, gx + gw, fy - 1.0, fy - 0.8, bw0 + 2, bw1 - 2);
+    for (let w = bw0 + 2; w <= bw1 - 2; w += 4) {
+      this._strut(parts, 'galv', F, [gx + gw, fy - 0.8, o * w], [gx + gw, fy + 0.3, o * w], 0.08);
+      this._strut(parts, 'galv', F, [gx, fy - 3, o * w], [gx + gw, fy - 0.95, o * w], 0.12);
+    }
+    this._strut(parts, 'galv', F, [gx + gw, fy + 0.3, o * (bw0 + 2)], [gx + gw, fy + 0.3, o * (bw1 - 2)], 0.08);
+    // control block at the back, darker, above the roof, with a window band and antennas
+    const cx = -hw * 0.4, cw2 = hw * 0.55, cb0 = bw1 - 11, cb1 = bw1 - 1;
+    box('roof', cx - cw2, cx + cw2, top + 0.9, top + 5.5, cb0, cb1);
+    box('glass', cx - cw2 - 0.05, cx + cw2 + 0.05, top + 2.3, top + 4.3, cb0 + 0.6, cb1 - 0.6);
+    box('dark', cx - cw2 - 0.4, cx + cw2 + 0.4, top + 5.5, top + 5.9, cb0 - 0.4, cb1 + 0.4);
+    for (const dx of [-cw2 * 0.5, cw2 * 0.4]) this._strut(parts, 'galv', F, [cx + dx, top + 5.9, o * (cb0 + 3)], [cx + dx, top + 10.5, o * (cb0 + 3)], 0.14);
     // entrance: a canopy over a door in the stone floor
-    if (opts.joint === 'back') return;
     box('dark', hw - 0.9, hw - 0.5, 0, 3.2, bw1 - 9, bw1 - 5);
     box('roof', hw - 0.5, hw + 3, 3.4, 3.8, bw1 - 10, bw1 - 4);
+  },
+
+  // 'wedge', after a modern gondola station: a concrete podium (garage doors, stone panels) up to the
+  // deck, the hall above all glass with mullions under one big roof plane that rises towards the line
+  // and overhangs it; the glass end leans out over the line too. Low at the back.
+  _wedgeShell(parts, F, T, o, wA, wB, opts, c) {
+    const { H, g, hw, fy, low, box } = c;
+    const bw0 = opts.joint === 'front' ? wA : wA + (opts.front ? 4 : 1), bw1 = opts.joint === 'back' ? wB : wB - (opts.back ? 4 : 3);
+    const hiF = opts.joint === 'front' ? 0 : 1;                                // a mid-station's second wing stays low at the joint
+    const topF = Math.max(H + 10, fy + 19) * (hiF ? 1 : 0.7), topB = Math.max(H + 3, fy + 7);
+    const leanF = opts.joint === 'front' ? 0 : 6;
+    const roofAt = (w) => topF + (topB - topF) * ((w - (bw0 - leanF)) / (bw1 - (bw0 - leanF)));
+    // podium
+    box('concrete', -(hw - 1), hw - 1, low, fy - 0.8, bw0 + 1, bw1 - 1);
+    for (const sx of [-1, 1]) for (let w = bw0 + 5, k = 0; w < bw1 - 5; w += 5, k++) {
+      box(k % 3 === 2 ? 'stone' : 'dark', sx * (hw - 1.1), sx * (hw - 0.8), 0.3, Math.min(fy - 1.5, 3.8), w, w + 3.8);   // garage doors / stone panels
+    }
+    // glass side walls under the sloping roof, the line end leaning out
+    for (const sx of [-1, 1]) {
+      this._prism(parts, 'glass', F, o, sx > 0 ? hw - 0.3 : -hw, sx > 0 ? hw : -hw + 0.3,
+        [[bw0, fy - 0.8], [bw1, fy - 0.8], [bw1, roofAt(bw1)], [bw0 - leanF, roofAt(bw0 - leanF)]]);
+      for (let w = bw0; w <= bw1; w += 3) {                                     // mullions up to the roof
+        const w2 = w === bw0 ? bw0 - leanF : w;
+        this._bar(parts, 'dark', F, [sx * hw, fy - 0.8, o * w], [sx * hw, roofAt(w2) - 0.2, o * w2], 0.22, 0.22);
+      }
+      for (const f of [0.33, 0.66]) {                                            // transoms
+        const yA = fy + (roofAt(bw0) - fy) * f, yB = fy + (roofAt(bw1) - fy) * f;
+        this._bar(parts, 'dark', F, [sx * hw, yA, o * bw0], [sx * hw, yB, o * bw1], 0.18, 0.18);
+      }
+      this._bar(parts, 'concrete', F, [sx * (hw - 0.4), fy - 0.8, o * bw0], [sx * (hw - 0.4), roofAt(bw0 - leanF), o * (bw0 - leanF)], 0.8, 1.0);   // leaning edge fin
+    }
+    // the roof plane: a thick slab rising towards the line, overhanging the open end
+    const r0 = bw0 - leanF - 4, r1 = bw1 + 1.5;
+    this._prism(parts, 'roof', F, o, -hw - 1.2, hw + 1.2, [[r0, roofAt(r0)], [r1, roofAt(r1)], [r1, roofAt(r1) + 1.1], [r0, roofAt(r0) + 1.1]]);
+    this._prism(parts, 'accent', F, o, -hw - 1.25, hw + 1.25, [[r0 - 0.1, roofAt(r0) - 0.1], [r0 + 0.6, roofAt(r0 + 0.6) - 0.1], [r0 + 0.6, roofAt(r0 + 0.6) + 1.2], [r0 - 0.1, roofAt(r0) + 1.2]]);
+    // the back wall: concrete, closed
+    if (!opts.back) box('concrete', -hw, hw, fy - 0.8, roofAt(bw1), bw1 - 0.6, bw1);
+    if (opts.joint) return;
+    // a stair up to the deck outside, and a small terrace at the back
+    const steps = Math.max(1, Math.ceil(fy / 0.55)), rise = fy / steps;
+    for (let k = 0; k < steps; k++) box('concrete', -(hw + 0.2), -(hw + 3.2), low, rise * (k + 1), bw1 - 4 - 0.9 * (k + 1), bw1 - 4 - 0.9 * k);
   },
 
   // station hall: plinth, columns, glass side walls (+ an end wall at `endWall` = ±1), fascia, gabled roof
