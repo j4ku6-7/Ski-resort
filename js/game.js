@@ -1698,8 +1698,9 @@ const Game = {
       }
     }
     if (T.kind === 'tram') {
-      // jig-back: the cabin leaves the valley once per round trip
-      while (l.clock >= l.next) { l.next += Lifts.interval(l); load(); }
+      // jig-back: the two cabins take turns: every trip one leaves the valley with the queue while the
+      // other leaves the top with those riding down
+      while (l.clock >= l.next) { l.next += Lifts.interval(l); l.trips = (l.trips || 0) + 1; load(); }
     } else {
       const sp = v * Lifts.interval(l);
       l.dist += v * dt;
@@ -2435,8 +2436,10 @@ const Game = {
       const T = l.T, L = l.upPath.length, { ux, uz, px, pz } = l.dir, v = Lifts.speed(l);
       col = Lifts.colorOf(l);
       if (T.kind === 'tram') {
-        // cabin A on the uphill track, cabin B mirrored on the other one
-        const tUp = L / v, period = Lifts.interval(l), ph = (l.clock - (l.next - period) + period) % period;
+        // cabin A on the uphill track, cabin B mirrored on the other one; they leave the valley in turn
+        // (A on even trips, B on odd ones), so A's phase in its round trip is one or two trips' worth
+        const tUp = L / v, half = Lifts.interval(l), period = 2 * half, k = l.trips || 0;
+        const ph = ((l.clock - (l.next - half) + ((k + 1) % 2) * half) % period + period) % period;
         const d = ph < tUp ? ph * v : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - (ph - tUp - T.dwell) * v : 0;
         let p = l.upPath.at(d, TMP); putCar('tram', p.x, p.y, p.z, l.quat);
         p = l.downPath.at(d, TMP); putCar('tram', p.x, p.y, p.z, l.quatDown);

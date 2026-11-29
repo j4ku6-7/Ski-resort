@@ -64,7 +64,7 @@ To move a save without the server:
    | 10-person gondola | 3 600/h | 6 m/s | panoramic cabins |
    | Funitel | 4 800/h | 7 m/s | wide cabins on twin ropes, very stable |
    | 3S tricable gondola | 4 800/h | 7.5 m/s | spans of several km, only a few huge pylons (see below) |
-   | Aerial tramway | about 400/h | 10 m/s | two shuttling cabins, very few towers, spans cliffs |
+   | Aerial tramway | about 800/h | 10 m/s | two shuttling cabins taking turns (one leaves the valley as the other leaves the top), very few towers, spans cliffs |
 
    **Pylons:** tick *Place pylons myself* in the lift picker, or press *Edit pylons* in a lift's panel. Click the lift line to add a pylon, drag pylons along the line, use `+`/`−` to change their height (Shift = 5 m steps) and `Del` to remove one. Taller pylons cost more. The rope is coloured by the safety check: green is fine, orange is tight, red means carriers hit the snow, and yellow means chairs hang too high above the ground to evacuate. Spans that are too long are flagged as well. A lift that fails inspection stays closed. Press Done to pay for the changes (removed pylons are refunded at 50%), or Cancel to revert. Placing pylons yourself is often cheaper than the automatic layout. The editor flies the camera to a side view of the lift and opens a **side-view profile** along the bottom of the screen, with the vertical scale stretched so every pylon is visible. Click it to add a pylon at that height, drag a pylon left/right to move it or up/down to change its height, and right-click to remove it.
 

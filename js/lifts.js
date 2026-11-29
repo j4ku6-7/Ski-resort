@@ -183,7 +183,8 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vec
 const Lifts = {
   speed(l) { return l.T.speed * l.opt.speed; },
   interval(l) {
-    if (l.T.kind === 'tram') return 2 * ((l.upPath ? l.upPath.length : l.len) / this.speed(l) + l.T.dwell);
+    // jig-back: the two cabins shuttle in turn, so one leaves the valley every one-way trip plus a dwell
+    if (l.T.kind === 'tram') return (l.upPath ? l.upPath.length : l.len) / this.speed(l) + l.T.dwell;
     // the carriers sit at a fixed spacing on the rope, so a slower rope sends them out less often
     return l.T.interval / (l.opt.density * l.opt.speed);
   },
