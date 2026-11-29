@@ -99,6 +99,8 @@ To move a save without the server:
 
    **Connections:** the **Connections** box in a lift's panel lists what each station is joined to: pistes that start or end there, other lifts, the lodge or village, and footpaths. **🥾 Add a footpath** joins the station to any piste point, lodge or station within 220 m. **✕** removes a footpath, and **unhook** cuts a piste 30 m out from the station so it no longer starts or ends there (join it elsewhere with a footpath).
 
+   **Pistes join back up:** a lift station, footpath, restaurant or another run attached to the middle of a piste cuts it in two at a junction. When the last of them is removed, the two halves become one run again (also when a save loads).
+
    **Mid-stations and angle stations** (detachable chairs, gondolas, 3S and aerial tramways):
    - *Add a station on this line* in the lift panel, then click the line, places an intermediate station where skiers can get on and off, or stay on and ride through.
    - Starting a new lift of the same type at the top of an existing one, or ending one at its bottom, continues the line through an **angle station**, which can turn it by up to 90°. The shared building saves 40% of a terminal.

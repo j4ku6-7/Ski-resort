@@ -401,6 +401,33 @@ const Net = {
       this.unlinkNode(n);
       this.group.remove(n.vis); return false;
     });
+    // a junction left with nothing on it (no lift, footpath, restaurant or other run) joins its piste
+    // back into one run
+    for (const n of [...this.nodes]) if (this.nodes.includes(n)) this.mergeAt(n);
+  },
+  mergeAt(n) {
+    if (n.base || n.food || n.lifts.length || n.links.length || n.runs.length !== 2) return null;
+    const r1 = n.runs.find((r) => r.b === n), r2 = n.runs.find((r) => r.a === n);
+    if (!r1 || !r2 || r1 === r2 || r1.piste !== r2.piste || !!r1.planned !== !!r2.planned || r1.a === r2.b) return null;
+    const dense = r1.dense.concat(r2.dense.slice(1)), L1 = r1.len;
+    const sub = (pts) => pts.filter((_, k) => k % 3 === 0 || k === pts.length - 1).map((p) => ({ x: p.x, z: p.z }));
+    for (const r of [r1, r2]) {
+      this.runs.splice(this.runs.indexOf(r), 1);
+      r.a.runs = r.a.runs.filter((x) => x !== r); r.b.runs = r.b.runs.filter((x) => x !== r);
+      this.group.remove(r.vis); disposeGroup(r.vis); r.label.remove();
+    }
+    const m = this.addRunEdge({ a: r1.a, b: r2.b, dense, drop: r1.a.y - r2.b.y, cost: (r1.cost || 0) + (r2.cost || 0), points: sub(dense),
+      diff: Math.max(r1.diff, r2.diff), maxG: Math.max(r1.maxG || 0, r2.maxG || 0), gradeDeg: r1.gradeDeg || r2.gradeDeg, cross: Math.max(r1.cross || 0, r2.cross || 0),
+      piste: r1.piste, planned: r1.planned });
+    for (const sk of Game.skiers) {                  // skiers on either half carry on along the whole run
+      if (sk.edge === r1) sk.edge = m;
+      else if (sk.edge === r2) { sk.edge = m; sk.d += L1; }
+      if (sk.node === n && !sk.edge) sk.node = m.b;   // anyone standing at the junction goes on down
+    }
+    this.nodes = this.nodes.filter((x) => x !== n);
+    this.group.remove(n.vis);
+    this.version++;
+    return m;
   },
 
   // section: part of a bent line (a curve pylon at one end), which may be shorter and flatter
@@ -743,6 +770,7 @@ const Net = {
     this.group.remove(n.vis); disposeGroup(n.vis);
     if (n.runs.length || n.lifts.length) { n.vis = makeNodeVisual(n); this.group.add(n.vis); }
     else { this.nodes = this.nodes.filter((x) => x !== n); this.unlinkNode(n); }
+    this.pruneNodes();                               // its junction on a piste may be free now
     this.version++;
   },
 
