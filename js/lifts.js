@@ -35,7 +35,7 @@ const LIFT_TYPES = {
     maxSpan: 150, maxTowerH: 18,
     speed: 3, interval: 4.5, seats: 2, minLen: 100, maxLen: 1500, minVert: 10, maxGrade: 0.6,
     baseCost: 30000, perM: 45, towerCost: 3000, opBase: 1200, opPerM: 0.8, cold: 1.2,
-    gauge: 4.5, towerGap: 100, towerH: 9, maxClear: 12, sag: 0.008, comfort: -1, beginnerPenalty: 5, station: 0x7c8794, color: 0x9aa3ad,
+    gauge: 1.25, towerGap: 100, towerH: 7, maxClear: 9, stem: [0.45, 0.3], sag: 0.008, comfort: -1, beginnerPenalty: 5, station: 0x7c8794, color: 0x9aa3ad,
     desc: 'A cheap surface lift that drags skiers uphill. Beginners hate it, and slopes are limited to 60%.',
   },
   poma: {
@@ -43,14 +43,14 @@ const LIFT_TYPES = {
     maxSpan: 140, maxTowerH: 16,
     speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
-    gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
+    gauge: 1.25, towerGap: 90, towerH: 6, maxClear: 9, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
   },  poma2: {
     name: 'Dual Poma (twin button lift)', icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual', 'pomaDip'], dual: true,
     maxSpan: 140, maxTowerH: 16,
     speed: 3, interval: 3.5, seats: 2, minLen: 80, maxLen: 1200, minVert: 8, maxGrade: 0.55,
     baseCost: 42000, perM: 62, towerCost: 4200, opBase: 1700, opPerM: 1.1, cold: 1.2,
-    gauge: 3.2, ropes: [0, 4.0], returnRise: 0, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
+    gauge: 1.2, ropes: [0, 0.6], returnRise: 0, towerGap: 90, towerH: 6, maxClear: 9, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'Two Poma lines side by side on shared pylons: one platter on each, twice the capacity of a single Poma for less than twice the price. The uphill tracks run either side of the masts.',
   },
 
@@ -59,7 +59,7 @@ const LIFT_TYPES = {
     maxSpan: 300, maxTowerH: 40,
     speed: 2.3, interval: 5.5, seats: 2, minLen: 150, maxLen: 2200, minVert: 20,
     baseCost: 40000, perM: 45, towerCost: 6000, opBase: 1500, opPerM: 1.0, cold: 1,
-    gauge: 4.6, towerGap: 95, towerH: 10, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x8a96a3, color: 0x9aa3ad,
+    gauge: 1.8, towerGap: 95, towerH: 10, stem: [0.6, 0.4], armH: 0.5, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x8a96a3, color: 0x9aa3ad,
     desc: 'Fixed-grip double chair. Cheap but slow; long rides get cold.',
   },
   chair4: {
@@ -67,7 +67,7 @@ const LIFT_TYPES = {
     maxSpan: 350, maxTowerH: 45,
     speed: 5, interval: 6, seats: 4, minLen: 150, maxLen: 3000, minVert: 20,
     baseCost: 120000, perM: 70, towerCost: 9000, opBase: 3000, opPerM: 1.6, cold: 1,
-    gauge: 6.5, towerGap: 120, towerH: 11, hang: 3.7, maxClear: 50, sag: 0.02, comfort: 1, station: 0x4f6d8f, color: 0x3d6fb6,
+    gauge: 2.5, towerGap: 120, towerH: 12, stem: [1.2, 0.8], armH: 0.8, hang: 3.7, maxClear: 50, sag: 0.02, comfort: 1, station: 0x4f6d8f, color: 0x3d6fb6,
     desc: 'High-speed chairs that slow down in the stations. The workhorse lift.',
   },
   chair6: {
@@ -75,7 +75,7 @@ const LIFT_TYPES = {
     maxSpan: 350, maxTowerH: 45,
     speed: 5, interval: 5.4, seats: 6, minLen: 150, maxLen: 3200, minVert: 20,
     baseCost: 200000, perM: 90, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0.3,
-    gauge: 8.5, towerGap: 125, towerH: 11.5, hang: 3.7, maxClear: 55, sag: 0.02, comfort: 2, station: 0x2f6bb3, color: 0x2b2f35,
+    gauge: 2.9, towerGap: 125, towerH: 13, stem: [1.2, 0.8], armH: 1.15, hang: 3.7, maxClear: 55, sag: 0.02, comfort: 2, station: 0x2f6bb3, color: 0x2b2f35,
     desc: 'High capacity, with weather bubbles and heated seats.',
   },
   gondola6: {
@@ -83,7 +83,7 @@ const LIFT_TYPES = {
     maxSpan: 500, maxTowerH: 60,
     speed: 5, interval: 9, seats: 6, minLen: 300, maxLen: 5000, minVert: 30,
     baseCost: 190000, perM: 100, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0,
-    gauge: 5.5, towerGap: 200, towerH: 12, hang: 3.6, maxClear: 85, sag: 0.025, comfort: 2, station: 0x3c8d5a, color: 0x2e9e5b,
+    gauge: 2.9, towerGap: 200, towerH: 14, stem: [1.5, 1.0], armH: 1.0, hang: 3.6, maxClear: 85, sag: 0.025, comfort: 2, station: 0x3c8d5a, color: 0x2e9e5b,
     desc: 'Compact enclosed cabins. A cheaper gondola for medium-length lifts.',
   },
   gondola: {
@@ -91,7 +91,7 @@ const LIFT_TYPES = {
     maxSpan: 600, maxTowerH: 65,
     speed: 6, interval: 10, seats: 8, minLen: 300, maxLen: 6000, minVert: 30,
     baseCost: 250000, perM: 120, towerCost: 15000, opBase: 6000, opPerM: 2.5, cold: 0,
-    gauge: 6, towerGap: 220, towerH: 13, hang: 3.9, maxClear: 90, sag: 0.025, comfort: 3, station: 0xb83a32, color: 0xc0392b,
+    gauge: 3.0, towerGap: 220, towerH: 15, stem: [1.5, 1.0], armH: 1.0, hang: 3.9, maxClear: 90, sag: 0.025, comfort: 3, station: 0xb83a32, color: 0xc0392b,
     desc: 'Enclosed cabins for long lifts from the valley. Warm and comfortable.',
   },
   gondola10: {
@@ -99,7 +99,7 @@ const LIFT_TYPES = {
     maxSpan: 650, maxTowerH: 70,
     speed: 6, interval: 10, seats: 10, minLen: 300, maxLen: 6500, minVert: 30,
     baseCost: 330000, perM: 140, towerCost: 18000, opBase: 7000, opPerM: 2.8, cold: 0,
-    gauge: 6.8, towerGap: 230, towerH: 14, hang: 4.3, maxClear: 95, sag: 0.025, comfort: 4, station: 0x24476b, color: 0xf0f0f0,
+    gauge: 3.1, towerGap: 230, towerH: 16, stem: [1.5, 1.0], armH: 1.05, hang: 4.3, maxClear: 95, sag: 0.025, comfort: 4, station: 0x24476b, color: 0xf0f0f0,
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
@@ -107,7 +107,7 @@ const LIFT_TYPES = {
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
-    gauge: 9, towerGap: 380, towerH: 22, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
+    gauge: 3.6, towerGap: 380, towerH: 20, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
     desc: 'Each cabin hangs between two ropes 3.2 m apart, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
   },
   gondola3s: {
@@ -118,7 +118,7 @@ const LIFT_TYPES = {
     maxSpan: 3000, maxTowerH: 150,
     speed: 7.5, interval: 24, seats: 32, minLen: 800, maxLen: 8000, minVert: 80,
     baseCost: 1500000, perM: 320, towerCost: 220000, opBase: 15000, opPerM: 4.5, cold: 0,
-    gauge: 11, towerGap: 1200, towerH: 48, hang: 5.3, maxClear: Infinity, sag: 0.012, comfort: 6, station: 0x1f2f3f, color: 0xd8202a,
+    gauge: 5.8, towerGap: 1200, towerH: 35, hang: 5.3, maxClear: Infinity, sag: 0.012, comfort: 6, station: 0x1f2f3f, color: 0xd8202a,
     desc: 'Two track ropes per direction carry the cabins, a haul rope pulls them: kilometre-long spans with only a few huge pylons, 32 people per cabin.',
   },
   tram: {
@@ -131,10 +131,10 @@ const LIFT_TYPES = {
   },
 };
 const LIFT_ALIASES = { chair: 'chair4' };   // saves from before the lift overhaul
-const POMA_RISE = 3;                         // a Poma's return rope runs this much higher on its pylons
+const POMA_RISE = 1.5;                         // a Poma's return rope runs this much higher on its pylons
 // a Poma pylon's wheels: radius, half the spacing along the rope, and how far each one deflects it
-const POMA_WHEEL = { R: 0.85, d: 1.15, e: 0.3 };
-const POMA_STATION_H = 7;                    // rope height at a Poma station (the photos' stations are low)
+const POMA_WHEEL = { R: 0.5, d: 0.7, e: 0.18 };
+const POMA_STATION_H = 5;                    // rope height at a Poma station (the photos' stations are low)
 const POMA_RELAX = 35;                       // near a station the rope may come down to it
 const CS = 1;                               // carriers drawn at real size (was 3.5x for the map); everything else follows
 const MAX_BEND = 4.5;                       // max rope deflection per sheave, degrees (inspection rule)
@@ -272,7 +272,7 @@ const Lifts = {
     const SH = this.stationH(T), prof = [{ s: 0, y: ya + SH }, { s: hl, y: yb + SH }];   // the rope at the stations
     const approach = SH < H ? 45 : 0;                // where the rope comes down into a low station
     // surface lifts: the rope stays above the riders' heads (they're drawn at map scale too)
-    const minClear = T.kind === 'surface' ? 6.5 : this.hangOf(T) + 3;          // a T-bar's rope ~6 m over the riders' track
+    const minClear = T.kind === 'surface' ? 4.5 : this.hangOf(T) + 3;          // a T-bar's rope ~4.5-7 m over the riders' track
     const cy = (p, q, s) => {
       const span = q.s - p.s, u = (s - p.s) / span;
       return p.y + (q.y - p.y) * u - 4 * T.sag * span * u * (1 - u);
@@ -301,7 +301,7 @@ const Lifts = {
     const n = Math.floor(hl / T.towerGap);
     for (let k = 1; k <= n; k++) { const s = (hl * k) / (n + 1); prof.push({ s, y: ground(s) + H }); }
     prof.sort((p, q) => p.s - q.s);
-    for (let iter = 0; iter < 80; iter++) {
+    for (let iter = 0; iter < 300; iter++) {
       let low = null, lack = 0, high = null, highC = T.maxClear;
       for (let i = 0; i < prof.length - 1; i++) {
         const p = prof[i], q = prof[i + 1];
@@ -352,7 +352,7 @@ const Lifts = {
   // spans straight over the terrain pylons. No sheave trains: each pylon draws its own wheels.
   pomaProfile(T, a, ya, b, yb, custom) {
     const hl = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / hl, uz = (b.z - a.z) / hl;
-    const ground = (s) => Terrain.height(a.x + ux * s, a.z + uz * s), H = T.towerH, minClear = 9.5;
+    const ground = (s) => Terrain.height(a.x + ux * s, a.z + uz * s), H = T.towerH, minClear = 4.5;
     const cy = (p, q, s) => { const span = q.s - p.s, u = (s - p.s) / span; return p.y + (q.y - p.y) * u - 4 * T.sag * span * u * (1 - u); };
     // a station end brings the rope down low; a curve pylon (a bent line) keeps it at pylon height
     const isBend = (n) => !!(n && n.lifts && this.bendAt(n)), bA = isBend(a), bB = isBend(b);
@@ -367,7 +367,7 @@ const Lifts = {
       const n = Math.floor(hl / T.towerGap);
       for (let k = 1; k <= n; k++) { const s = (hl * k) / (n + 1); prof.push({ s, y: ground(s) + H }); }
       prof.sort((p, q) => p.s - q.s);
-      for (let iter = 0; iter < 80; iter++) {
+      for (let iter = 0; iter < 300; iter++) {
         let low = null, lowC = minClear, high = null, highC = T.maxClear, long = null;
         for (let i = 0; i < prof.length - 1; i++) {
           const p = prof[i], q = prof[i + 1];
@@ -555,7 +555,7 @@ const Lifts = {
         const y = P.cableY(p, q, s), g = P.ground(s), clear = y - hang - g;
         let st;
         if (P.relax && (s < P.relax[0] || s > P.hl - P.relax[1])) st = 'ok';           // coming down into a Poma station
-        else if (T.kind === 'surface') st = clear < 5 ? 'hit' : clear > T.maxClear ? 'high' : 'ok';   // real riders are 1.7 m tall
+        else if (T.kind === 'surface') st = clear < 3.5 ? 'hit' : clear > T.maxClear ? 'high' : 'ok';   // real riders are 1.7 m tall
         else st = clear < 1 ? 'hit' : clear < 3 ? 'low' : y - g > T.maxClear ? 'high' : 'ok';
         if (st === 'hit' && !inHit) hitRuns++;
         inHit = st === 'hit';
@@ -1301,8 +1301,9 @@ const Lifts = {
     // that flare outwards from the crossarm, two thin posts and knee brackets under the beam ends.
     const head = (M, Hh, key = 'galv') => {
       const xr = T.gauge + ext, yA = Hh + 0.8;                                                 // rope x, crossarm top
-      this._box(parts, key, M, (xr + 0.4) * 2, 1.2 * kk, 1.3 * kk, 0, Hh + 0.2 + 0.6 * (1 - kk), 0);   // crossarm
-      this._cyl(parts, key, M, 1.1 * kk, 1.1 * kk, 2.2 * kk, 0, Hh - 0.9 * kk, 0, 16);             // head cap on the tube
+      const ah = T.armH || 1.2 * kk, capR = T.stem ? T.stem[1] / 2 + 0.08 : 1.1 * kk;
+      this._box(parts, key, M, (xr + 0.35) * 2, ah, Math.max(0.5, ah * 1.05), 0, Hh + 0.8 - ah / 2, 0);   // crossarm box (cross-arm width ~ rope spacing)
+      this._cyl(parts, key, M, capR, capR, 2.2 * kk, 0, Hh - 0.9 * kk, 0, 16);                     // head cap on the tube
       const ropeUp = Hh + (ropeTop - H);                                                       // rope height in this frame
       if (T.saddles) {
         // 3S: the carriages roll over the saddles, so nothing may stand above the track ropes. Railed
@@ -1364,7 +1365,7 @@ const Lifts = {
     } else if (p.ypair) {
       // Y-pylon: one foundation and trunk, two standard pylon branches splayed along the line, each with a head
       // the fork height comes from the pylon's own height, so both branches start from the same fork
-      const yh = p.yH || H, hf = Math.max(3, Math.min(yh * 0.3, 14)), rb = (1.5 + yh * 0.018) * kk;
+      const yh = p.yH || H, hf = Math.max(3, Math.min(yh * 0.3, 14)), rb = T.stem ? T.stem[0] / 2 : (1.5 + yh * 0.018) * kk;
       // a leaning Y: the trunk is rotated about the foot, so the fork sits off the foot along the line
       const fz = p.yShift && p.yH ? (p.yShift * hf) / p.yH : 0, Lt = Math.hypot(hf, fz);
       const FT = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(fz, hf)));
@@ -1378,18 +1379,18 @@ const Lifts = {
       // each branch is a straight pylon rotated about the fork towards its head
       const hb = Math.max(1, H - hf), db = dz - fz, Lb = Math.hypot(hb, db);
       const FB = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, hf, fz)).multiply(new THREE.Matrix4().makeRotationX(Math.atan2(db, hb)));
-      this._cyl(parts, 'galv', FB, 0.85 * kk, 1.1 * kk, Lb - 0.4, 0, 0, 0, 18);                            // branch tube
+      this._cyl(parts, 'galv', FB, T.stem ? T.stem[1] / 2 : 0.85 * kk, T.stem ? T.stem[0] / 2.4 : 1.1 * kk, Lb - 0.4, 0, 0, 0, 18);                            // branch tube
       // the head on each branch stays level: both heads carry the same rope through one sheave train
       head(F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, dz)), H);
     } else if (style === 'mgd') {
-      const rb = (1.25 + H * 0.018) * kk, rt = 0.85 * kk;
+      const rb = T.stem ? T.stem[0] / 2 : (1.25 + H * 0.018) * kk, rt = T.stem ? T.stem[1] / 2 : 0.85 * kk;
       this._box(parts, 'concrete', F, 5 * kk + 0.8, 1.8, 5 * kk + 0.8, 0, 0.1, 0);              // foundation
       this._cyl(parts, 'galv', F, rb + 0.5, rb + 0.5, 0.5, 0, 0.9, 0, 20);                     // flange plate
       this._cyl(parts, 'galv', FS, rt, rb, HL - 0.6, 0, 1.4, 0, 20);                            // conical tube
       head(FS, HL);
       ladder(FS, rb, 1.5, HL - 1.5);
     } else if ((style === 'lattice' && !T.saddles) || style === 'tube') {
-      this._box(parts, 'concrete', F, 5 * kk + 0.8, 1.8, 5 * kk + 0.8, 0, 0.1, 0);
+      this._box(parts, 'concrete', F, surface ? 1.3 : 5 * kk + 0.8, surface ? 1.2 : 1.8, surface ? 1.3 : 5 * kk + 0.8, 0, 0.1, 0);
     }
     if ((p.ypair && p.type !== 'twin') || style === 'mgd' || (style === 'lattice' && !surface)) {
       // brackets from the crossarm ends out to the walkways beside the sheave trains
@@ -1443,11 +1444,12 @@ const Lifts = {
         if (tieY > 3) this._box(parts, 'steel', FS, lx * 2, 0.8, 0.9, 0, tieY, 0);
       } else this._latticePortal(parts, F, FS, yB, lx, tieY, k);
     } else {
-      const rb = surface ? 0.4 : (1.4 + HL * 0.02) * kk, rt = surface ? 0.28 : kk;
+      const rb = T.stem ? T.stem[0] / 2 : surface ? 0.22 : (1.4 + HL * 0.02) * kk, rt = T.stem ? T.stem[1] / 2 : surface ? 0.15 : kk;
       this._cyl(parts, 'steel', FS, rt, rb, HL + 0.4, 0, -0.4, 0, 12);
       if (surface) {                                                // crossarm out to both ropes, knee braces under it
-        this._box(parts, 'steel', FS, reach * 2, 0.45, 0.45, 0, HL, 0);
-        for (const sx of [-1, 1]) this._strut(parts, 'steel', FS, [0, HL - 1.6, 0], [sx * reach * 0.55, HL - 0.2, 0], 0.18);
+        const tr = T.gauge + 0.15;                                   // a narrow T-bracket just past both ropes
+        this._box(parts, 'steel', FS, tr * 2, 0.22, 0.22, 0, HL, 0);
+        for (const sx of [-1, 1]) this._strut(parts, 'steel', FS, [0, HL - 0.9, 0], [sx * tr * 0.55, HL - 0.1, 0], 0.09);
       }
       else head(FS, HL, 'steel');                                   // same crossarm + gantry as the lattice pylon
       if (!surface) for (let y = 2; y < HL - 2; y += 1.4) this._box(parts, 'dark', FS, 0.6, 0.08, 0.08, 0, y, rb + 0.25);
@@ -1463,12 +1465,12 @@ const Lifts = {
   //  funitelLattice Val Thorens: white four-legged lattice tower tapering upward, platform part way up
   //  funitelBox     Val Thorens: two box legs leaning together across the line, X-braced low down
   _funitelTower(parts, style, l, P, p, t, F, FS, FL, yB, topAbs, HL, ladder) {
-    const T = l.T, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), xr = T.gauge + ext + 1.6, zf = 1.2;
+    const T = l.T, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), xr = T.gauge + ext + 0.5, zf = 1.2;   // a 10-11 m span
     const K = style === 'funitelLattice' ? 'frame' : 'galv';
     const strut = (a, b, r, key = K, M = FS) => this._strut(parts, key, M, a, b, r);
     // ---- the mast ----
     if (style === 'funitel') {
-      const rb = 1.9 + HL * 0.015, rt = 1.45;                                              // a thick mast, as in the photo
+      const rb = 1.0 + HL * 0.006, rt = 0.8;                                               // a 2 m mast
       this._box(parts, 'concrete', F, 8, 1.6, 8, 0, 0, 0);
       this._cyl(parts, 'galv', FS, rt, rb, yB + 0.4, 0, -0.4, 0, 18);
       ladder(FS, rb, 1.5, yB - 0.3);
@@ -1482,7 +1484,7 @@ const Lifts = {
     } else if (style === 'funitelJasna') {
       // after the Jasná photo: the mast is about a tenth of the beam's length across, and its top flares
       // into a wedge about 4 m wide and 5 m tall that carries the middle of the beam
-      const r = 1.35 + HL * 0.006, yH = yB - 5;
+      const r = 1.0 + HL * 0.004, yH = yB - 5;                                             // a 2 m stem
       this._box(parts, 'concrete', F, 4.5, 1.6, 4.5, 0, 0, 0);
       this._cyl(parts, 'galv', FS, r + 0.35, r + 0.35, 0.5, 0, 0.8, 0, 18);                // base flange
       this._cyl(parts, 'galv', FS, r, r, yH - 1, 0, 1, 0, 18);
@@ -1632,7 +1634,7 @@ const Lifts = {
     const F = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(x, gy, z));
     const dp = P.dprof.find((q) => Math.abs(q.s - s) < 0.01), yU = p.y - gy, yD = dp ? dp.y - gy : this.pomaReturnY(P, s) - gy;
     const ups = T.dual ? [-g, g] : [-g], rets = T.dual ? [-(g + T.ropes[1]), g + T.ropes[1]] : [g], R2 = POMA_WHEEL.R * 2;
-    this._pomaMast(parts, F, (p.dip ? yU : Math.max(yU, yD)) + R2 + 1.6, p.dip);
+    this._pomaMast(parts, F, (p.dip ? yU : Math.max(yU, yD)) + R2 + 0.9, p.dip);
     // the wheels in this pylon's frame: z along the line from the foot, y up from the ground
     const local = (q, mode) => this.pomaWheels(q, mode).map((w) => ({ z: w.s - s, y: w.y - gy }));
     if (T.dual) return this._pomaDualPylon(parts, F, ups, rets, yU, yD, local(p), p.dip ? null : local(dp || { s, y: yD + gy }, 'support'));
@@ -1647,8 +1649,8 @@ const Lifts = {
   // the uphill ropes only, one hold-down wheel each.
   _pomaDualPylon(parts, F, ups, rets, yU, yD, wU, wD) {
     const R = POMA_WHEEL.R, all = wD ? [...wU, ...wD] : wU;
-    const yB = Math.max(...all.map((w) => w.y)) + R + 1.0, xr = Math.max(...(wD ? rets : ups).map(Math.abs)) + 0.9;
-    const rb = 0.42, rt = 0.3, y1 = yB * 0.62, y2 = yB * 0.7;
+    const yB = Math.max(...all.map((w) => w.y)) + R + 1.0, xr = Math.max(...(wD ? rets : ups).map(Math.abs)) + 0.35;   // a ~4 m shared cross-arm
+    const rb = 0.23, rt = 0.17, y1 = yB * 0.62, y2 = yB * 0.7;
     this._box(parts, 'concrete', F, 2.2, 1.6, 2.2, 0, -0.65, 0);
     this._cyl(parts, 'galv', F, rb, rb + 0.05, y1 + 0.4, 0, -0.4, 0, 16);                     // thick lower part
     this._cyl(parts, 'galv', F, rt, rb, y2 - y1, 0, y1, 0, 16);                               // conical step
@@ -1684,7 +1686,7 @@ const Lifts = {
   },
   // round galvanised mast with bands, a cap, a yellow number plate, a ladder and blue padding at the bottom
   _pomaMast(parts, F, top, short) {
-    const rb = short ? 0.32 : 0.4, rt = short ? 0.26 : 0.32, r = (y) => rb + (rt - rb) * (y / top);
+    const rb = short ? 0.19 : 0.23, rt = short ? 0.15 : 0.17, r = (y) => rb + (rt - rb) * (y / top);   // 0.3-0.45 m steel tube
     this._box(parts, 'concrete', F, 2, 1.6, 2, 0, -0.65, 0);
     this._cyl(parts, 'galv', F, rt, rb, top + 0.4, 0, -0.4, 0, 16);
     for (let y = 3; y < top - 1; y += 2.6) this._cyl(parts, 'galv', F, r(y) + 0.04, r(y) + 0.04, 0.12, 0, y, 0, 16);
@@ -1788,7 +1790,7 @@ const Lifts = {
   // Half width and depth below the rope of a lift's carriers (metres, as drawn), for clearances.
   carrierExtent(T) {
     const m = T.model || '';
-    if (T.kind === 'surface') return { hw: m === 'poma' ? 1.7 : 3.2, depth: 0 };   // riders on the snow, as drawn
+    if (T.kind === 'surface') return { hw: m === 'poma' ? 0.5 : 1.0, depth: 0 };   // riders on the snow, as drawn
     const w = m.startsWith('chair') ? (+m.slice(5)) * 0.62 + 0.2
       : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, tram: 4.2 }[m] || 1.2;
     return { hw: (w / 2) * carScale(m), depth: this.hangOf(T) };

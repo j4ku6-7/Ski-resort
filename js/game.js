@@ -590,7 +590,7 @@ const Net = {
   fitRealScale() {
     const fixed = [], auto = [];
     for (const l of this.lifts) {
-      if (!l.customTowers || !l.customTowers.length || !l.issues.length || l.T.model === 'poma') continue;
+      if (!l.customTowers || !l.customTowers.length || !l.issues.length || l.T.kind === 'belt') continue;
       const orig = l.customTowers.map((t) => ({ ...t })), had = l.issues.length;
       l.customTowers = l.customTowers.map(({ wheels, ...t }) => t);
       this.rebuildLift(l);
@@ -2290,7 +2290,7 @@ const Game = {
       lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,
-      realScale: 1,                                 // carriers at real size (older saves' pylon layouts are refitted)                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
+      realScale: 2,                                 // real size and real lift dimensions (older saves' pylon layouts are refitted)                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
       runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, gradeDeg: r.gradeDeg, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined })),
       trees: Terrain.treeMask(),
       earthworks: this.earthworks,
@@ -2334,7 +2334,7 @@ const Game = {
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
     this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
-    this.rescaled = d.realScale ? { fixed: [], auto: [] } : Net.fitRealScale();
+    this.rescaled = (d.realScale || 0) >= 2 ? { fixed: [], auto: [] } : Net.fitRealScale();
     Net.pruneNodes();
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);
@@ -2455,7 +2455,7 @@ const Game = {
             const o = (k - (n - 1) / 2) * 0.62 * CS;
             putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, 0.8, s.skill);   // sitting on the chair
           } else {                                                    // same size as chair riders, on the snow
-            const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 1.5 : -1.5) : 0;   // dual Poma: one on each line
+            const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 0.45 : -0.45) : 0;   // two on a T-bar, side by side   // dual Poma: one on each line
             const x = p.x + px * o, z = p.z + pz * o;
             putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + 0.85, z, 1, s.skill);   // pulled along on the snow
           }
