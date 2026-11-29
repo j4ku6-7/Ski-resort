@@ -2441,9 +2441,11 @@ const Game = {
         const tUp = L / v, half = Lifts.interval(l), period = 2 * half, k = l.trips || 0;
         const ph = ((l.clock - (l.next - half) + ((k + 1) % 2) * half) % period + period) % period;
         const d = ph < tUp ? ph * v : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - (ph - tUp - T.dwell) * v : 0;
+        Lifts.turnWheels(l, d);                          // the haul rope moves with cabin A
         let p = l.upPath.at(d, TMP); putCar('tram', p.x, p.y, p.z, l.quat);
         p = l.downPath.at(d, TMP); putCar('tram', p.x, p.y, p.z, l.quatDown);
       } else if (T.kind === 'surface') {
+        Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
         const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? 0.8 : 0.56) * CS;   // where the rod comes out of the spring box
@@ -2469,6 +2471,7 @@ const Game = {
           }
         }
       } else if (T.model) {
+        Lifts.turnWheels(l, l.dist);
         const sp = v * Lifts.interval(l), up = l.upPath, Lr = up.length, Ld = l.downPath.length;
         const det = Lifts.detachable(T), on = (pos) => !det || l.fill == null || (pos <= l.fill && (l.drain == null || pos >= l.drain));
         for (let d = (l.dist % sp); d < Lr; d += sp) {

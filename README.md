@@ -140,6 +140,10 @@ To move a save without the server:
 
    **Morning and evening:** detachable lifts (detachable chairs, gondolas, the funitel and the 3S) keep their carriers in the bottom station overnight. In the morning they are launched one by one at their spacing, so the line fills over one round trip (guests riding down wait until the first carrier reaches the top). Towards closing the lift stops launching and takes carriers off as they come back, so the line is empty at 16:30; uphill boarding stops when that begins.
 
+   **Aerial tramway:** each cabin rides on two track ropes per direction, which rest on saddle girders on the pylons and are anchored in the stations, and is pulled by a haul rope 2 m below them, which runs on its own sheaves on the pylons and round the haul bullwheels in both stations. The cabin hangs from a long carriage rolling on the track ropes on rows of rollers and clamped to the haul rope at both ends; a tall hanger carries the cabin, wider at the top with walls leaning in to the floor, a deep window band with mullions, sliding doors in its long sides, a railed roof platform and a dark skirt.
+
+   **Turning wheels:** the sheaves on the pylons, the bullwheels in the stations and the Poma wheels turn with the rope as it moves (the tramway's with its cabins).
+
    **Leaving the station:** on chairlifts, gondolas and the funitel the rope leaves each station level with the ground, at the station's height, over two low exit pylons 24 m and 46 m out, and only then climbs to the line. A rope's sag grows with the square of its span, so short spans like these hang almost straight; full sag from about 150 m.
 
    **Station style** (detachable chairs and gondolas, in the lift panel):
