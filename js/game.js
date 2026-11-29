@@ -40,6 +40,7 @@ const MEALS = {
   lunch: { name: 'lunch', spend: 21, mins: [30, 50], happy: 12, chance: 0.92, from: 11.5, to: 13.25 },
   afternoon: { name: 'an afternoon coffee', spend: 6, mins: [15, 25], happy: 6, chance: 0.4, from: 14.25, to: 15.5 },
 };
+const PEOPLE = 3;                       // people drawn 3x real size (1.7 m -> about 5 m), so they show on the map
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
 
 // Villages: where some guests stay. One joined to the lifts and runs is where they start and end the
@@ -1480,7 +1481,7 @@ const Game = {
     for (const p of map.places) if (p.kind === 'village') Net.addNode(p.x, p.z, { base: true, village: true, name: p.name, beds: p.beds || 1 });
     this.views = map.places.filter((p) => p.kind === 'view').map((p, i) => ({ i, name: p.name, x: p.x, z: p.z, elev: p.elev }));
 
-    this.skierMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(2.6, 5, 3, 6), new THREE.MeshLambertMaterial(), MAX_SKIERS);
+    this.skierMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.3 * PEOPLE, 1.1 * PEOPLE, 3, 6), new THREE.MeshLambertMaterial(), MAX_SKIERS);
     this.skierMesh.setColorAt(0, new THREE.Color()); this.skierMesh.count = 0; this.skierMesh.frustumCulled = false;
     scene.add(this.skierMesh);
     this.carMeshes = Lifts.makeCarrierMeshes(scene);
@@ -2345,7 +2346,7 @@ const Game = {
         const p = s.edge.path.at(s.d, TMP), h = Math.hypot(p.dx, p.dz) || 1;
         const off = Math.sin(s.d / 28 + s.wig) * RUN_WIDTH * 0.33;
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
-        putSkier(x, Terrain.height(x, z) + 5.5, z, 1, s.skill);
+        putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);
       } else if (s.state === 'eat' && s.seated && s.place) {
         const p = s.place, k = s.seat;
         if (p.food) {
@@ -2353,22 +2354,22 @@ const Game = {
           if (k % 3 === 0 || (k >> 2) % (cols * rows) >= cols * rows) continue;   // some sit inside
           const c = (k >> 2) % cols, r = Math.floor(((k >> 2) % (cols * rows)) / cols);
           const lx = -T.w / 2 - 1 + 1.5 + c * 3, lz = T.d / 2 - 0.5 + r * 3, ro = p.food.rot || 0;
-          putSkier(p.x + lx * Math.cos(ro) + lz * Math.sin(ro), p.y + 3.6, p.z - lx * Math.sin(ro) + lz * Math.cos(ro), 0.8, s.skill);
+          putSkier(p.x + lx * Math.cos(ro) + lz * Math.sin(ro), p.y + 0.7 * PEOPLE, p.z - lx * Math.sin(ro) + lz * Math.cos(ro), 0.8, s.skill);
         } else {
           if (k % 2) continue;                          // half sit inside the lodge
           const a = (k % 360) * Math.PI / 180, rr = 30 + (k % 13);
-          putSkier(p.x + Math.cos(a) * rr * 0.9, Terrain.height(p.x + Math.cos(a) * rr * 0.9, p.z + Math.sin(a) * rr * 0.7) + 3.5, p.z + Math.sin(a) * rr * 0.7, 0.8, s.skill);
+          putSkier(p.x + Math.cos(a) * rr * 0.9, Terrain.height(p.x + Math.cos(a) * rr * 0.9, p.z + Math.sin(a) * rr * 0.7) + 0.6 * PEOPLE, p.z + Math.sin(a) * rr * 0.7, 0.8, s.skill);
         }
       } else if (s.state === 'free') {
         const p = s.line.path.at(s.d, TMP), h = Math.hypot(p.dx, p.dz) || 1;
         const off = Math.sin(s.d / 12 + s.wig) * 7;                          // short, quick turns
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
-        putSkier(x, Terrain.height(x, z) + 5.5, z, 1, s.skill);
+        putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);
       } else if (s.state === 'view') {
-        putSkier(s.viewAt.x, Terrain.height(s.viewAt.x, s.viewAt.z) + 4.5, s.viewAt.z, 0.9, s.skill);
+        putSkier(s.viewAt.x, Terrain.height(s.viewAt.x, s.viewAt.z) + 0.85 * PEOPLE, s.viewAt.z, 1, s.skill);
       } else if (s.state === 'walk') {
         const t = s.d / (s.walk.len || 1), x = s.walk.x + (s.walk.to.x - s.walk.x) * t, z = s.walk.z + (s.walk.to.z - s.walk.z) * t;
-        putSkier(x, Terrain.height(x, z) + 5.5, z, 1, s.skill);
+        putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);
       }
     }
     const cm = this.carMeshes, cnt = {};
@@ -2404,13 +2405,13 @@ const Game = {
           const k = Lr / (L || 1);
           for (const c of l.carriers) c.riders.forEach((s, j) => {
             const p = (j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp).at(c.d * k, TMP);
-            hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);
+            hang(p, l.quat, Terrain.height(p.x, p.z) + 0.8 * CS);
           });
           for (const r of Lifts.pomaReturning(l)) { const p = (r.line && l.downPath2 ? l.downPath2 : l.downPath).at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); }
         } else for (let d = (l.dist % sp); d < Lr; d += sp) {
           for (const [ru, rd] of l.ropeUp2 ? [[l.ropeUp, l.downPath], [l.ropeUp2, l.downPath2]] : [[l.ropeUp, l.downPath]]) {
             let p = ru.at(d, TMP);
-            hang(p, l.quat, Terrain.height(p.x, p.z) + 2.8);               // at the riders' hips
+            hang(p, l.quat, Terrain.height(p.x, p.z) + 0.8 * CS);          // at the riders' hips
             p = rd.at(d, TMP);
             hang(p, l.quatDown, p.y - box - 1.2);
           }
@@ -2428,21 +2429,21 @@ const Game = {
         c.riders.forEach((s, k) => {
           if (T.kind === 'aerial') {
             const o = (k - (n - 1) / 2) * 0.62 * CS;
-            putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, 0.55, s.skill);
+            putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, (1.6 * CS) / (1.7 * PEOPLE), s.skill);   // sitting, to the chair's scale
           } else {                                                    // same size as chair riders, on the snow
-            const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 1.5 : -1.5) : 0;   // dual Poma: one on each line
+            const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 0.43 * CS : -0.43 * CS) : 0;   // dual Poma: one on each line
             const x = p.x + px * o, z = p.z + pz * o;
-            putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + 3.1, z, 0.6, s.skill);
+            putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + 0.88 * CS, z, CS / PEOPLE, s.skill);   // to the T-bar's / platter's scale
           }
         });
       }
       if (l.downQueue && l.downQueue.length) {                    // waiting at the top to ride down
         const q = this.queueLayout(l, true);
-        l.downQueue.forEach((s, k) => { if (k < 60) { const p = this.queueSpot(q, k, QP); putSkier(p.x, Terrain.height(p.x, p.z) + 5.5, p.z, 1, s.skill); } });
+        l.downQueue.forEach((s, k) => { if (k < 60) { const p = this.queueSpot(q, k, QP); putSkier(p.x, Terrain.height(p.x, p.z) + 0.85 * PEOPLE, p.z, 1, s.skill); } });
       }
       if (l.queue.length) {
         const q = this.queueLayout(l, false);
-        l.queue.forEach((s, k) => { const p = this.queueSpot(q, k, QP); putSkier(p.x, Terrain.height(p.x, p.z) + 5.5, p.z, 1, s.skill); });
+        l.queue.forEach((s, k) => { const p = this.queueSpot(q, k, QP); putSkier(p.x, Terrain.height(p.x, p.z) + 0.85 * PEOPLE, p.z, 1, s.skill); });
       }
     }
     for (const k in cm) { cm[k].count = cnt[k]; cm[k].instanceMatrix.needsUpdate = true; if (cm[k].instanceColor) cm[k].instanceColor.needsUpdate = true; }
