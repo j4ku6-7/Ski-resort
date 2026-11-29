@@ -1525,7 +1525,8 @@ const Lifts = {
       for (let k = 1; k < segs * 4; k++) { const u = k / (segs * 4), z = -(wb + (wt - wb) * u) * 0.8 - 0.4; strut([-0.3, yB * u, z], [0.3, yB * u, z], 0.04); }
     } else if (style === 'funitelQuad') {
       // four round tubes, one at each corner: spread at the foot, parallel from the knee up to the beam
-      const ax = 2.0, az = 1.5, sp = Math.max(2.6, yB * 0.12), yK = yB * 0.42, r = 0.75;   // thick tubes, set a little wider apart
+      const ax = 2.0, az = 1.5, r = 0.75;                                    // thick tubes, set a little wider apart
+      const yK = Math.max(yB * 0.35, yB - 10), sp = Math.max(2.6, yK * 0.16);   // the straight top part is 10 m whatever the height; the rest splays
       const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
       const foot = (sx, sz) => [sx * (ax + sp), 0.2, sz * (az + sp * 0.75)], knee = (sx, sz) => [sx * ax, yK, sz * az], head = (sx, sz) => [sx * ax, yB, sz * az];
       const lerp = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
