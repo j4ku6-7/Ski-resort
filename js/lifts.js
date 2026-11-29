@@ -1851,6 +1851,55 @@ const Lifts = {
       : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, tram: 4.2 }[m] || 1.2;
     return { hw: (w / 2) * carScale(m), depth: this.hangOf(T) };
   },
+  // ---------- the carriers' garage (detachable lifts) ----------
+  // Detachable carriers are parked in a garage behind the bottom station at night, launched one by one
+  // in the morning and taken off again at closing. The fleet is what the rope carries when full.
+  detachable(T) { return T.kind === 'aerial' && T.station3d !== 'fixed'; },
+  fleetOf(l) {
+    const loop = l.upPath && l.downPath ? l.upPath.length + l.downPath.length : 2 * l.len;
+    return Math.max(1, Math.ceil(loop / (this.speed(l) * this.interval(l))));
+  },
+  carDims(model) {                                    // a carrier's drawn width (x), depth (z) and drop below the rope
+    this._dims = this._dims || {};
+    if (!this._dims[model]) {
+      const g = this.carrierGeometry(model); g.computeBoundingBox(); const b = g.boundingBox;
+      this._dims[model] = { w: b.max.x - b.min.x, d: b.max.z - b.min.z, drop: -b.min.y }; g.dispose();
+    }
+    return this._dims[model];
+  },
+  // the garage's layout in the bottom station's frame: rows of parking places across the line's axis
+  garageLayout(l) {
+    const T = l.T, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), big = T.model === 'cabin3s' || T.model === 'funitel';
+    const L = big ? 62 : T.enclosed ? 50 : 42, dims = this.carDims(T.model), fleet = this.fleetOf(l);
+    const cw = dims.w + 1.0, cd = dims.d + 1.0;
+    const across = Math.max(Math.floor((2 * (T.gauge + ext + 6) - 2) / cw), Math.min(6, Math.ceil(Math.sqrt(fleet)))), rows = Math.ceil(fleet / across);
+    const halfW = (across * cw) / 2 + 1;                 // at least as wide as the station, squarer for a big fleet
+    return { halfW, cw, cd, across, rows, fleet, w0: L - 5, len: rows * cd + 3, H: this.stationH(T) };
+  },
+  // spot k: local [x, y, w] (z = o * w)
+  garageSpot(G, k) {
+    const row = Math.floor(k / G.across), col = k % G.across;
+    return [-G.halfW + 1 + (col + 0.5) * G.cw, G.H, G.w0 + 1.5 + (row + 0.5) * G.cd];
+  },
+  _garage(parts, F, l, o) {
+    const T = l.T, G = this.garageLayout(l), { halfW, w0, len, H } = G, fy = this.deckY(T), top = H + 3.2, w1 = w0 + len;
+    const box = (key, x0, x1, y0, y1, a, b) => this._box(parts, key, F, Math.abs(x1 - x0), y1 - y0, Math.abs(b - a), (x0 + x1) / 2, (y0 + y1) / 2, o * (a + b) / 2);
+    let low = -2;                                     // the ground under the hall
+    for (const x of [-halfW, 0, halfW]) for (const w of [w0, (w0 + w1) / 2, w1]) low = Math.min(low, this._floor(F, x, o * w) - 1);
+    box('concrete', -halfW - 0.5, halfW + 0.5, low, fy - 0.8, w0, w1);                        // plinth up to the floor
+    for (const sx of [-1, 1]) {
+      box('glass', sx * halfW, sx * (halfW + 0.3), fy - 0.8, top, w0 + 0.5, w1 - 0.5);       // glazed sides: the cabins show
+      for (let w = w0 + 0.5; w <= w1 - 0.4; w += 4) box('dark', sx * halfW, sx * (halfW + 0.4), fy - 0.8, top, w - 0.15, w + 0.15);
+    }
+    box('accent', -halfW - 0.3, halfW + 0.3, fy - 0.8, top, w1 - 0.5, w1);                    // end wall
+    box('roof', -halfW - 0.8, halfW + 0.8, top, top + 0.7, w0 - 0.5, w1 + 0.8);
+    box('accent', -halfW - 0.9, halfW + 0.9, top - 0.5, top, w0 - 0.6, w1 + 0.9);
+    for (let r = 0; r < G.rows; r++) {                                                        // the parking rails
+      const w = w0 + 1.5 + (r + 0.5) * G.cd;
+      box('dark', -halfW + 0.5, halfW - 0.5, H + 0.35, H + 0.75, w - 0.2, w + 0.2);
+    }
+  },
+
   // how far a lift's carriers reach below the rope, as drawn (metres)
   hangOf(T) { return (T.hang || 1) * carScale(T.model); },
   // the rope's height at the stations (lower than on the line where the carriers are drawn near real size)
@@ -2050,6 +2099,7 @@ const Lifts = {
     const big = T.model === 'cabin3s' || T.model === 'funitel';
     const W = (g + ext) * 2 + 12, L = big ? 62 : T.enclosed ? 50 : 42, zc = o * (L / 2 - 8);
     const style = this.stationStyle(l);
+    if (drive && this.detachable(T) && !this.partnerBelow(l)) this._garage(parts, F, l, o);   // where the carriers spend the night
     if (style !== 'classic') {
       this._shell(parts, F, T, style, o, -8, L - 8, { front: true, back: false });
       this._bullwheel(parts, F, g, 0, H, o * (L - 12));
