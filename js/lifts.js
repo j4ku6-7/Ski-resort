@@ -103,12 +103,12 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-1.6, 1.6], pylons: ['funitelJasna', 'funitel', 'funitelLattice', 'funitelBox'],
+    name: 'Funitel', icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-4.3, 4.3], pylons: ['funitelJasna', 'funitel', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
-    gauge: 9, towerGap: 380, towerH: 30, stationH: 7.5, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
-    desc: 'Each cabin hangs between two ropes 3.2 m apart, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
+    gauge: 9, towerGap: 380, towerH: 30, stationH: 16, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
+    desc: 'Each cabin hangs between its two ropes, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
   },
   gondola3s: {
     name: '3S tricable gondola', icon: '⫴', kind: 'aerial', model: 'cabin3s', enclosed: true, pylons: ['lattice', 'y', 'portal'],
@@ -139,10 +139,12 @@ const POMA_RELAX = 35;                       // near a station the rope may come
 const CS = 3.5;                             // carriers drawn 3.5x real size so they read at map scale
 const MAX_BEND = 4.5;                       // max rope deflection per sheave, degrees (inspection rule)
 const WHEEL_R = 0.3 * CS, WHEEL_SP = WHEEL_R * 2.2;
-// Carriers whose ropes are close together are drawn nearer real size, or they wouldn't fit between them:
-// a funitel's cabin hangs between its two ropes, 3.2 m apart.
-const CAR_SCALE = { funitel: 1.3 };
+// A lift type can draw its carriers at another scale (none does now: all are CS times real size).
+const CAR_SCALE = {};
 const carScale = (model) => CAR_SCALE[model] || CS;
+// A funitel cabin hangs between its two ropes. Drawn at CS times real size the pair is spread to match:
+// the real 3.2 m gauge (±1.6 m around a 1.3x-scale cabin) times CS / 1.3, about ±4.3 m.
+const T_FUNI_RX = 4.3;
 const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4;
 const SHEAVE_MODES = { auto: 'Automatic', support: 'Bottom (support)', hold: 'Top (hold-down)', both: 'Top and bottom' };
 const SADDLE_MODES = { auto: 'Automatic (hold-down near the stations)', support: 'Saddles only', both: 'Saddles + haul rope hold-down' };
@@ -808,7 +810,7 @@ const Lifts = {
       // carriage frame spanning between them just below, and on each side two arms that come down and
       // in from the grips (bowed outward) to the cabin roof's edge. The cabin is narrower than the
       // ropes' spacing and hangs centred between them.
-      const S = CAR_SCALE.funitel, rx = 1.6 / S, w = 2.05, h = 2.35, d = 2.7, roof = -1.25, CAR = 0x50565e;
+      const S = carScale('funitel'), rx = T_FUNI_RX / S, w = 2.05, h = 2.35, d = 2.7, roof = -1.25, CAR = 0x50565e;
       for (const sx of [-1, 1]) {
         box(0.2, 0.26, 0.7, sx * rx, -0.06, 0, DARK);                                       // grip jaws on the rope
         box(0.12, 0.3, 0.12, sx * rx, -0.3, 0, DARK);
