@@ -1356,6 +1356,29 @@ const Lifts = {
     }
   },
 
+  // the point on a train's balancer beam (the chain of bogie pivots) at line position s
+  _balAt(bal, s) {
+    if (bal.length === 1 || s <= bal[0][0]) return bal[0];
+    for (let k = 0; k + 1 < bal.length; k++) {
+      const [z0, y0] = bal[k], [z1, y1] = bal[k + 1];
+      if (s <= z1) { const u = (s - z0) / Math.max(1e-6, z1 - z0); return [s, y0 + (y1 - y0) * u]; }
+    }
+    return bal[bal.length - 1];
+  },
+
+  // a concrete footing square to frame M, so under a leaning pylon it leans with it: w x d, centred at
+  // (x, z), its top `up` above the ground there (or at `top`), and its bottom below the ground under
+  // every corner, so it never floats on a slope. Returns its top (in M's y).
+  _footing(parts, M, w, d, x, z, up, top) {
+    const fl = (a, b) => this._floor(M, a, b) + 0.3, cs = [];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cs.push(fl(x + (sx * w) / 2, z + (sz * d) / 2));
+    if (top == null) top = fl(x, z) + up;
+    top = Math.max(top, Math.max(...cs) + 0.4);                     // shows above the ground all round
+    const lo = Math.min(top - 1.2, Math.min(...cs) - 0.6);
+    this._box(parts, 'concrete', M, w, top - lo, d, x, (top + lo) / 2, z);
+    return top;
+  },
+
   // crossarm height (absolute) for profile point i
   _armY(P, i, t) {
     const p = P.prof[i];
@@ -1387,7 +1410,8 @@ const Lifts = {
     if (funi) topAbs = Math.max(p.y + 2.8, ...[-1, 0, 1].map((d) => t.yAt(p.s + d) + this._funiGirderUp(t) + 1.4));
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
-      const bal = t.bal[set].reduce((b, q) => (Math.abs(q[0] - p.s) < Math.abs(b[0] - p.s) ? q : b));
+      // hung at the middle of its balancer beam, right under the head, so the bogies sit evenly either side
+      const bal = this._balAt(t.bal[set], p.s);
       for (const sgn of [1, -1]) for (const [k, o] of (T.ropes || [0]).entries()) {
         const bx = sgn * (T.gauge + o) + sgn * (o ? Math.sign(o) : 1) * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) {                       // saddle girder on posts from the crossarm
@@ -1483,9 +1507,9 @@ const Lifts = {
       const fz = p.yShift && p.yH ? (p.yShift * hf) / p.yH : 0, Lt = Math.hypot(hf, fz);
       const FT = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(fz, hf)));
       if (p.ypair === 'a') {
-        this._box(parts, 'concrete', F, 7, 1.8, 7, 0, 0.1, 0);
-        this._cyl(parts, 'galv', F, rb + 0.6, rb + 0.6, 0.5, 0, 0.9, 0, 20);
-        this._cyl(parts, 'galv', FT, rb * 0.92, rb, Lt - 1.4, 0, 1.4, 0, 20);                   // trunk
+        const y0 = this._footing(parts, FT, 7, 7, 0, 0, 0, 1.0);                                // foundation, square to the trunk
+        this._cyl(parts, 'galv', FT, rb + 0.6, rb + 0.6, 0.5, 0, y0 - 0.1, 0, 20);
+        this._cyl(parts, 'galv', FT, rb * 0.92, rb, Lt - y0 - 0.4, 0, y0 + 0.4, 0, 20);         // trunk
         this._box(parts, 'galv', FT, rb * 2.2, 1.4, rb * 2.4, 0, Lt, 0);                         // fork node
         ladder(FT, rb, 1.5, Lt - 0.6);
       }
@@ -1498,13 +1522,13 @@ const Lifts = {
       head(FB, Lb);
     } else if (style === 'mgd') {
       const rb = 1.25 + H * 0.018, rt = 0.85;
-      this._box(parts, 'concrete', F, 5, 1.8, 5, 0, 0.1, 0);                                    // foundation
-      this._cyl(parts, 'galv', F, rb + 0.5, rb + 0.5, 0.5, 0, 0.9, 0, 20);                     // flange plate
-      this._cyl(parts, 'galv', FS, rt, rb, HL - 0.6, 0, 1.4, 0, 20);                            // conical tube
+      const y0 = this._footing(parts, FS, 5, 5, 0, 0, 0, 1.0);                                 // foundation, square to the tube
+      this._cyl(parts, 'galv', FS, rb + 0.5, rb + 0.5, 0.5, 0, y0 - 0.1, 0, 20);               // flange plate
+      this._cyl(parts, 'galv', FS, rt, rb, HL + 0.4 - y0, 0, y0 + 0.4, 0, 20);                  // conical tube
       head(FS, HL);
       ladder(FS, rb, 1.5, HL - 1.5);
     } else if ((style === 'lattice' && !T.saddles) || style === 'tube') {
-      this._box(parts, 'concrete', F, 5, 1.8, 5, 0, 0.1, 0);
+      this._footing(parts, FS, 5, 5, 0, 0, 0, 1.0);
     }
     if ((p.ypair && p.type !== 'twin') || style === 'mgd' || (style === 'lattice' && !surface)) {
       // brackets from the crossarm ends out to the walkways beside the sheave trains
@@ -1553,7 +1577,7 @@ const Lifts = {
         for (const sx of [-1, 1]) {
           const fl = this._floor(FS, sx * (lx + splay), 0);
           this._strut(parts, 'steel', FS, [sx * (lx + splay), fl, 0], [sx * lx, yB + bh, 0], 1.6 * k);
-          this._box(parts, 'concrete', F, 3.5 * k + 0.6, 1.4, 3.5 * k + 0.6, sx * (lx + splay), this._floor(F, sx * (lx + splay), 0) + 0.5, 0);
+          this._footing(parts, FS, 3.5 * k + 0.6, 3.5 * k + 0.6, sx * (lx + splay), 0, 0.9);
           this._strut(parts, 'steel', FS, [sx * lx, yB - 2.4 * k - 0.6, 0], [sx * (lx - 2.4 * k - 0.6), yB, 0], 0.55 * k);   // knee brace
         }
         this._box(parts, 'steel', FS, lx * 2 + 2.4 * k, bh, 2 * k, 0, yB + bh / 2, 0);
@@ -1586,13 +1610,13 @@ const Lifts = {
     // ---- the mast ----
     if (style === 'funitel') {
       const rb = 1.9 + HL * 0.015, rt = 1.45;                                              // a thick mast, as in the photo
-      this._box(parts, 'concrete', F, 8, 1.6, 8, 0, 0, 0);
+      this._footing(parts, FS, 8, 8, 0, 0, 0, 0.8);
       this._cyl(parts, 'galv', FS, rt, rb, yB + 0.4, 0, -0.4, 0, 18);
       ladder(FS, rb, 1.5, yB - 0.3);
       const hf = Math.min(14, yB * 0.24);
       for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
         strut([sx * 4.6, this._floor(FS, sx * 4.6, sz * 4.6) + 0.3, sz * 4.6], [sx * rb * 0.62, hf, sz * rb * 0.62], 0.34);
-        this._box(parts, 'concrete', F, 1.6, 0.8, 1.6, sx * 4.6, this._floor(F, sx * 4.6, sz * 4.6) + 0.4, sz * 4.6);
+        this._footing(parts, FS, 1.6, 1.6, sx * 4.6, sz * 4.6, 0.5);
       }
       for (const [ax, az, bx, bz] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) strut([ax * 3.4, hf * 0.3, az * 3.4], [bx * 3.4, hf * 0.3, bz * 3.4], 0.14);
       this._cyl(parts, 'galv', FS, rt + 0.5, rt + 0.2, 1.4, 0, yB - 1.4, 0, 18);
@@ -1600,7 +1624,7 @@ const Lifts = {
       // after the Jasná photo: the mast is about a tenth of the beam's length across, and its top flares
       // into a wedge about 4 m wide and 5 m tall that carries the middle of the beam
       const r = 1.35 + HL * 0.006, yH = yB - 5;
-      this._box(parts, 'concrete', F, 4.5, 1.6, 4.5, 0, 0, 0);
+      this._footing(parts, FS, 4.5, 4.5, 0, 0, 0, 0.8);
       this._cyl(parts, 'galv', FS, r + 0.35, r + 0.35, 0.5, 0, 0.8, 0, 18);                // base flange
       this._cyl(parts, 'galv', FS, r, r, yH - 1, 0, 1, 0, 18);
       for (let y = 9; y < yH - 2; y += 12) this._cyl(parts, 'galv', FS, r + 0.1, r + 0.1, 0.3, 0, y, 0, 18);   // flange joints
@@ -1613,7 +1637,7 @@ const Lifts = {
       const wb = Math.max(3, HL * 0.17), wt = 1.4, segs = Math.max(3, Math.ceil(yB / 6)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
       const gb = {}; for (const [sx, sz] of C) gb[sx + ',' + sz] = this._floor(FS, sx * wb, sz * wb * 0.8);
       const corner = (u, sx, sz) => { const w = wb + (wt - wb) * Math.pow(u, 0.8), b = gb[sx + ',' + sz]; return [sx * w, b + (yB - b) * u, sz * w * 0.8]; };
-      for (const [sx, sz] of C) { this._box(parts, 'concrete', F, 1.6, 1.2, 1.6, sx * wb, this._floor(F, sx * wb, sz * wb * 0.8) + 0.3, sz * wb * 0.8); strut(corner(0, sx, sz), corner(1, sx, sz), 0.32); }
+      for (const [sx, sz] of C) { this._footing(parts, FS, 1.6, 1.6, sx * wb, sz * wb * 0.8, 0.6); strut(corner(0, sx, sz), corner(1, sx, sz), 0.32); }
       for (let k = 0; k < segs; k++) {
         const u0 = k / segs, u1 = (k + 1) / segs;
         for (let c = 0; c < 4; c++) {
@@ -1638,7 +1662,7 @@ const Lifts = {
       const lerp = (p, q, u) => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
       for (const [sx, sz] of C) {
         const f = foot(sx, sz);
-        this._box(parts, 'concrete', F, 2.6, 1.4, 2.6, f[0], this._floor(F, f[0], f[2]) + 0.3, f[2]);
+        this._footing(parts, FS, 2.6, 2.6, f[0], f[2], 0.6);
         this._tube(parts, 'galv', FS, f, knee(sx, sz), r);
         this._tube(parts, 'galv', FS, knee(sx, sz), head(sx, sz), r * 0.92);
         this._cyl(parts, 'galv', FS, r + 0.12, r + 0.12, 0.35, sx * ax, yK - 0.17, sz * az, 14);           // splice collar at the knee
@@ -1668,7 +1692,7 @@ const Lifts = {
       const xb = 3.4 + yB * 0.07, xt = 1.1, yJ = yB * 0.55;
       for (const sx of [-1, 1]) {
         const fl = this._floor(FS, sx * xb, 0);
-        this._box(parts, 'concrete', F, 2.4, 1.4, 3, sx * xb, this._floor(F, sx * xb, 0) + 0.4, 0);
+        this._footing(parts, FS, 2.4, 3, sx * xb, 0, 0.8);
         this._bar(parts, 'galv', FS, [sx * xb, fl, 0], [sx * xt, yB, 0], 1.1, 1.6);           // box leg
         for (const sz of [-0.82, 0.82]) this._bar(parts, 'dark', FS, [sx * xb, 0.5, sz], [sx * xt, yB - 0.5, sz], 0.08, 0.06);   // edge seams
       }
@@ -2056,7 +2080,7 @@ const Lifts = {
       const at = (u, a, b) => { const g = base[a + ',' + b]; return [cx(u) + a * (wb + (wt - wb) * u), g + (Ht - g) * u, b * (zb + (zt - zb) * u)]; };
       for (const [a, b] of C) {
         this._tube(parts, K, FS, at(0, a, b), at(1, a, b), r(0.32));
-        this._box(parts, 'concrete', F, 1.8 * k + 0.4, 1.2, 1.8 * k + 0.4, at(0, a, b)[0], this._floor(F, at(0, a, b)[0], at(0, a, b)[2]) + 0.5, at(0, a, b)[2]);
+        this._footing(parts, FS, 1.8 * k + 0.4, 1.8 * k + 0.4, at(0, a, b)[0], at(0, a, b)[2], 0.7);
       }
       for (let j = 0; j < segs; j++) {
         const u0 = j / segs, u1 = (j + 1) / segs;
@@ -2107,7 +2131,7 @@ const Lifts = {
     const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
     for (const [sx, sz] of C) {
       this._tube(parts, K, FS, legAt(0, sx, sz), legAt(1, sx, sz), 0.42);
-      this._box(parts, 'concrete', F, 2.6, 1.6, 2.6, sx * bx, 0.2, sz * bz);   // footings
+      this._footing(parts, FS, 2.6, 2.6, sx * bx, sz * bz, 0.8);   // footings
     }
     const segs = Math.max(2, Math.round(yN / 8));
     for (let k = 0; k < segs; k++) {

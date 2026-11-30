@@ -121,7 +121,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Linked sheaves, lean and Y-pylons:**
    - Tick **🔗 Link sheaves with next pylon** to join up to 4 pylons (at most 45 m apart) into one long, evenly curved wheel battery, which spreads a big bend over all their wheels. The battery reaches out past the first and last pylon, further for bigger bends, and the rope runs onto and off it without a kink, so all of the bend goes to the wheels. The heads of linked pylons follow the rope curve. The automatic layout does this by itself at sharp crests.
-   - Pylons can **lean** up to ±30° along the line, and **Align with rope** leans one along the combined pull of its ropes.
+   - Pylons can **lean** up to ±30° along the line, and **Align with rope** leans one along the combined pull of its ropes. A leaning pylon leans as one piece: its concrete footings tilt with it (reaching into the ground on the low side), and its sheave train hangs from the middle of its balancer beam, right under the head, with the wheels evenly either side.
    - A **twin-leg compression pylon** (chosen per pylon) has two tapered box legs one behind the other along the line, flared into one long platform head on lattice anchor frames, with long sheave trains, wide grated walkways and a trapezoidal gantry over the ropes at each end. Spread 12–40 m.
    - A **Y-pylon** (chosen per pylon) is two standard pylons branching from one foundation along the line, each with its own head sitting square on top of its branch (tilting with it); the two heads share one sheave battery, for big bends. Adjust the spread between the heads (8–30 m). A Y can lean as a whole (±30°, or Align with rope): the trunk tilts and both heads shift along the line.
 
