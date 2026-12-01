@@ -93,7 +93,9 @@ const UI = {
     h += '<div class="rep-sec">Adding happiness</div>' + (good.length ? good.map(row).join('') : '<p class="rep-empty">Nothing yet.</p>');
     const ms = st.missed || {}, miss = [];
     const top = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]);
-    for (const [name, k] of top(ms.view).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> wanted to see the view at <b>${name}</b>, but no lift, run end or restaurant is within ${VIEW_REACH} m of it.`);
+    for (const [name, k] of top(ms.view).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> wanted to see the view at <b>${name}</b>, but couldn't get there: no open lift, run end or restaurant is within ${VIEW_REACH} m of it, or no footpath leads to the platform. A viewing platform up high, near a lift, gives them a view too.`);
+    for (const [name, k] of top(ms.food).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> came to have lunch at <b>${name}</b> for the view, but couldn't get there from where they were.`);
+    for (const [name, k] of top(ms.summit).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> came to go up to <b>${name}</b>, but no open lift took them there.`);
     for (const [name, k] of top(ms.bus).slice(0, 3)) miss.push(`<b>${fmt(k)}</b> staying in <b>${name}</b> came by bus. Join the village to your lifts with a lift or a run, and they start and finish the day there (and more guests come).`);
     if (ms.explore && ms.explore.anywhere) miss.push(`<b>${fmt(ms.explore.anywhere)}</b> wanted to ski over to another part of the mountain, but there was nowhere new they could get to within an hour. Link up lifts in other areas.`);
     if (miss.length) h += '<div class="rep-sec">Missed chances</div>' + miss.map((m) => `<div class="rep-item"><div class="tip">${m}</div></div>`).join('');
@@ -150,6 +152,8 @@ const MOOD = {
   powder: { name: 'Fresh powder' },
   wind: { name: 'Lifts stopped by the wind', tip: 'Guests waiting for a lift lose patience when the wind stops it. Lifts with a higher wind limit (a funitel or a 3S, gondolas over chairlifts) keep running in storms; the limit for each type is in its description.' },
   food: { name: 'Meals and coffee' },
+  scenicMeal: { name: 'Eating with a view' },
+  cameFor: { name: 'Got to what they came for', tip: 'Some guests come for one thing: a viewpoint or platform, lunch at a restaurant with a view, or the top of your highest lift. These couldn\'t get there (or got there and found it closed):' },
   view: { name: 'Enjoying a viewpoint' },
   explore: { name: 'Skiing over to another part of the mountain' },
   doorstep: { name: 'Starting from their own village' },
@@ -167,6 +171,8 @@ function moodItems(st) {
   }
   return out.sort((a, b) => Math.abs(b.per) - Math.abs(a.per));
 }
+const stars = (q) => { const k = Terrain.viewStars(q); return '★'.repeat(k) + '☆'.repeat(5 - k); };
+const viewPrice = (fp) => { const sc = Game.scenicAt(fp.x, fp.z); return sc > 0.02 ? ` (prices +${Math.round(VIEW_PRICE * sc * 100)}%)` : ''; };
 const pts = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}`;
 
 const App = {
@@ -769,8 +775,8 @@ const App = {
     else if (t === 'food') {
       const fp = this.foodPlanNow, T = FOOD_TYPES[this.foodType];
       hint = !fp ? `<b>${T.name}</b>: point near a lift station, a piste or a lodge. Pick another type on the right.` :
-        !fp.ok ? `<span class="neg">${fp.msg}</span>` :
-        `<b>${T.name}</b> · ${T.seats} seats · ${fmt(fp.walk)} m footpath to ${fp.attach.node ? (fp.attach.node.base ? fp.attach.node.name : fp.attach.node.lifts.length ? 'the lift station' : 'the piste') : fp.attach.junction.run.name} · ` +
+        !fp.ok ? `<span class="neg">${fp.msg}</span>${fp.x != null && Terrain.inside(fp.x, fp.z) ? ` · view here ${stars(Terrain.view(fp.x, fp.z))}` : ''}` :
+        `<b>${T.name}</b> · view <b>${stars(Terrain.view(fp.x, fp.z))}</b>${T.deck ? '' : viewPrice(fp)} · ${T.deck ? '' : `${T.seats} seats · `}${fmt(fp.walk)} m footpath to ${fp.attach.node ? (fp.attach.node.base ? fp.attach.node.name : fp.attach.node.lifts.length ? 'the lift station' : 'the piste') : fp.attach.junction.run.name} · ` +
         `<b>${money(fp.cost)}</b>${fp.trees ? ` <span class="dim">(incl. ${fp.trees} trees)</span>` : ''} · ${money(T.op)}/day to run — click to build`;
     }
     else if (t === 'move' && this.moving && this.moving.path) {
@@ -1202,18 +1208,23 @@ const App = {
   buildFoodPicker() {
     const box = $('#food-types');
     box.innerHTML = `<b class="pk-title">Places to eat</b>
-      <p class="dim small">Guests want a coffee mid-morning, lunch around midday and a coffee in the afternoon. When it's time, they head for the quickest place to eat, by piste, lift and footpath. The lodges at the base have ${LODGE_SEATS} seats.</p>`;
-    for (const [key, T] of Object.entries(FOOD_TYPES)) {
+      <p class="dim small">Guests want a coffee mid-morning, lunch around midday and a coffee in the afternoon. When it's time, they head for the quickest place to eat, by piste, lift and footpath, but they'll go up to ${VIEW_PULL / 60} minutes further for a great view, and pay up to ${Math.round(VIEW_PRICE * 100)}% more for the same meal there. The lodges at the base have ${LODGE_SEATS} seats.</p>`;
+    const pick = (key, T, meta) => {
       const b = document.createElement('button');
       b.className = 'pick' + (key === this.foodType ? ' active' : '');
       b.innerHTML = `<span class="pk-ico">${T.icon}</span><span class="pk-name">${T.name}</span>
-        <span class="pk-meta">${T.seats} seats · ${money(T.cost)} · ${money(T.op)}/day</span><span class="pk-desc">${T.desc}</span>`;
+        <span class="pk-meta">${meta} · ${money(T.cost)} · ${money(T.op)}/day</span><span class="pk-desc">${T.desc}</span>`;
       b.onclick = () => { this.foodType = key; this.buildFoodPicker(); this.updateHover(); };
       box.appendChild(b);
-    }
+    };
+    for (const [key, T] of Object.entries(FOOD_TYPES)) if (!T.deck) pick(key, T, `${T.seats} seats`);
+    box.insertAdjacentHTML('beforeend', `<b class="pk-title">Lookouts</b><p class="dim small">Guests who want a view head for a viewpoint or a platform, the better the view the more of them, and some come just for one. Point anywhere to see how good the view is there (★ in the hint below).</p>`);
+    for (const [key, T] of Object.entries(FOOD_TYPES)) if (T.deck) pick(key, T, `telescopes ${money(TELESCOPE)}`);
     const list = Net.nodes.filter((n) => n.food);
-    if (list.length) box.insertAdjacentHTML('beforeend', '<b class="pk-title">Your restaurants</b>' + list.map((n) =>
-      `<div class="row small"><span>${FOOD_TYPES[n.food.type].icon} ${n.food.name}</span><b>${n.eating || 0}/${FOOD_TYPES[n.food.type].seats} · ${money(n.food.today || 0)} today</b></div>`).join(''));
+    if (list.length) box.insertAdjacentHTML('beforeend', '<b class="pk-title">Yours</b>' + list.map((n) => {
+      const T = FOOD_TYPES[n.food.type];
+      return `<div class="row small"><span>${T.icon} ${n.food.name} <span class="dim">${stars(Game.viewOf(n))}</span></span><b>${T.deck ? `${fmt(n.food.visits || 0)} visits` : `${n.eating || 0}/${T.seats}`} · ${money(n.food.today || 0)} today</b></div>`;
+    }).join(''));
   },
   clearFoodVis() {
     if (this.foodVis) { this.scene.remove(this.foodVis); this.foodVis.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); this.foodVis = null; }
@@ -1243,8 +1254,9 @@ const App = {
   showFoodTooltip(n) {
     const tt = $('#tooltip'), T = FOOD_TYPES[n.food.type];
     if (!this.mouse) return;
-    tt.innerHTML = `<b>${T.icon} ${n.food.name} · ${T.name}</b><br>${n.eating || 0} of ${T.seats} seats taken<br>` +
-      `Sales today ${money(n.food.today || 0)}${n.food.yesterday != null ? ` <span class="dim">(yesterday ${money(n.food.yesterday)})</span>` : ''} · costs ${money(T.op)}/day` +
+    tt.innerHTML = `<b>${T.icon} ${n.food.name} · ${T.name}</b><br>View ${stars(Game.viewOf(n))}${Game.scenic(n) ? ` · prices +${Math.round((Game.priceFactor(n) - 1) * 100)}%` : ''}<br>` +
+      (T.deck ? `${fmt(Game.skiers.filter((s) => s.state === 'view' && s.trip && s.trip.deck === n).length)} on the platform now · ${fmt(n.food.visits || 0)} visits today<br>` : `${n.eating || 0} of ${T.seats} seats taken<br>`) +
+      `${T.deck ? 'Telescopes' : 'Sales'} today ${money(n.food.today || 0)}${n.food.yesterday != null ? ` <span class="dim">(yesterday ${money(n.food.yesterday)})</span>` : ''} · costs ${money(T.op)}/day` +
       (this.tool === 'bulldoze' ? `<br><span class="neg">Click to remove · refund ${money(T.cost / 2)}</span>` : '');
     tt.style.left = this.mouse.x + 16 + 'px'; tt.style.top = this.mouse.y + 16 + 'px';
     tt.hidden = false;
@@ -1812,10 +1824,19 @@ const App = {
     const n = this.panelFood;
     if (!n || !n.food || !Net.nodes.includes(n)) return this.closeFoodPanel();
     const T = FOOD_TYPES[n.food.type], seated = Game.skiers.filter((s) => s.state === 'eat' && s.place === n).length;
+    const onDeck = Game.skiers.filter((s) => s.state === 'view' && s.trip && s.trip.deck === n).length;
+    const fans = Game.skiers.filter((s) => s.fav === n || (s.trip && s.trip.deck === n && s.trip.headline) || (s.trips || []).some((t) => t.spot && t.spot.deck === n)).length;
     $('#fp-name').textContent = n.food.name;
-    $('#fp-type').textContent = `${T.name} · ${T.seats} seats`;
-    $('#fp-stats').innerHTML = `<div class="row"><span>Guests now</span><b>${fmt(seated)} of ${T.seats}</b></div>
-      <div class="row"><span>Running cost</span><b class="neg">${money(-T.op)}/day</b></div>`;
+    $('#fp-type').textContent = T.deck ? T.name : `${T.name} · ${T.seats} seats`;
+    $('#fp-stats').innerHTML = `<div class="row"><span>View</span><b>${stars(Game.viewOf(n))}${Game.visibility() < 0.5 ? ' <span class="dim">(hidden today)</span>' : ''}</b></div>` +
+      (T.deck ? `<div class="row"><span>On the platform now</span><b>${fmt(onDeck)}</b></div>
+      <div class="row"><span>Visits today</span><b>${fmt(n.food.visits || 0)}</b></div>
+      <div class="row"><span>Telescopes today</span><b>${money(n.food.today || 0)}</b></div>`
+      : `<div class="row"><span>Guests now</span><b>${fmt(seated)} of ${T.seats}</b></div>
+      ${Game.scenic(n) ? `<div class="row"><span>Prices for the view</span><b>+${Math.round((Game.priceFactor(n) - 1) * 100)}%</b></div>` : ''}
+      <div class="row"><span>Sales today</span><b>${money(n.food.today || 0)}</b></div>`) +
+      (fans ? `<div class="row"><span>Guests here today who came for it</span><b>${fmt(fans)}</b></div>` : '') +
+      `<div class="row"><span>Running cost</span><b class="neg">${money(-T.op)}/day</b></div>`;
     const items = Net.foodConnections(n);
     const html = (items.length ? items.map((c, i) => `<div class="conn-row"><span>${c.label}</span><button data-fconn="del" data-i="${i}" title="Remove this footpath">✕</button></div>`).join('')
       : '<div class="conn-row neg small">no footpath: nobody can get here</div>') +

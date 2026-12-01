@@ -26,12 +26,21 @@ const SKILL = [
 const FREERIDER = 3;
 
 // Places to eat. Lodges at the base always have a restaurant; huts and restaurants are built on the mountain.
+// td: how far the terrace reaches out in front. A viewing platform is built the same way (near a station,
+// piste or lodge, joined by a footpath) but serves no food: guests walk out on it for the view.
 const FOOD_TYPES = {
-  hut: { name: 'Mountain hut', icon: '🛖', seats: 90, cost: 180000, op: 900, w: 22, d: 16,
+  hut: { name: 'Mountain hut', icon: '🛖', seats: 90, cost: 180000, op: 900, w: 22, d: 16, td: 12,
          desc: 'A wooden hut with a sunny terrace. Coffee, soup and apple strudel.' },
-  restaurant: { name: 'Panorama restaurant', icon: '🍽', seats: 260, cost: 520000, op: 2400, w: 40, d: 26,
+  restaurant: { name: 'Panorama restaurant', icon: '🍽', seats: 260, cost: 520000, op: 2400, w: 40, d: 26, td: 16,
                 desc: 'A big self-service restaurant with glass walls and a huge terrace.' },
+  deck: { name: 'Viewing platform', icon: '🔭', seats: 0, cost: 140000, op: 250, w: 14, d: 6, td: 10, deck: true,
+          desc: 'A steel deck cantilevered out over the drop, with a glass balustrade and coin telescopes. Guests come for the view, so build it where the view is good.' },
 };
+const DECK_NAMES = ['Adlerblick', 'Skywalk', 'Gipfelblick', 'Sonnenblick', 'Alpenblick', 'Panoramadeck', 'Gamsblick', 'Wolkenblick'];
+const TELESCOPE = 2;                    // what a platform's coin telescopes take per visitor
+// A place to eat with a view: guests go out of their way for it (up to this many seconds further than
+// the nearest place) and pay up to VIEW_PRICE more for the same meal.
+const VIEW_PULL = 600, VIEW_PRICE = 0.8;
 const LODGE_SEATS = 300, FOOD_REACH = 160;
 const FOOD_NAMES = ['Edelweiss', 'Gipfelstube', 'Enzian', 'Murmeltier', 'Sonnenalm', 'Bergkristall', 'Adlerhorst', 'Schneerose', 'Gamsstube', 'Almrausch'];
 // what guests eat and when (seconds since midnight), how long they stay, what they spend
@@ -43,16 +52,16 @@ const MEALS = {
 // ---------- weather ----------
 // Each day has a kind (which tomorrow's is follows from: weather comes in spells), the snow that fell
 // overnight (fresh powder: freeriders come for it and track it out during the day), and a wind that
-// rises and falls over the day and blows harder higher up. Lifts stop while the wind at their stations
+// rises and falls over the day and blows harder higher up. vis: how much of the view shows (cloud, snowfall). Lifts stop while the wind at their stations
 // is over what their type can take (windMax), and start again once it eases.
 const WEATHER = {
-  sun:   { name: 'Sunny', icon: '☀️', visitors: 1.15, wind: [5, 25], night: [0, 0], cold: 0.8, sky: 0xb9d2ec, fog: 30000,
+  sun:   { name: 'Sunny', icon: '☀️', visitors: 1.15, vis: 1, wind: [5, 25], night: [0, 0], cold: 0.8, sky: 0xb9d2ec, fog: 30000,
            next: { sun: 0.5, cloud: 0.3, snow: 0.15, storm: 0.05 } },
-  cloud: { name: 'Cloudy', icon: '☁️', visitors: 1.0, wind: [10, 35], night: [0, 5], cold: 1.1, sky: 0xc5cdd7, fog: 16000,
+  cloud: { name: 'Cloudy', icon: '☁️', visitors: 1.0, vis: 0.7, wind: [10, 35], night: [0, 5], cold: 1.1, sky: 0xc5cdd7, fog: 16000,
            next: { sun: 0.35, cloud: 0.3, snow: 0.25, storm: 0.1 } },
-  snow:  { name: 'Snowing', icon: '🌨️', visitors: 0.85, wind: [15, 45], night: [8, 25], cold: 1.5, sky: 0xcfd5dc, fog: 6500,
+  snow:  { name: 'Snowing', icon: '🌨️', visitors: 0.85, vis: 0.3, wind: [15, 45], night: [8, 25], cold: 1.5, sky: 0xcfd5dc, fog: 6500,
            next: { sun: 0.3, cloud: 0.3, snow: 0.25, storm: 0.15 } },
-  storm: { name: 'Storm', icon: '🌬️', visitors: 0.5, wind: [55, 100], night: [20, 45], cold: 2.2, sky: 0xa8b0ba, fog: 3200,
+  storm: { name: 'Storm', icon: '🌬️', visitors: 0.5, vis: 0.1, wind: [55, 100], night: [20, 45], cold: 2.2, sky: 0xa8b0ba, fog: 3200,
            next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
 };
 const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
@@ -69,7 +78,12 @@ const VIEW_REACH = 250;
 const TRIPS = {
   view: { chance: [0.5, 0.4, 0.3, 0.25], happy: 7, mins: [4, 8] },
   explore: { chance: [0.2, 0.55, 0.75, 0.6], happy: 4, mins: [0, 0] },
+  summit: { chance: [0, 0, 0, 0], happy: 6, mins: [0, 0] },          // only for guests who came for it
 };
+// Some guests come for one thing in particular (a viewpoint or platform, lunch at a restaurant with a
+// view, the top of the highest lift), chosen on arrival by how famous it is. They head for it first
+// (lunch at lunchtime), enjoy it more than a passing guest would, and are disappointed if they can't get there.
+const HIGHLIGHT_CHANCE = 0.35, HIGHLIGHT_BONUS = 1.6;
 const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const money = (n) => (n < 0 ? '−€' : '€') + fmt(Math.abs(n));
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -347,6 +361,30 @@ function makeFoodVisual(n) {
   });
   const add = (mat, w, h, d, x, y, z, geo = GEO.box) => { const m = new THREE.Mesh(geo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); g.add(m); return m; };
   const W = T.w, D = T.d, drop = n.food.drop || 0;        // drop: how far the ground falls away under the building
+  if (T.deck) {
+    // viewing platform: a concrete anchor block in the slope, a steel deck running out from it over the
+    // drop on raking struts, glass balustrade round the end, coin telescopes at the rail
+    const z0 = -D / 2 - 2, z1 = D / 2 - 2 + T.td, L = z1 - z0, y = 2.2;
+    add(M.stone, W * 0.7, 4 + drop * 0.4, 5, 0, y - (4 + drop * 0.4) / 2, z0 + 2.5);           // anchor block
+    add(M.flat, W, 0.5, L, 0, y, (z0 + z1) / 2);                                                // deck
+    for (const sx of [-1, 1]) {
+      add(M.glass, 0.15, 1.4, L - 4, sx * (W / 2 - 0.1), y + 0.95, (z0 + 4 + z1) / 2);
+      add(M.flat, 0.25, 0.15, L - 4, sx * (W / 2 - 0.1), y + 1.7, (z0 + 4 + z1) / 2);           // handrail
+      // raking strut from under the deck's far end back down into the slope
+      const fx = sx * (W / 2 - 1.2), zb = z0 + L * 0.3, dy = y + drop * 0.3 + 1, dz = z1 - 1 - zb, len = Math.hypot(dy, dz);
+      add(M.flat, 0.6, len, 0.6, fx, y - dy / 2, z1 - 1 - dz / 2).rotation.x = Math.atan2(dz, dy);
+    }
+    add(M.glass, W, 1.4, 0.15, 0, y + 0.95, z1 - 0.1);
+    add(M.flat, W, 0.15, 0.25, 0, y + 1.7, z1 - 0.1);
+    for (const x of [-W / 4, W / 4]) {
+      add(M.flat, 0.15, 1.1, 0.15, x, y + 0.8, z1 - 1);
+      add(M.white, 0.35, 0.35, 0.9, x, y + 1.45, z1 - 1.1).rotation.x = -0.25;                 // telescope
+    }
+    add(M.white, 0.12, 7, 0.12, W / 2 - 0.6, y + 3.5, z0 + 4.5);
+    add(M.red, 0.05, 1.2, 1.8, W / 2 - 0.6, y + 6.3, z0 + 5.4);                                 // flag
+    g.rotation.y = n.food.rot || 0;
+    return g;
+  }
   add(M.stone, W + 1, 3 + drop, D + 1, 0, (3 - drop) / 2 - 0.5, -2);
   if (n.food.type === 'hut') {
     add(M.log, W, 8, D, 0, 5, -2);
@@ -360,7 +398,7 @@ function makeFoodVisual(n) {
     add(M.flat, W + 3, 1, D + 3, 0, 14, -2);
   }
   // terrace in front (+z), on stilts where the ground drops
-  const tw = W + 4, td = n.food.type === 'hut' ? 12 : 16;
+  const tw = W + 4, td = T.td;
   add(M.deck, tw, 0.6, td, 0, 1.2, D / 2 - 2 + td / 2);
   add(M.stone, tw, 1 + drop, 0.8, 0, (1 - drop) / 2, D / 2 - 2 + td);
   for (let k = 0; k < (n.food.type === 'hut' ? 3 : 5); k++) {
@@ -758,7 +796,7 @@ const Net = {
 
   // ---------- restaurants ----------
   foodFootprint(n, type = n.food.type, rot = n.food.rot || 0) {
-    const T = FOOD_TYPES[type], ux = Math.sin(rot), uz = Math.cos(rot), td = type === 'hut' ? 12 : 16;
+    const T = FOOD_TYPES[type], ux = Math.sin(rot), uz = Math.cos(rot), td = T.td;
     const back = T.d / 2 + 2, ahead = T.d / 2 - 2 + td, mid = (ahead - back) / 2;   // building behind, terrace ahead
     return { cx: n.x + ux * mid, cz: n.z + uz * mid, ux, uz, hl: (ahead + back) / 2, hw: T.w / 2 + 2 };
   },
@@ -796,7 +834,7 @@ const Net = {
     this.resolveJunction(p);
     if (!p.node) return null;
     const used = new Set(this.nodes.filter((n) => n.food).map((n) => n.food.name));
-    const name = FOOD_NAMES.find((x) => !used.has(x)) || `${plan.T.name} ${this.nodes.filter((n) => n.food).length + 1}`;
+    const name = (plan.T.deck ? DECK_NAMES : FOOD_NAMES).find((x) => !used.has(x)) || `${plan.T.name} ${this.nodes.filter((n) => n.food).length + 1}`;
     const n = this.addNode(plan.x, plan.z, { food: { type: plan.type, name, rot: plan.rot, drop: plan.drop } });
     this.linkNodes(n, p.node);
     Terrain.clearTrees([{ x: plan.x, z: plan.z }], plan.T.w / 2 + 8);
@@ -1664,10 +1702,20 @@ const Game = {
     this._vdv = Net.version;
     return (this._vd = 1 + Math.min(0.4, 0.08 * beds));
   },
+  // famous views bring visitors who don't come just for the skiing: each platform and restaurant with a
+  // good view adds a little, up to +25 %
+  attraction() {
+    if (this._atv === Net.version) return this._at;
+    let a = 0;
+    for (const n of this.decks()) a += 0.07 * clamp((this.viewOf(n) - 0.4) / 0.4, 0, 1);
+    for (const n of Net.nodes) a += 0.05 * this.scenic(n);
+    this._atv = Net.version;
+    return (this._at = 1 + Math.min(0.25, a));
+  },
   demandPerHour() {
     let km = 0; const kinds = new Set();
     for (const r of Net.runs) if (!r.planned) { km += r.len / 1000; kinds.add(r.diff); }
-    const d = (30 + km * 55) * (0.35 + (1.3 * this.rep) / 100) * (0.7 + 0.15 * kinds.size) * this.scenery() * this.villageDraw();
+    const d = (30 + km * 55) * (0.35 + (1.3 * this.rep) / 100) * (0.7 + 0.15 * kinds.size) * this.scenery() * this.villageDraw() * this.attraction();
     const h = this.time / 3600, tod = h < 11 ? 1.5 : h < 13 ? 0.9 : 0.4;
     const W = WEATHER[(this.weather && this.weather.kind) || 'sun'], pow = this.weather ? Math.min(0.6, (this.weather.fresh || 0) / 50) : 0;
     return Math.min(d * tod * W.visitors * (1 + pow), this.liftCapacity() * 0.35);
@@ -1845,6 +1893,7 @@ const Game = {
       state: 'atNode', edge: null, d: 0, wait: 0, pace: 0.85 + Math.random() * 0.3, wig: Math.random() * 6.28, last: null,
       meals: this.mealPlan(), need: null, home, trips: this.tripPlan(skill, want), trip: null, seen: new Set(),
     });
+    this.giveHighlight(this.skiers[this.skiers.length - 1]);
     this.money += TICKET; this.stats.visitors++; this.stats.revenue += TICKET;
     const g = this.skiers[this.skiers.length - 1];
     this.stats.arriveSum = (this.stats.arriveSum || 0) + g.happy; this.stats.arriveN = (this.stats.arriveN || 0) + 1;
@@ -1870,11 +1919,39 @@ const Game = {
   tripPlan(skill, want) {
     const out = [], after = () => 1 + Math.floor(Math.random() * Math.max(1, want - 2));
     for (const kind in TRIPS) {
-      if (kind === 'view' && !this.views.length) continue;
-      if (Math.random() < TRIPS[kind].chance[skill]) out.push({ kind, after: after() });
+      if (kind === 'view' && !this.views.length && !this.decks().length) continue;
+      const vis = kind === 'view' ? 0.3 + 0.7 * this.visibility() : 1;          // fewer bother with a view in cloud
+      if (Math.random() < TRIPS[kind].chance[skill] * vis) out.push({ kind, after: after() });
     }
     if (skill && Math.random() < TRIPS.explore.chance[skill] * 0.4) out.push({ kind: 'explore', after: after() });
     return out.sort((a, b) => a.after - b.after);
+  },
+  // What the resort is known for, each with how famous it is: viewpoints and platforms (by their view),
+  // restaurants with a view, and the top of the highest lift. Cached for a few game minutes.
+  highlights() {
+    const key = Net.version + ':' + Math.floor(this.time / 300);
+    if (this._hlKey === key) return this._hl;
+    const out = [];
+    // only what guests can actually get to: a viewpoint with a station, run end or restaurant near it, a platform with a footpath
+    for (const sp of this.viewSpots()) if (sp.q > 0.45 && (sp.deck ? sp.deck.links.length : this.viewTargets(sp.v).length)) out.push({ kind: 'view', spot: sp, name: sp.name, w: sp.q * sp.q * (sp.deck ? 1.5 : 1) * this.visibility() });
+    for (const n of Net.nodes) if (this.hasFood(n) && this.scenic(n) > 0.2) out.push({ kind: 'food', node: n, name: n.food.name, w: 0.8 * this.scenic(n) ** 2 });
+    let top = null;
+    for (const l of Net.lifts) if (!l.planned && l.opt.open && (!top || l.b.y > top.y)) top = l.b;
+    if (top && Net.lifts.length > 1) out.push({ kind: 'summit', node: top, name: this.areaName(top), w: 0.3 + clamp(this.viewOf(top) - 0.5, 0, 0.5) });
+    this._hlKey = key;
+    return (this._hl = out);
+  },
+  // Maybe this guest came for one of the highlights: a view or the summit first thing, or lunch at that restaurant.
+  giveHighlight(s) {
+    if (Math.random() > HIGHLIGHT_CHANCE) return;
+    const hl = this.highlights(), sum = hl.reduce((a, h) => a + h.w, 0);
+    if (!sum) return;
+    let t = Math.random() * sum, h = hl[0];
+    for (const x of hl) if ((t -= x.w) <= 0) { h = x; break; }
+    s.cameFor = h.name;
+    if (h.kind === 'food') { s.fav = h.node; if (!s.meals.some((m) => m.kind === 'lunch')) s.meals = this.mealPlan().filter((m) => m.kind === 'lunch').concat(s.meals).sort((a, b) => a.at - b.at); }
+    else if (h.kind === 'view') s.trips.unshift({ kind: 'view', after: 0, spot: h.spot, headline: true });
+    else s.trips.unshift({ kind: 'summit', after: 0, target: h.node, name: h.name, headline: true });
   },
   // guests who wanted something the resort doesn't offer yet: { kind: { what: count } }
   missed(kind, what) {
@@ -1882,7 +1959,25 @@ const Game = {
     k[what] = (k[what] || 0) + 1;
   },
   seats(n) { return n.village ? VILLAGE_SEATS : n.base ? LODGE_SEATS : n.food ? FOOD_TYPES[n.food.type].seats : 0; },
-  hasFood(n) { return !!(n.base || n.food); },
+  hasFood(n) { return !!(n.base || (n.food && FOOD_TYPES[n.food.type].seats)); },
+
+  // ---------- views ----------
+  // How good the view is from a place (0..1, see Terrain.view), and how much of it shows today.
+  viewOf(p) { return Terrain.view(p.x, p.z); },
+  visibility() { return WEATHER[(this.weather && this.weather.kind) || 'sun'].vis; },
+  // a place to eat with a view: 0 for an ordinary one, up to 1 for the best panorama. Lodges are in the valley.
+  scenic(n) { return n.food && !FOOD_TYPES[n.food.type].deck ? this.scenicAt(n.x, n.z) : 0; },
+  scenicAt(x, z) { return clamp((Terrain.view(x, z) - 0.45) / 0.35, 0, 1); },
+  // what the same meal costs there, as a multiple of the usual price
+  priceFactor(n) { return 1 + VIEW_PRICE * this.scenic(n); },
+  // how much further guests will go to eat with a view today, in seconds (none in a whiteout)
+  viewPull(n) { return VIEW_PULL * this.scenic(n) * this.visibility(); },
+  decks() { return Net.nodes.filter((n) => n.food && FOOD_TYPES[n.food.type].deck); },
+  // the places guests can go for a view: the map's viewpoints and the platforms built, with how good each is
+  viewSpots() {
+    return [...this.views.map((v) => ({ v, goal: 'view:' + v.i, name: v.name, q: this.viewOf(v) })),
+            ...this.decks().map((n) => ({ deck: n, goal: 'node:' + n.id, name: n.food.name, q: this.viewOf(n) * 1.1 }))];
+  },
   // expected wait for a table: none while seats are free, else the guests ahead share the tables
   seatWait(n) {
     const seats = this.seats(n);
@@ -1965,10 +2060,11 @@ const Game = {
     return dist;
   },
   // Where a goal can be reached, with a head start in seconds: 'food' (a full place counts as further
-  // away by the wait for a table, so guests head for one with room), 'home' (any lodge or village),
+  // away by the wait for a table, so guests head for one with room, and one with a view as nearer), 'home' (any lodge or village),
   // 'node:<id>' (one place), 'view:<i>' (anything within VIEW_REACH of a viewpoint, plus the walk).
   goalSeeds(goal) {
-    if (goal === 'food') return Net.nodes.filter((n) => this.hasFood(n)).map((n) => [n, this.seatWait(n)]);
+    // a place with a view counts as nearer by what guests will travel for it
+    if (goal === 'food') return Net.nodes.filter((n) => this.hasFood(n)).map((n) => [n, this.seatWait(n) - this.viewPull(n)]);
     if (goal === 'home') return Net.nodes.filter((n) => n.base).map((n) => [n, 0]);
     const [kind, id] = goal.split(':');
     if (kind === 'node') { const n = Net.nodes.find((x) => x.id === +id); return n ? [[n, 0]] : []; }
@@ -2017,10 +2113,15 @@ const Game = {
     s.eatLeft = (m.mins[0] + Math.random() * (m.mins[1] - m.mins[0])) * 60;
     const late = Math.max(0, (this.time - s.need.at) / 60 - 20);     // got there long after they got hungry
     const where = place.food ? place.food.name : place.name;
+    // eating with a view: they enjoy it (if it isn't snowing it out) and pay more for it
+    const sc = this.scenic(place), seen = sc * this.visibility() * (m.happy / 2), came = place === s.fav ? 5 : 0;
+    const spend = m.spend * this.priceFactor(place);
     this.note('food', m.happy, where); this.note('late', -Math.min(10, late / 4), where);
-    s.happy = clamp(s.happy + m.happy - Math.min(10, late / 4), 0, 100);
-    this.money += m.spend; this.stats.food += m.spend; this.stats.meals++;
-    if (place.food) place.food.today = (place.food.today || 0) + m.spend;
+    this.note('scenicMeal', seen, where); this.note('cameFor', came, where);
+    s.happy = clamp(s.happy + m.happy + seen + came - Math.min(10, late / 4), 0, 100);
+    if (came) s.fav = null;
+    this.money += spend; this.stats.food += spend; this.stats.meals++;
+    if (place.food) place.food.today = (place.food.today || 0) + spend;
   },
   // waiting at a full place: go and eat somewhere else if getting there is quicker than the wait here
   eatElsewhere(s) {
@@ -2122,8 +2223,16 @@ const Game = {
       this.warn('hungry', 'Guests are hungry and can\'t get to anywhere to eat in time. Build a mountain hut or a restaurant near your lifts.');
     }
     let fullHere = null;
-    if (s.need) {
+    // the restaurant they came for: lunch (or a coffee) there, if it's still there and they can get to it
+    let fav = s.need && s.fav && s.fav !== s.leftFull && Net.nodes.includes(s.fav) && this.hasFood(s.fav) ? s.fav : null;
+    if (fav && !hubs.includes(fav) && !this.routeTime(s.skill, 'node:' + fav.id).has(n)) { this.missed('food', fav.food.name); fav = s.fav = null; }
+    if (fav && hubs.includes(fav)) return this.sitDown(s, fav);
+    if (s.need && !fav) {
       const places = hubs.filter((h) => this.hasFood(h) && h !== s.leftFull);
+      // a place with a view a little further on beats an ordinary one right here
+      const there = this.routeTime(s.skill, 'food').get(n);
+      const here = Math.min(...places.map((h) => this.seatWait(h) - this.viewPull(h)));
+      if (places.length && there != null && there < here - 60) places.length = 0;
       if (places.length) {
         // the place with the shortest wait, then the most free seats (a hut beside a lodge: whichever is emptier)
         places.sort((a, b) => (this.seatWait(a) - this.seatWait(b)) || ((this.seats(b) - (b.eating || 0)) - (this.seats(a) - (a.eating || 0))));
@@ -2178,7 +2287,10 @@ const Game = {
       for (const h of hubs) for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l)) all.push([l, 1]);
       return all.concat(downs.map((d) => [d, 1]));
     };
-    if (s.need) {
+    if (fav) {
+      const go = this.toward(s, goalOpts(), 'node:' + fav.id);
+      if (go) { opts.length = 0; opts.push([go, 1]); }
+    } else if (s.need) {
       const go = this.toward(s, goalOpts(), 'food');
       if (fullHere && (!go || this.towardTime + 120 > this.seatWait(fullHere))) return this.sitDown(s, fullHere);
       if (go) { opts.length = 0; opts.push([go, 1]); }
@@ -2239,18 +2351,29 @@ const Game = {
   startTrip(s, plan, hubs) {
     const pickW = (c) => { let t = Math.random() * c.reduce((a, x) => a + x[1], 0); for (const x of c) if ((t -= x[1]) <= 0) return x[0]; return c[0][0]; };
     if (plan.kind === 'view') {
-      const c = [];
-      for (const v of this.views) {
-        const t = this.routeTime(s.skill, 'view:' + v.i).get(s.node);
-        if (t != null && t < 75 * 60) c.push([v, Math.exp(-t / 1200)]);
+      // a viewpoint or platform within reach, nearer ones and better views first (unless they came for one)
+      const spots = plan.spot ? [plan.spot] : this.viewSpots(), c = [];
+      for (const sp of spots) {
+        const t = this.routeTime(s.skill, sp.goal).get(s.node);
+        if (t != null && t < 75 * 60) c.push([sp, Math.exp(-t / 1200) * (0.2 + 2 * sp.q * sp.q)]);
       }
       if (!c.length) {                                // they wanted a view, but no lift goes near one
-        const v = this.views.reduce((a, b) => (Math.hypot(b.x - s.node.x, b.z - s.node.z) < Math.hypot(a.x - s.node.x, a.z - s.node.z) ? b : a));
-        this.missed('view', v.name);
+        const all = spots.length ? spots : this.viewSpots(), at = (sp) => sp.v || sp.deck;
+        const sp = all.reduce((a, b) => (Math.hypot(at(b).x - s.node.x, at(b).z - s.node.z) < Math.hypot(at(a).x - s.node.x, at(a).z - s.node.z) ? b : a));
+        this.missed('view', sp.name);
+        if (plan.headline) { s.happy -= 4; this.note('cameFor', -4, sp.name); }
         return null;
       }
-      const v = pickW(c);
-      return { kind: 'view', goal: 'view:' + v.i, view: v, name: v.name, since: this.time };
+      const sp = pickW(c);
+      return { kind: 'view', goal: sp.goal, view: sp.v || null, deck: sp.deck || null, q: sp.q, name: sp.name, since: this.time, headline: !!plan.headline };
+    }
+    if (plan.kind === 'summit') {                     // up to the top of the highest lift
+      const n = plan.target;
+      if (!Net.nodes.includes(n) || !(hubs.includes(n) || this.routeTime(s.skill, 'node:' + n.id).has(s.node))) {
+        this.missed('summit', plan.name); s.happy -= 4; this.note('cameFor', -4, plan.name);
+        return null;
+      }
+      return { kind: 'summit', goal: 'node:' + n.id, target: n, name: plan.name, since: this.time, headline: true };
     }
     // explore: ski over to another part of the mountain they haven't been to today, 4-60 minutes away
     const from = this.routeFrom(s.skill, s.node), c = [];
@@ -2267,20 +2390,32 @@ const Game = {
     return { kind: 'explore', goal: 'node:' + n.id, target: n, name: this.areaName(n), since: this.time };
   },
   tripArrived(s, hubs) {
-    if (s.trip.kind === 'explore') return hubs.includes(s.trip.target);
+    if (s.trip.kind === 'explore' || s.trip.kind === 'summit') return hubs.includes(s.trip.target);
+    if (s.trip.deck) return hubs.includes(s.trip.deck);
     return this.viewTargets(s.trip.view).some(([n]) => hubs.includes(n));
   },
   // At the goal. Exploring: pleased, and they ski on from here. A view: they walk over and stay a few
   // minutes (returns true: they're busy).
   finishTrip(s, hubs) {
     const tr = s.trip, T = TRIPS[tr.kind];
-    if (tr.kind === 'explore') {
+    if (tr.kind === 'explore' || tr.kind === 'summit') {
       s.seen.add(tr.target.id); s.trip = null;
-      s.happy = clamp(s.happy + T.happy, 0, 100); this.note('explore', T.happy, tr.name);
+      const h = T.happy * (tr.headline ? HIGHLIGHT_BONUS : 1) * (tr.kind === 'summit' ? 0.4 + 0.6 * this.visibility() : 1);
+      s.happy = clamp(s.happy + h, 0, 100); this.note(tr.headline ? 'cameFor' : 'explore', h, tr.name);
       return false;
     }
+    const stay = (T.mins[0] + Math.random() * (T.mins[1] - T.mins[0])) * 60;
+    if (tr.deck) {                                     // out along the platform to the rail; the telescopes take a coin
+      const n = tr.deck, F = FOOD_TYPES[n.food.type], ro = n.food.rot || 0;
+      const lx = (Math.random() - 0.5) * (F.w - 3), lz = F.d / 2 - 2 + F.td * (0.3 + Math.random() * 0.6);
+      s.state = 'view'; s.viewLeft = 60 + stay;
+      s.viewAt = { x: n.x + lx * Math.cos(ro) + lz * Math.sin(ro), z: n.z - lx * Math.sin(ro) + lz * Math.cos(ro), y: n.y + 2.45 };
+      n.food.visits = (n.food.visits || 0) + 1;
+      if (Math.random() < 0.5) { this.money += TELESCOPE; this.stats.food += TELESCOPE; n.food.today = (n.food.today || 0) + TELESCOPE; }
+      return true;
+    }
     const walk = Math.min(...this.viewTargets(tr.view).filter(([n]) => hubs.includes(n)).map(([, d]) => d));
-    s.state = 'view'; s.viewLeft = (walk * 2) / 1.2 + (T.mins[0] + Math.random() * (T.mins[1] - T.mins[0])) * 60;
+    s.state = 'view'; s.viewLeft = (walk * 2) / 1.2 + stay;
     const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 14;
     s.viewAt = { x: tr.view.x + Math.cos(a) * r, z: tr.view.z + Math.sin(a) * r };
     return true;
@@ -2370,8 +2505,10 @@ const Game = {
       }
       case 'view':
         if ((s.viewLeft -= dt) <= 0) {
-          const tr = s.trip, h = TRIPS.view.happy;
-          s.happy = clamp(s.happy + h, 0, 100); this.note('view', h, tr ? tr.name : null);
+          // the better the view (and the clearer the day), the more they enjoy it; most of all if they came for it
+          const tr = s.trip, q = tr && tr.q != null ? tr.q : 0.6;
+          const h = TRIPS.view.happy * (0.4 + q) * (0.25 + 0.75 * this.visibility()) * (tr && tr.headline ? HIGHLIGHT_BONUS : 1);
+          s.happy = clamp(s.happy + h, 0, 100); this.note(tr && tr.headline ? 'cameFor' : 'view', h, tr ? tr.name : null);
           this.stats.views = (this.stats.views || 0) + 1;
           s.trip = null; s.state = 'atNode';
         }
@@ -2387,7 +2524,7 @@ const Game = {
     for (const s of this.skiers) if (s.state !== 'gone') this.leave(s);
     this.skiers = [];
     for (const l of Net.lifts) { l.queue.length = 0; l.carriers.length = 0; l.downQueue = []; l.downCarriers = []; l.ridesYesterday = l.ridesToday; l.ridesToday = 0; l.downsYesterday = l.downsToday || 0; l.downsToday = 0; }
-    for (const n of Net.nodes) { n.eating = 0; if (n.food) { n.food.yesterday = n.food.today || 0; n.food.today = 0; } }
+    for (const n of Net.nodes) { n.eating = 0; if (n.food) { n.food.yesterday = n.food.today || 0; n.food.today = 0; n.food.visitsYesterday = n.food.visits || 0; n.food.visits = 0; } }
     const ops = this.dailyCost();
     this.money -= ops;
     this.stats.ops = ops;
@@ -2509,7 +2646,7 @@ const Game = {
       } else if (s.state === 'eat' && s.seated && s.place) {
         const p = s.place, k = s.seat;
         if (p.food) {
-          const T = FOOD_TYPES[p.food.type], td = p.food.type === 'hut' ? 12 : 16, cols = Math.floor((T.w + 2) / 3), rows = Math.floor(td / 3) - 1;
+          const T = FOOD_TYPES[p.food.type], td = T.td, cols = Math.floor((T.w + 2) / 3), rows = Math.floor(td / 3) - 1;
           if (k % 3 === 0 || (k >> 2) % (cols * rows) >= cols * rows) continue;   // some sit inside
           const c = (k >> 2) % cols, r = Math.floor(((k >> 2) % (cols * rows)) / cols);
           const lx = -T.w / 2 - 1 + 1.5 + c * 3, lz = T.d / 2 - 0.5 + r * 3, ro = p.food.rot || 0;
@@ -2525,7 +2662,7 @@ const Game = {
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
         putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);
       } else if (s.state === 'view') {
-        putSkier(s.viewAt.x, Terrain.height(s.viewAt.x, s.viewAt.z) + 0.85 * PEOPLE, s.viewAt.z, 1, s.skill);
+        putSkier(s.viewAt.x, (s.viewAt.y != null ? s.viewAt.y : Terrain.height(s.viewAt.x, s.viewAt.z)) + 0.85 * PEOPLE, s.viewAt.z, 1, s.skill);
       } else if (s.state === 'walk') {
         const t = s.d / (s.walk.len || 1), x = s.walk.x + (s.walk.to.x - s.walk.x) * t, z = s.walk.z + (s.walk.to.z - s.walk.z) * t;
         putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);

@@ -16,6 +16,7 @@ function mulberry32(seed) {
   };
 }
 
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const Terrain = {
   load(map) {
     this.map = map;
@@ -44,6 +45,40 @@ const Terrain = {
     return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) +
            (H[k + nx] * (1 - tx) + H[k + nx + 1] * tx) * tz;
   },
+
+  // How good the view is from (x, z), 0..1, standing on a terrace a few metres up: open horizons all
+  // round, seeing a long way, a deep valley spread out below, and big faces rising across it. Sampled along 32 bearings out to
+  // 9 km (a bearing that runs off the map is taken to carry on as it was). Cached per 10 m.
+  view(x, z) {
+    const key = Math.round(x / 10) * 100003 + Math.round(z / 10), c = this._view || (this._view = new Map());
+    if (c.has(key)) return c.get(key);
+    const e0 = this.height(x, z) + 8, N = 32, open = [], far = [], drop = [], peak = [];
+    for (let a = 0; a < N; a++) {
+      const dx = Math.sin((a / N) * Math.PI * 2), dz = Math.cos((a / N) * Math.PI * 2);
+      let hor = -Infinity, seen = 0, low = 0, high = 0, d = 40;
+      for (; d < 9000; d *= 1.08) {
+        const px = x + dx * d, pz = z + dz * d;
+        if (!this.inside(px, pz)) break;
+        const h = this.height(px, pz), t = (h - e0) / d;
+        if (t >= hor) {                                                                   // this ground shows over everything nearer
+          hor = t; seen = d;
+          if (d < 4000) low = Math.max(low, e0 - h);
+          if (d > 800) high = Math.max(high, h - e0);                                     // a big face across the valley
+        }
+      }
+      if (seen < d * 0.9 && hor < 0) seen = d;                                           // ran off the map looking down: still open
+      open.push(clamp01(1 - Math.atan(hor) * 180 / Math.PI / 20));
+      far.push(clamp01(seen / 6000));
+      drop.push(clamp01(low / 900));
+      peak.push(clamp01(high / 1400));
+    }
+    const mean = (v) => v.reduce((s, q) => s + q, 0) / v.length;
+    const best = (v) => mean([...v].sort((p, q) => q - p).slice(0, N / 3));              // a view only needs to open one way
+    const q = clamp01(0.3 * mean(open) + 0.25 * best(far) + 0.3 * best(drop) + 0.3 * best(peak));
+    c.set(key, q);
+    return q;
+  },
+  viewStars(q) { return 1 + Math.round(clamp01((q - 0.3) / 0.5) * 4); },             // 1-5
 
   // gradient as rise/run (0.25 = 25 %)
   slope(x, z) {
