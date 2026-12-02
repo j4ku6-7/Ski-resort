@@ -1524,9 +1524,15 @@ const Lifts = {
         const th = Math.atan(t.slopeAt(s));
         return [s - Math.sin(th) * t.r * dir, t.yAt(s) + Math.cos(th) * t.r * dir];
       });
-      const off = dir * (t.r + 0.6), bal = [];
-      for (let w = 0; w + 1 < centres.length; w += 2) bal.push([(centres[w][0] + centres[w + 1][0]) / 2, (centres[w][1] + centres[w + 1][1]) / 2 + off]);
-      if (!bal.length) bal.push([centres[0][0], centres[0][1] + off]);
+      // each pair's pin sits off the middle of its two wheels, square to the rope there (not straight
+      // down: on a steep train that would skew the post)
+      const off = dir * (t.r + 0.6), bal = [], mids = [];
+      const pin = (mz, my, ms) => { const th = Math.atan(t.slopeAt(ms)); return [mz - Math.sin(th) * off, my + Math.cos(th) * off]; };
+      for (let w = 0; w + 1 < centres.length; w += 2) {
+        const mz = (centres[w][0] + centres[w + 1][0]) / 2, my = (centres[w][1] + centres[w + 1][1]) / 2;
+        mids.push([mz, my]); bal.push(pin(mz, my, (t.wheelS[w] + t.wheelS[w + 1]) / 2));
+      }
+      if (!bal.length) { mids.push([centres[0][0], centres[0][1]]); bal.push(pin(centres[0][0], centres[0][1], t.wheelS[0])); }
       t.bal[set] = bal;
       // both ropes run over sheaves, surface lifts too (the return rope needs holding up as well)
       for (const sgn of [1, -1]) (T.ropes || [0]).forEach((o, k) => {
@@ -1534,12 +1540,12 @@ const Lifts = {
         const x = sgn * (T.gauge + o), bx = x + sgn * (o ? Math.sign(o) : 1) * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) { if (set === 'support') this._saddle(parts, FL, t, x); return; }
         if (dy) {                                          // the 3S haul rope: its own sheaves, lower down
-          const c2 = centres.map(([cz, cy]) => [cz, cy + dy]), b2 = bal.map(([z, y]) => [z, y + dy]);
+          const c2 = centres.map(([cz, cy]) => [cz, cy + dy]), b2 = bal.map(([z, y]) => [z, y + dy]), m2 = mids.map(([z, y]) => [z, y + dy]);
           for (const [cz, cy] of c2) {
             const g = new THREE.CylinderGeometry(t.r * 0.8, t.r * 0.8, 0.3, 14); g.rotateZ(Math.PI / 2); g.translate(x, cy + t.r * 0.2 * (dir < 0 ? 1 : -1), cz); parts.add('rubber', g, FL);
           }
           for (let w = 0; w + 1 < c2.length; w += 2) this._strut(parts, 'steel', FL, [bx, c2[w][1], c2[w][0]], [bx, c2[w + 1][1], c2[w + 1][0]], 0.35);
-          for (const [z, y] of b2) this._strut(parts, 'steel', FL, [bx, y - off, z], [bx, y, z], 0.3);
+          b2.forEach(([z, y], q) => this._strut(parts, 'steel', FL, [bx, m2[q][1], m2[q][0]], [bx, y, z], 0.3));
           for (let q = 0; q + 1 < b2.length; q++) this._strut(parts, 'steel', FL, [bx, b2[q][1], b2[q][0]], [bx, b2[q + 1][1], b2[q + 1][0]], 0.45);
           return;
         }
@@ -1581,8 +1587,8 @@ const Lifts = {
           const p1 = [bx, centres[w][1], centres[w][0]], p2 = [bx, centres[w + 1][1], centres[w + 1][0]];
           if (rock) this._bogieStrut(bogies[w >> 1], FL, p1, p2, 0.45); else this._strut(parts, 'steel', FL, p1, p2, 0.45);
         }
-        bal.forEach(([z, y], q) => {                                                            // and its post down to the pin
-          const p1 = [bx, y - off, z], p2 = [bx, y, z];
+        bal.forEach(([z, y], q) => {                                                            // and its post to the pin
+          const p1 = [bx, mids[q][1], mids[q][0]], p2 = [bx, y, z];
           if (rock && bogies[q]) this._bogieStrut(bogies[q], FL, p1, p2, 0.35); else this._strut(parts, 'steel', FL, p1, p2, 0.35);
         });
         for (let q = 0; q + 1 < bal.length; q++) {                                             // the balancer beam
@@ -1723,7 +1729,7 @@ const Lifts = {
     // a portal hangs each train straight from its beam, so the beam clears the train's highest rocker; a
     // funitel tower hangs it from a girder that follows the train, so its beam only clears the girder here
     if (overhead && t.bal.hold && !funi) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
-    if (funi) topAbs = Math.max(p.y + 2.8, ...[-1, 0, 1].map((d) => t.yAt(p.s + d) + this._funiGirderUp(t) + 1.4));
+    if (funi) topAbs = Math.max(p.y + 2.8, ...[-1, 0, 1].map((d) => t.yAt(p.s + d) + this._funiGirderUp(t) / Math.cos(Math.atan(t.slopeAt(p.s + d))) + 1.4));
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       // hung at the middle of its balancer beam, right under the head, so the bogies sit evenly either side
@@ -2075,7 +2081,12 @@ const Lifts = {
     const up = this._funiGirderUp(t);
     const S0 = t.s0 - 0.8, S1 = t.s1 + 0.8, n = Math.max(2, Math.ceil((S1 - S0) / 2)), at = (k) => S0 + ((S1 - S0) * k) / n;
     // the platform runs under the wheels (below the rockers where the wheels carry the rope from below)
-    const G = (s) => t.yAt(s) + up, C = (s) => t.yAt(s) - (t.mode === 'support' ? 2 * t.r + 1.3 : 1.0);
+    // everything on the train is laid out square to it: N(s, h) is h off the rope at s along its normal
+    // (on a steep train a vertical offset would skew the frame); Gv: the girder's height straight above s
+    const down = t.mode === 'support' ? 2 * t.r + 1.3 : 1.0;
+    const N = (s, h) => { const th = Math.atan(t.slopeAt(s)); return [s - Math.sin(th) * h, t.yAt(s) + Math.cos(th) * h]; };
+    const Gv = (s) => t.yAt(s) + up / Math.cos(Math.atan(t.slopeAt(s)));
+    const P3 = (x, s, h) => { const [z, y] = N(s, h); return [x, y, z]; };
     // Linked pylons share one train: the girder and its rocker posts are drawn once (by the train's first
     // pylon); each pylon hangs it from its own beam, braces out to the train's end on its own side, and
     // has its own walkway, which stops half way to the next pylon on the train.
@@ -2086,23 +2097,27 @@ const Lifts = {
     for (const sgn of [1, -1]) for (const o of T.ropes || [0]) {
       const side = sgn * (o ? Math.sign(o) : 1), x = sgn * (T.gauge + o), bx = x + side * 0.55;
       const xi = x + side * 0.4, xo = bx + side * 1.6, xm = (xi + xo) / 2;   // from just outside the rope (the cabin's arms pass inside) out under the frame
-      if (first) for (let k = 0; k < n; k++) { const a = at(k), b = at(k + 1); this._strut(parts, K, FL, [bx, G(a), a], [bx, G(b), b], 0.45); }   // girder
+      if (first) for (let k = 0; k < n; k++) { const a = at(k), b = at(k + 1); this._strut(parts, K, FL, P3(bx, a, up), P3(bx, b, up), 0.45); }   // girder
       for (let k = 0; k < nw; k++) {
         const a = atw(k), b = atw(k + 1);
-        this._plank(parts, 'grate', FL, [xm, C(a), a], [xm, C(b), b], xo - xi, 0.12);                   // walkway
-        this._strut(parts, K, FL, [xo, C(a) + 1.1, a], [xo, C(b) + 1.1, b], 0.08);                     // its railing
-        this._strut(parts, K, FL, [xo, C(a), a], [xo, C(b), b], 0.16);                                 // and edge beam
+        this._plank(parts, 'grate', FL, P3(xm, a, -down), P3(xm, b, -down), xo - xi, 0.12);               // walkway
+        this._strut(parts, K, FL, P3(xo, a, 1.1 - down), P3(xo, b, 1.1 - down), 0.08);                   // its railing
+        this._strut(parts, K, FL, P3(xo, a, -down), P3(xo, b, -down), 0.16);                             // and edge beam
       }
-      if (first) for (const set of Object.keys(t.bal)) for (const [bs, by] of t.bal[set]) this._strut(parts, K, FL, [bx, G(bs), bs], [bx, by, bs], 0.28);
+      // a post up from every rocker's pin to the girder, square to the train
+      if (first) for (const set of Object.keys(t.bal)) for (const [bz, by] of t.bal[set]) {
+        const th = Math.atan(t.slopeAt(bz)), h = (Gv(bz) - by) * Math.cos(th);   // the vertical gap between parallel lines, measured square to them
+        this._strut(parts, K, FL, [bx, by, bz], [bx, by + Math.cos(th) * h, bz - Math.sin(th) * h], 0.28);
+      }
       for (const z of [W0, (W0 + W1) / 2, W1]) {                                                    // railing posts up to the girder
-        this._strut(parts, K, FL, [xo, C(z), z], [xo, G(z), z], 0.12);
-        this._strut(parts, K, FL, [xo, G(z), z], [bx, G(z), z], 0.2);
+        this._strut(parts, K, FL, P3(xo, z, -down), P3(xo, z, up), 0.12);
+        this._strut(parts, K, FL, P3(xo, z, up), P3(bx, z, up), 0.2);
       }
-      for (const z of [W0, W1]) this._strut(parts, K, FL, [xi, C(z) + 1.1, z], [xo, C(z) + 1.1, z], 0.08);   // end rails
+      for (const z of [W0, W1]) this._strut(parts, K, FL, P3(xi, z, 1.1 - down), P3(xo, z, 1.1 - down), 0.08);   // end rails
       const zm = p.s;
-      for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, G(zm + dz), zm + dz], 0.6, 0.6);   // two box posts
+      for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, Gv(zm + dz), zm + dz], 0.6, 0.6);   // two box posts (the pylon's: straight down)
       // braces out to the train's ends: from the first pylon to the near end, from the last to the far end
-      for (const [z, mine] of [[S0 + 1, first], [S1 - 1, last]]) if (mine && Math.abs(z - zm) > 4) this._strut(parts, K, FL, [bx, topAbs, zm + Math.sign(z - zm) * 1.1], [bx, G(z), z], 0.3);
+      for (const [z, mine] of [[S0 + 1, first], [S1 - 1, last]]) if (mine && Math.abs(z - zm) > 4) this._strut(parts, K, FL, [bx, topAbs, zm + Math.sign(z - zm) * 1.1], [bx, Gv(z), z], 0.3);
     }
   },
   // how far above the rope a funitel train's girder runs: over the hold-down wheels, or just over the rope
