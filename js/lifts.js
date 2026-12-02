@@ -2163,7 +2163,7 @@ const Lifts = {
   // between them leaves the pair level. The rope over the train and the carriers on it follow.
   rockTrains(l, grips) {
     if (!l.bogies) return;
-    const D = Math.min(0.22, 0.09 + 0.006 * l.T.seats), Dt = Math.min(0.35, 0.14 + 0.012 * l.T.seats), changed = [false, false];   // heavier carriers tip them further
+    const D = Math.min(0.07, 0.03 + 0.002 * l.T.seats), Dt = Math.min(0.12, 0.045 + 0.004 * l.T.seats), changed = [false, false];   // heavier carriers tip them further
     const m = this._rmx || (this._rmx = new THREE.Matrix4()), R = this._rrx || (this._rrx = new THREE.Matrix4());
     const turn = (W, pz, py, a) => W.makeTranslation(0, py, pz).multiply(R.makeRotationX(a)).multiply(m.makeTranslation(0, -py, -pz)).premultiply(l.FL).multiply(l.FLi);
     // a point (z, y) in the line frame turned by a about (pz, py)
