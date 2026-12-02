@@ -2734,6 +2734,19 @@ const Game = {
           }
         });
         cars.length = c;
+        if (l.riders) {
+          // V riders hold the haul rope up under the track ropes. The carriage drops them at their places on
+          // its way up and picks them up again on its way down, so those below a cabin are out on the rope
+          // and the rest ride with it, stacked at its downhill end.
+          const out = [[], []];
+          for (let side = 0; side < 2; side++) { const cs = loads[side][0].s; for (const r of l.riders[side]) if (r.s < cs - hc - 1.5) out[side].push(r.s); }
+          // the haul rope is pulled taut while the cabins travel, and goes slack in the station stops
+          const moving = ph < tUp || (ph >= tUp + T.dwell && ph < 2 * tUp + T.dwell), now = performance.now();
+          const dt = Math.min(0.5, (now - (l._pt || now)) / 1000) * (this.paused ? 0 : this.speed || 1);
+          l._pt = now;
+          l._pull = l._pull == null ? +moving : l._pull + (+moving - l._pull) * (1 - Math.exp(-dt * 1.5));
+          l._haul = { riders: out, extra: 0.05 + (0.008 - 0.05) * l._pull };
+        }
         Lifts.setTramLoads(l, loads);                    // the ropes sag under the cabins
         Lifts.turnWheels(l, d);                          // the haul rope moves with cabin A; sprung sheaves give
         for (const p of cars) {
@@ -2745,6 +2758,17 @@ const Game = {
           putCar(T.model, p.x, p.y, p.z, p.q);
           putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
+        if (l.riders) [[l.upPath, l.quat, -1], [l.downPath, l.quatDown, 1]].forEach(([path, q, down], side) => {
+          const cab = cars[side], cs = cab.s, mid = path.length * (d / L), hang = (p) => {
+            p.y -= Lifts.deflect(l, side, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz);
+            putCar('tramRider', p.x, p.y, p.z, this.tiltAlong(q, p, this._qt));
+          };
+          let carried = 0;
+          for (const r of l.riders[side]) {
+            if (r.s < cs - hc - 1.5) hang(this.trackAt(path, r.d, TMP));
+            else if (carried < 8) hang(this.trackAt(path, mid + down * (hc + 0.8 + carried++ * 0.7), TMP));   // in the stack
+          }
+        });
       } else if (T.kind === 'surface') {
         Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
@@ -2772,14 +2796,22 @@ const Game = {
           }
         }
       } else if (T.model) {
-        Lifts.turnWheels(l, l.dist);
         const sp = v * Lifts.interval(l), up = l.upPath, Lr = up.length, Ld = l.downPath.length;
         const det = Lifts.detachable(T), on = (pos) => !det || l.fill == null || (pos <= l.fill && (l.drain == null || pos >= l.drain));
+        const sOf = (p) => (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;
+        if (l.bogies) {                                  // the sheave bogies tip under the grips passing over them
+          const g0 = l._g0 || (l._g0 = []), g1 = l._g1 || (l._g1 = []);
+          g0.length = 0; g1.length = 0;
+          for (let d = (l.dist % sp); d < Lr; d += sp) if (on(d)) g0.push(sOf(up.at(d, TMP)));
+          for (let d = (l.dist % sp); d < Ld; d += sp) if (on(Lr + d)) g1.push(sOf(l.downPath.at(d, TMP)));
+          Lifts.rockTrains(l, [g0, g1]);
+        }
+        Lifts.turnWheels(l, l.dist);
         for (let d = (l.dist % sp); d < Lr; d += sp) {
-          if (on(d)) { const p = up.at(d, TMP); putCar(T.model, p.x, p.y, p.z, l.quat); }
+          if (on(d)) { const p = up.at(d, TMP); putCar(T.model, p.x, p.y + Lifts.ropeDip(l, 0, sOf(p)), p.z, l.quat); }
         }
         for (let d = (l.dist % sp); d < Ld; d += sp) {
-          if (on(Lr + d)) { const p = l.downPath.at(d, TMP); putCar(T.model, p.x, p.y, p.z, l.quatDown); }
+          if (on(Lr + d)) { const p = l.downPath.at(d, TMP); putCar(T.model, p.x, p.y + Lifts.ropeDip(l, 1, sOf(p)), p.z, l.quatDown); }
         }
       }
       const visible = !T.enclosed;

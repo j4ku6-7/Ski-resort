@@ -744,11 +744,43 @@ const Lifts = {
     }
     return d;
   },
-  // move a jig-back's ropes to their loaded line (the haul rope also down onto its pressed sheaves)
+  // The big tramway's haul rope between its supports (each span's ends, the V riders holding it up under
+  // the track ropes, the cabin's clamps): free stretches [a, b], with how far the supports at their ends
+  // are moved from the rope's unloaded line
+  haulSegments(l, side) {
+    const out = [], loads = (l._loads && l._loads[side]) || [], riders = (l._haul && l._haul.riders[side]) || [];
+    const offAt = (s) => -this.deflect(l, side, s) - this.sheaveDip(l, side, s, true);
+    for (const [A, B] of l.ropeSpans || []) {
+      const anchors = [];
+      for (const s of riders) if (s > A && s < B) anchors.push([s, s]);
+      for (const q of loads) if (q.span && q.span[0] === A) anchors.push([Math.max(A, q.s - q.half), Math.min(B, q.s + q.half)]);
+      anchors.sort((p, q) => p[0] - q[0]);
+      let a = A;
+      for (const [x0, x1] of anchors) { if (x0 > a + 0.5) out.push({ a, b: x0, offA: offAt(a), offB: offAt(x0) }); a = Math.max(a, x1); }
+      if (B > a + 0.5) out.push({ a, b: B, offA: offAt(a), offB: offAt(B) });
+    }
+    return out;
+  },
+  // move a jig-back's ropes to their loaded line (the haul rope also down onto its pressed sheaves). The
+  // big tramway's haul rope hangs in its own curve between its supports: deeper while it stands slack
+  // in a station stop, nearly straight while the drive pulls (l._haul.extra: its extra sag ratio).
   updateRopes(l) {
+    const slack = l.T.model === 'tram' && l._haul, segs = slack ? [0, 1].map((side) => this.haulSegments(l, side)) : null;
     for (const r of l.dynRopes || []) {
       const pts = r.pts;
-      for (let i = 0; i < pts.length; i++) {
+      if (r.haul && segs) {
+        const S = segs[r.side], e = l._haul.extra;
+        let k = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const s = r.s[i];
+          while (k < S.length && S[k].b <= s) k++;
+          const g = k < S.length && S[k].a < s ? S[k] : null;
+          let off;
+          if (g) { const L = g.b - g.a, u = (s - g.a) / L; off = g.offA + (g.offB - g.offA) * u - 4 * e * Math.min(L, 200) * u * (1 - u); }
+          else off = -this.deflect(l, r.side, s) - this.sheaveDip(l, r.side, s, true);
+          pts[i].y = r.base[i].y + off;
+        }
+      } else for (let i = 0; i < pts.length; i++) {
         const b = r.base[i];
         pts[i].y = b.y - this.deflect(l, r.side, r.s[i]) - (r.haul ? this.sheaveDip(l, r.side, r.s[i], true) : 0);
       }
@@ -1135,6 +1167,18 @@ const Lifts = {
       for (const sx of [-1, 1]) { box(0.05, 0.05, hd * 1.7, sx * hw * 0.85, roof + 0.55, 0, METAL); for (const z of [-hd * 0.8, 0, hd * 0.8]) box(0.05, 0.55, 0.05, sx * hw * 0.85, roof + 0.3, z, METAL); }
       for (const sz of [-1, 1]) box(hw * 1.7, 0.05, 0.05, 0, roof + 0.55, sz * hd * 0.85, METAL);
       box(1.2, 0.45, 0.8, 0.9, roof + 0.25, -2.4, CAR);
+    } else if (model === 'tramRider') {
+      // A tramway's rope rider: rollers on both track ropes (x = ±tx, y = 0) and a V hanging from them
+      // that cradles the haul rope (tx lower, in the middle) on a little sheave
+      const tx = 2 / CS, hy = -2 / CS, CAR = 0x50565e;
+      for (const x of [-tx, tx]) {
+        for (const z of [-0.16, 0.16]) { const w = new THREE.CylinderGeometry(0.07, 0.07, 0.06, 8); w.rotateZ(Math.PI / 2); part(w, DARK, x, 0.07, z); }
+        box(0.05, 0.12, 0.5, x + Math.sign(x) * 0.06, 0.08, 0, CAR);                          // roller cheek, outside the rope
+        seg3([x + Math.sign(x) * 0.06, 0.02, 0], [0.05 * Math.sign(x), hy - 0.06, 0], 0.035, PAINT);   // the V's arm
+      }
+      box(tx * 1.2, 0.04, 0.05, 0, hy * 0.45, 0, CAR);                                          // its tie
+      const sh = new THREE.CylinderGeometry(0.07, 0.07, 0.05, 10); sh.rotateZ(Math.PI / 2); part(sh, DARK, 0, hy - 0.07, 0);   // the sheave
+      box(0.16, 0.06, 0.2, 0, hy - 0.15, 0, CAR);
     } else if (model === 'tramGroupCar') {
       // a group tramway's carriage (2S): four rollers in a row on the one track rope (y = 0), side plates
       // either side of it under a top beam, and at each end a clamp reaching down on the outer side (-x)
@@ -1217,8 +1261,8 @@ const Lifts = {
     this.initAssets();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const meshes = {};
-    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'cabin3s', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
-      const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m.startsWith('tram') ? 256 : 5000);
+    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'cabin3s', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
+      const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
       im.setColorAt(0, new THREE.Color(1, 1, 1));
       im.count = 0; im.frustumCulled = false; scene.add(im); meshes[m] = im;
     }
@@ -1245,6 +1289,15 @@ const Lifts = {
     _q.setFromUnitVectors(_up, d.normalize());
     g.applyMatrix4(_m4.compose(new THREE.Vector3((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, (p1[2] + p2[2]) / 2), _q, new THREE.Vector3(1, 1, 1)));
     parts.add(key, g, F);
+  },
+  // a strut of a rocking bogie: drawn instanced, its matrix (frame F, the beam's own placement) kept to tip it
+  _bogieStrut(b, F, p1, p2, r) {
+    const d = _v.set(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]), L = d.length();
+    if (L < 0.01) return;
+    _q.setFromUnitVectors(_up, d.normalize());
+    const m = new THREE.Matrix4().compose(new THREE.Vector3((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, (p1[2] + p2[2]) / 2), _q, new THREE.Vector3(r, L, r)).premultiply(F);
+    b.struts.push(this._bogieStruts.length);
+    this._bogieStruts.push(m);
   },
   _strut(parts, key, F, p1, p2, r) {           // square beam from p1 to p2
     const d = _v.set(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]), L = d.length();
@@ -1484,13 +1537,30 @@ const Lifts = {
           }
         }
         const turn = (x < 0 ? 1 : -1) * (set === 'hold' ? -1 : 1);       // the uphill rope (x < 0) runs along +z
-        for (const [cz, cy] of surface ? [] : centres) {
-          if (this._spin('sheave', FL, [x, cy, cz], t.r, 'x', turn)) continue;
+        // On chairlifts and gondolas each pair of wheels is a bogie rocking on its pin in the balancer: a
+        // grip rolling over one wheel loads it more than its partner, so the bogie tips (Lifts.rockTrains)
+        const rock = !surface && this._bogies, bogies = [];
+        if (rock) for (let w = 0; w + 1 < centres.length; w += 2) {
+          const b = { side: x < 0 ? 0 : 1, x, sa: t.wheelS[w], sb: t.wheelS[w + 1], pz: bal[w >> 1][0], py: bal[w >> 1][1],
+                      ca: centres[w], cb: centres[w + 1], theta: 0, dA: 0, dB: 0, W: new THREE.Matrix4(), struts: [] };
+          bogies.push(b); this._bogies.push(b);
+        }
+        centres.forEach(([cz, cy], w) => {
+          if (surface) return;
+          this._spinBogie = rock ? bogies[w >> 1] || null : null;
+          if (this._spin('sheave', FL, [x, cy, cz], t.r, 'x', turn)) return;
           const g = new THREE.CylinderGeometry(t.r, t.r, 0.36, 16); g.rotateZ(Math.PI / 2); g.translate(x, cy, cz); parts.add('rubber', g, FL);
           const hub = new THREE.CylinderGeometry(t.r * 0.35, t.r * 0.35, 0.46, 8); hub.rotateZ(Math.PI / 2); hub.translate(x, cy, cz); parts.add('steel', hub, FL);
+        });
+        this._spinBogie = null;
+        for (let w = 0; w + 1 < centres.length; w += 2) {                                       // the bogie's side plate
+          const p1 = [bx, centres[w][1], centres[w][0]], p2 = [bx, centres[w + 1][1], centres[w + 1][0]];
+          if (rock) this._bogieStrut(bogies[w >> 1], FL, p1, p2, 0.45); else this._strut(parts, 'steel', FL, p1, p2, 0.45);
         }
-        for (let w = 0; w + 1 < centres.length; w += 2) this._strut(parts, 'steel', FL, [bx, centres[w][1], centres[w][0]], [bx, centres[w + 1][1], centres[w + 1][0]], 0.45);
-        for (const [z, y] of bal) this._strut(parts, 'steel', FL, [bx, y - off, z], [bx, y, z], 0.35);
+        bal.forEach(([z, y], q) => {                                                            // and its post down to the pin
+          const p1 = [bx, y - off, z], p2 = [bx, y, z];
+          if (rock && bogies[q]) this._bogieStrut(bogies[q], FL, p1, p2, 0.35); else this._strut(parts, 'steel', FL, p1, p2, 0.35);
+        });
         for (let q = 0; q + 1 < bal.length; q++) this._strut(parts, 'steel', FL, [bx, bal[q][1], bal[q][0]], [bx, bal[q + 1][1], bal[q + 1][0]], 0.55);
       });
     }
@@ -2028,7 +2098,7 @@ const Lifts = {
     const base = new THREE.Matrix4().makeTranslation(c[0], c[1], c[2]);
     if (axis === 'y') base.multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));   // the wheel's axle (x) stands up
     base.premultiply(F).multiply(new THREE.Matrix4().makeScale(R, R, R));
-    this._spins.push({ key, base, R, sign, tag: this._spinTag || null });   // tag: a sprung haul rope sheave {side, s}
+    this._spins.push({ key, base, R, sign, tag: this._spinTag || null, bogie: this._spinBogie || null });   // tag: a sprung haul rope sheave {side, s}; bogie: the rocking pair it's on
     return true;
   },
   // unit wheels (radius 1, axle along x) with vertex colours: a rubber rim, bright spokes so it shows turning, a hub
@@ -2052,6 +2122,62 @@ const Lifts = {
     const g = THREE.BufferGeometryUtils.mergeBufferGeometries(parts);
     this.sharedGeo = this.sharedGeo || new Set(); this.sharedGeo.add(g);
     return (this._spinGeo[key] = g);
+  },
+  // the rocking bogies' struts become one instanced mesh on the lift (l.bogieMesh), tipped by rockTrains
+  _buildBogies(l, g, FL) {
+    const bogies = this._bogies, struts = this._bogieStruts;
+    this._bogies = null; this._bogieStruts = null;
+    l.bogies = bogies && bogies.length ? bogies : null; l.bogieMesh = null;
+    if (!l.bogies) return;
+    l.FL = FL.clone(); l.FLi = FL.clone().invert();
+    if (!this._unitBox) { this._unitBox = new THREE.BoxGeometry(1, 1, 1); this.sharedGeo = this.sharedGeo || new Set(); this.sharedGeo.add(this._unitBox); }
+    const im = new THREE.InstancedMesh(this._unitBox, this.M.steel, struts.length);
+    struts.forEach((m, i) => im.setMatrixAt(i, m));
+    im.frustumCulled = false;
+    g.add(im);
+    l.bogieMesh = im; l.bogieStruts = struts;
+  },
+  // Tip each bogie by where the grips are (grips[side]: s along the line of every carrier on that rope;
+  // side 0 the up rope): a grip over one wheel pushes it down and lifts its partner, one half way
+  // between them leaves the pair level. The rope over the train and the carriers on it follow.
+  rockTrains(l, grips) {
+    if (!l.bogies) return;
+    const D = Math.min(0.22, 0.09 + 0.006 * l.T.seats), changed = [false, false];   // heavier carriers tip them further
+    const m = this._rmx || (this._rmx = new THREE.Matrix4()), R = this._rrx || (this._rrx = new THREE.Matrix4());
+    for (const b of l.bogies) {
+      const G = grips[b.side], mid = (b.sa + b.sb) / 2, half = (b.sb - b.sa) / 2 || 1;
+      let f = 0;
+      for (let i = 0; i < G.length; i++) { const x = (G[i] - mid) / half; if (x > -2 && x < 2) f -= Math.sin((Math.PI * x) / 2); }
+      const th = (clamp(f, -1, 1) * D) / (b.ca[0] - b.pz);    // the first wheel (lower s) goes down by D at most
+      if (Math.abs(th - b.theta) < 1e-6) continue;
+      b.theta = th; changed[b.side] = true;
+      // turned about its pin, on the line frame's x axis through (pz, py): how far each wheel moves up
+      const c = Math.cos(th), sn = Math.sin(th), lift = (p) => b.py + (p[1] - b.py) * c - (p[0] - b.pz) * sn - p[1];
+      b.dA = lift(b.ca); b.dB = lift(b.cb);
+      b.W.makeTranslation(0, b.py, b.pz).multiply(R.makeRotationX(th)).multiply(m.makeTranslation(0, -b.py, -b.pz)).premultiply(l.FL).multiply(l.FLi);
+      for (const i of b.struts) { m.multiplyMatrices(b.W, l.bogieStruts[i]); l.bogieMesh.setMatrixAt(i, m); }
+      l.bogieMesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const r of l.rockRopes || []) {
+      if (!changed[r.side]) continue;
+      for (const c of r.contacts) r.pts[c.i].y = r.base[c.i].y + (c.end ? c.b.dB : c.b.dA);
+      this.ropeTubeSet(r.geo, r.pts);
+      const la = r.line.geometry.attributes.position;
+      for (const c of r.contacts) la.setY(c.i, r.pts[c.i].y);
+      la.needsUpdate = true;
+    }
+  },
+  // how far the rope on side `side` is lifted at s by the tipped bogies under it (negative: pushed down)
+  ropeDip(l, side, s) {
+    const C = l.dipLine && l.dipLine[side];
+    if (!C || !C.length) return 0;
+    let lo = 0, hi = C.length;
+    while (lo < hi) { const k = (lo + hi) >> 1; if (C[k].s < s) lo = k + 1; else hi = k; }
+    if (lo === 0 || lo === C.length) return 0;
+    const A = C[lo - 1], B = C[lo];
+    if (B.s - A.s > 3) return 0;                                  // between two trains
+    const u = (s - A.s) / (B.s - A.s), dA = A.end ? A.b.dB : A.b.dA, dB = B.end ? B.b.dB : B.b.dA;
+    return dA + (dB - dA) * u;
   },
   // the collected wheels become instanced meshes on the lift (l.spin), turned by Game.render
   _buildSpins(l, g) {
@@ -2077,6 +2203,7 @@ const Lifts = {
       sp.items.forEach((it, i) => {
         R.makeRotationX((it.sign * pos) / it.R); M.multiplyMatrices(it.base, R);
         if (it.tag && l._loads) M.elements[13] -= this.sheaveDip(l, it.tag.side, it.tag.s);   // a sprung sheave gives under the load
+        if (it.bogie && it.bogie.theta) M.premultiply(it.bogie.W);                             // tipped with its bogie
         sp.mesh.setMatrixAt(i, M);
       });
       sp.mesh.instanceMatrix.needsUpdate = true;
@@ -3045,6 +3172,7 @@ const Lifts = {
     const below = this.partnerBelow(l), above = this.partnerAbove(l);
     const FL = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(a.x, 0, a.z));
     this._spins = [];                                  // wheels that turn with the rope, collected while building
+    this._bogies = T.kind === 'aerial' && !T.saddles ? [] : null; this._bogieStruts = [];
     for (const t of P.trains) {
       this._battery(parts, FL, l, t);
       const st = P.prof[t.i].ypair ? P.prof[t.i].type : this.pylonType(l, P.prof[t.i]);
@@ -3059,6 +3187,7 @@ const Lifts = {
     const wheels = this._loopWheels; this._loopWheels = null;
     parts.build(g, mat);
     this._buildSpins(l, g);
+    this._buildBogies(l, g, FL);
 
     // ropes: one per side, or two/three for funitels, 3S and trams
     const ropeParts = new Parts(), ropeMat = (k) => (k === 'track' ? M.trackRope : k === 'haul' ? M.haulRope : M.ropeMesh);
@@ -3067,6 +3196,9 @@ const Lifts = {
     // a jig-back's line ropes sag under its cabins as they pass, so each is kept apart and moved every frame
     const dyn = T.kind === 'tram' && !l.planned;
     l.dynRopes = dyn ? [] : null;
+    // on chairlifts and gondolas the rope over each train follows its rocking bogies
+    const rockable = !!l.bogies && !l.planned;
+    l.rockRopes = rockable ? [] : null; l.dipLine = rockable ? [[], []] : null;
     l.ropeSpans = dyn ? this.ropeSpans(P) : null;
     l._loads = null;
     for (const sgn of [1, -1]) (T.ropes || [0]).forEach((o, k) => {
@@ -3077,6 +3209,22 @@ const Lifts = {
       const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(line), M.cable);
       g.add(ln);
       const key = this.isSaddle(T, k) ? 'track' : T.saddles ? 'haul' : 'rope', r = this.isSaddle(T, k) ? 0.2 : T.kind === 'surface' ? 0.06 : 0.15;
+      if (rockable) {
+        // the rope's points over a train are at its wheels' contacts: tie each to its bogie
+        const geo = this.ropeTube(line, r, 5), lx = -sgn * (T.gauge + o), sAt = line.map((p) => (p.x - a.x) * ux + (p.z - a.z) * uz), contacts = [];
+        sAt.forEach((sv, i) => {
+          for (const b of l.bogies) {
+            if (Math.abs(b.x - lx) > 0.01) continue;
+            if (Math.abs(b.sa - sv) < 0.02) { contacts.push({ i, s: sv, b, end: 0 }); break; }
+            if (Math.abs(b.sb - sv) < 0.02) { contacts.push({ i, s: sv, b, end: 1 }); break; }
+          }
+        });
+        g.add(new THREE.Mesh(geo, ropeMat(key)));
+        const side = sgn > 0 ? 0 : 1;
+        l.rockRopes.push({ side, geo, line: ln, contacts, pts: line.map((p) => ({ x: p.x, y: p.y, z: p.z })), base: line.map((p) => ({ y: p.y })) });
+        if (!l.dipLine[side].length) l.dipLine[side] = contacts.slice().sort((p, q) => p.s - q.s);
+        return;
+      }
       if (!dyn) { ropeParts.add(key, this.ropeTube(line, r, 5)); return; }
       const geo = this.ropeTube(line, r, 5);
       g.add(new THREE.Mesh(geo, ropeMat(key)));
@@ -3111,6 +3259,19 @@ const Lifts = {
     } else {
       l.upPath = new Path(up);
       l.downPath = new Path(down);
+    }
+    // the big tramway's V riders ("Seilreiter"): resting places along each span, about every 120 m, with
+    // where each lies along both tracks' paths (the down path runs from the top)
+    l.riders = null;
+    if (T.model === 'tram' && !l.planned && l.ropeSpans) {
+      const spots = [];
+      for (const [A, B] of l.ropeSpans) { const n = Math.floor((B - A) / 120); for (let i = 1; i <= n; i++) spots.push(A + ((B - A) * i) / (n + 1)); }
+      const dOf = (path, s, desc) => {                 // path distance at s along the line
+        let lo = 0, hi = path.length; const p = {};
+        for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; path.at(m, p); const sm = (p.x - a.x) * ux + (p.z - a.z) * uz; if ((sm < s) !== desc) lo = m; else hi = m; }
+        return (lo + hi) / 2;
+      };
+      l.riders = [spots.map((s) => ({ s, d: dOf(l.upPath, s, false) })), spots.map((s) => ({ s, d: dOf(l.downPath, s, true) }))];
     }
     if (l.track) g.add(this.trackMesh(l.track));          // where the riders are pulled up the snow
     l.vis = g;
