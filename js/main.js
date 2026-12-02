@@ -519,7 +519,7 @@ const App = {
     addEventListener('blur', () => this.keys.clear());
 
     for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => this.setTool(b.dataset.tool);
-    for (const b of document.querySelectorAll('[data-speed]')) b.onclick = () => this.setSpeed(+b.dataset.speed);
+    for (const b of document.querySelectorAll('[data-speed]')) b.onclick = () => this.setSpeed(this.speedOf(b));
     $('#next-day').onclick = () => { $('#summary').hidden = true; Game.nextDay(); Save.write(true); };
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
@@ -571,6 +571,7 @@ const App = {
       else if (e.key === 'h' || e.key === 'H') this.toggleContours();
       else if (e.key === 'r' || e.key === 'R') this.toggleRelief();
       else if (e.key === ' ') { this.setSpeed(Game.paused ? Game.speed : 0); e.preventDefault(); }
+      else if (e.key === 't' || e.key === 'T') this.setSpeed(Game.speed === 1 / TIME_SCALE && !Game.paused ? 1 : 1 / TIME_SCALE);   // real time and back
     });
   },
 
@@ -609,10 +610,12 @@ const App = {
     this.updateHover();
   },
 
+  // a speed button's game speed: "real" runs the clock at real time (1x is TIME_SCALE times faster)
+  speedOf(b) { return b.dataset.speed === 'real' ? 1 / TIME_SCALE : +b.dataset.speed; },
   setSpeed(s) {
     if (s === 0) Game.paused = true; else { Game.paused = false; Game.speed = s; }
     for (const b of document.querySelectorAll('[data-speed]')) {
-      b.classList.toggle('active', Game.paused ? b.dataset.speed === '0' : +b.dataset.speed === Game.speed);
+      b.classList.toggle('active', Game.paused ? b.dataset.speed === '0' : this.speedOf(b) === Game.speed);
     }
   },
 

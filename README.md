@@ -229,7 +229,9 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
 **Camera:** drag to rotate, right-drag to pan, and scroll to zoom toward the cursor. WASD or the arrow keys move, Q/E turn, and double-click (in View mode) flies there.
 
-Keys: `1`–`7` pick tools, `H` toggles height lines (a thin line every 50 m, bold every 250 m), `Esc` cancels, `Backspace` removes the last run point, `[` `]` change the tree brush size, `Space` pauses.
+Keys: `1`–`7` pick tools, `H` toggles height lines (a thin line every 50 m, bold every 250 m), `Esc` cancels, `Backspace` removes the last run point, `[` `]` change the tree brush size, `Space` pauses, `T` switches to real time and back.
+
+Speed: **Real** runs the game clock at real time (one second per second), slow enough to watch the cable cars, gondolas and sheaves move as they really would; **1×** is 30 times faster, **2×** and **4×** faster still.
 
 **Piste angle & grading** (in the run tool panel):
 - **Hold angle while drawing:** the run steers across the hillside so the natural ground drops at the angle you pick. On a steep hill it traverses more.
