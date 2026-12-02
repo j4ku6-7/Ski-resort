@@ -98,7 +98,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Rocking sheaves:** on chairlifts and gondolas each pair of sheaves is a bogie on a pin. A grip rolling over one wheel loads it more than its partner, so the bogie tips: that wheel goes down and the other comes up, then it levels out again as the grip passes the middle. The rope over the train and the carrier on it follow the wheels.
 
-   **The big tramway's haul rope** is held up under the track ropes by **V riders** about every 120 m. The carriage drops them off at their places on its way up and picks them up again on its way down, so the ones above it ride along stacked behind it. The haul rope hangs from rider to rider: it droops while the cabins stand in the stations, and pulls nearly straight while the drive is hauling them, easing between the two as the cabins start and stop.
+   **The big tramway's haul rope** is held up under the track ropes by **V riders** (Seilreiter) about every 120 m. They are clamped to the track ropes and stay at their places: the carriage rolls over each one, its clamps lifting the haul rope off the rider's little sheave, and behind it the rope drops back into the V. The two tracks' riders are set a little apart, so the ropes don't swing in step. The haul rope hangs from rider to rider: it droops while the cabins stand in the stations, and pulls nearly straight while the drive is hauling them, easing between the two as the cabins start and stop.
 
    **Ropes on the sheaves:** every rope is drawn through each point of its line, so on a pylon it lies on top of the support wheels (or under the hold-down wheels) all the way along the train, even over a big bend.
 

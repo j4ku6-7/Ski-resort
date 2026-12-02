@@ -3260,7 +3260,7 @@ const Lifts = {
       l.upPath = new Path(up);
       l.downPath = new Path(down);
     }
-    // the big tramway's V riders ("Seilreiter"): resting places along each span, about every 120 m, with
+    // the big tramway's V riders ("Seilreiter"): fixed on the track ropes along each span, about every 120 m, with
     // where each lies along both tracks' paths (the down path runs from the top)
     l.riders = null;
     if (T.model === 'tram' && !l.planned && l.ropeSpans) {
@@ -3271,7 +3271,8 @@ const Lifts = {
         for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; path.at(m, p); const sm = (p.x - a.x) * ux + (p.z - a.z) * uz; if ((sm < s) !== desc) lo = m; else hi = m; }
         return (lo + hi) / 2;
       };
-      l.riders = [spots.map((s) => ({ s, d: dOf(l.upPath, s, false) })), spots.map((s) => ({ s, d: dOf(l.downPath, s, true) }))];
+      // the down track's riders sit a little apart from the up track's, so the two ropes don't swing in step
+      l.riders = [spots.map((s) => ({ s, d: dOf(l.upPath, s, false) })), spots.map((s) => s + 12).map((s) => ({ s, d: dOf(l.downPath, s, true) }))];
     }
     if (l.track) g.add(this.trackMesh(l.track));          // where the riders are pulled up the snow
     l.vis = g;

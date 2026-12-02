@@ -2735,11 +2735,9 @@ const Game = {
         });
         cars.length = c;
         if (l.riders) {
-          // V riders hold the haul rope up under the track ropes. The carriage drops them at their places on
-          // its way up and picks them up again on its way down, so those below a cabin are out on the rope
-          // and the rest ride with it, stacked at its downhill end.
-          const out = [[], []];
-          for (let side = 0; side < 2; side++) { const cs = loads[side][0].s; for (const r of l.riders[side]) if (r.s < cs - hc - 1.5) out[side].push(r.s); }
+          // V riders, fixed on the track ropes, hold the haul rope up. The carriage rolls over each one, its
+          // clamps lifting the rope off the rider's sheave, and the rope drops back into the V behind it.
+          const out = l.riders.map((side) => side.map((r) => r.s));
           // the haul rope is pulled taut while the cabins travel, and goes slack in the station stops
           const moving = ph < tUp || (ph >= tUp + T.dwell && ph < 2 * tUp + T.dwell), now = performance.now();
           const dt = Math.min(0.5, (now - (l._pt || now)) / 1000) * (this.paused ? 0 : this.speed || 1);
@@ -2758,15 +2756,11 @@ const Game = {
           putCar(T.model, p.x, p.y, p.z, p.q);
           putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
-        if (l.riders) [[l.upPath, l.quat, -1], [l.downPath, l.quatDown, 1]].forEach(([path, q, down], side) => {
-          const cab = cars[side], cs = cab.s, mid = path.length * (d / L), hang = (p) => {
-            p.y -= Lifts.deflect(l, side, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz);
+        if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
+          for (const r of l.riders[side]) {                // at their fixed places, riding down with the sagging track ropes
+            const p = this.trackAt(path, r.d, TMP);
+            p.y -= Lifts.deflect(l, side, r.s);
             putCar('tramRider', p.x, p.y, p.z, this.tiltAlong(q, p, this._qt));
-          };
-          let carried = 0;
-          for (const r of l.riders[side]) {
-            if (r.s < cs - hc - 1.5) hang(this.trackAt(path, r.d, TMP));
-            else if (carried < 8) hang(this.trackAt(path, mid + down * (hc + 0.8 + carried++ * 0.7), TMP));   // in the stack
           }
         });
       } else if (T.kind === 'surface') {
