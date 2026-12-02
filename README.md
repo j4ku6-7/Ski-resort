@@ -96,7 +96,11 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Ropes sag under the cabins:** on both tramways the span a cabin (or group) is crossing sags under it, deepest when it is mid-span (up to 40% more than the rope's own sag; a group by its weight), and the haul rope, clamped to the carriage, sags with the track ropes. The cabins ride on the sagging rope. On the pylons the haul rope's spring-mounted sheaves give: a carriage rolling over them pushes them down (the rope stays up in its clamps), and when a cabin is in the span beside a pylon the rope pulls down harder there, so the sheaves at that end of the train dip and the rope follows them. Automatic pylons and the safety inspection allow for the sag, so a loaded cabin never reaches the snow.
 
-   **Rocking sheaves:** on chairlifts and gondolas each pair of sheaves is a bogie on a pin. A grip rolling over one wheel loads it more than its partner, so the bogie tips: that wheel goes down and the other comes up, then it levels out again as the grip passes the middle. The rope over the train and the carrier on it follow the wheels.
+   **Rocking sheaves:** on chairlifts and gondolas the whole sheave train hangs from the crossarm on a pivot, and rocks on it: the end a grip is on goes down and the other end comes up, levelling out as the grip passes the middle. Inside it, each pair of wheels is a bogie on its own pin and tips the same way as the grip rolls over one wheel and then the other. The rope over the train and the carrier on it follow the wheels. (Linked batteries and funitel trains, which hang from several pylons or a girder, only rock their wheel pairs.)
+
+   **Swinging carriers:** cabins and chairs swing along the line like pendulums from the grip whenever their horizontal speed changes: over a pylon, where the rope changes slope, they swing a few degrees and settle again over the next 50 m or so. Tramway cabins start and brake smoothly at the stations (0.8 m/s²), lean forward as they brake and swing back and forth after they stop, and swing as they cross the pylons. The swinging shows at the Real and Slow speeds; at 1× and faster it would only flicker, so it fades out.
+
+   **Funitel carriage:** after Jasná, the carriage grips both ropes at four points, front and back on each, on two yokes tied by a spine. It lies along the ropes' slope, and the cabin hangs plumb from the joint under its middle on two posts rising from the front and back of the roof.
 
    **The big tramway's haul rope** is held up under the track ropes by **V riders** (Seilreiter) about every 120 m. They are clamped to the track ropes and stay at their places: the carriage rolls over each one, its clamps lifting the haul rope off the rider's little sheave, and behind it the rope drops back into the V. The two tracks' riders are set a little apart, so the ropes don't swing in step. The haul rope hangs from rider to rider: it droops while the cabins stand in the stations, and pulls nearly straight while the drive is hauling them, easing between the two as the cabins start and stop.
 
@@ -231,7 +235,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
 Keys: `1`–`7` pick tools, `H` toggles height lines (a thin line every 50 m, bold every 250 m), `Esc` cancels, `Backspace` removes the last run point, `[` `]` change the tree brush size, `Space` pauses, `T` switches to real time and back.
 
-Speed: **Real** runs the game clock at real time (one second per second), slow enough to watch the cable cars, gondolas and sheaves move as they really would; **1×** is 30 times faster, **2×** and **4×** faster still.
+Speed: **Real** runs the game clock at real time (one second per second), so the cable cars, gondolas and sheaves move as they really would; **Slow** is 5 times real time; **1×** is 30 times real time, **2×** and **4×** faster still.
 
 **Piste angle & grading** (in the run tool panel):
 - **Hold angle while drawing:** the run steers across the hillside so the natural ground drops at the angle you pick. On a steep hill it traverses more.

@@ -611,7 +611,7 @@ const App = {
   },
 
   // a speed button's game speed: "real" runs the clock at real time (1x is TIME_SCALE times faster)
-  speedOf(b) { return b.dataset.speed === 'real' ? 1 / TIME_SCALE : +b.dataset.speed; },
+  speedOf(b) { return b.dataset.speed === 'real' ? 1 / TIME_SCALE : b.dataset.speed === 'slow' ? 5 / TIME_SCALE : +b.dataset.speed; },
   setSpeed(s) {
     if (s === 0) Game.paused = true; else { Game.paused = false; Game.speed = s; }
     for (const b of document.querySelectorAll('[data-speed]')) {

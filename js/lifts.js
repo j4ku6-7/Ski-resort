@@ -158,6 +158,10 @@ const SPAN_PER_WHEEL = 40;
 // of the span's own sag (times 4u(1-u)), the haul rope (clamped to the carriage) with it. On the pylons
 // the haul rope's spring-mounted sheaves give: up to SHEAVE_PRESS m under a carriage rolling over them,
 // and at the ends of the train SHEAVE_KINK times the extra angle the rope leaves at towards a loaded span.
+// Carriers swing along the line like pendulums from their grips (or a funitel's / tramway's joint) when
+// their horizontal speed changes: where the rope changes slope over a pylon, and as a tramway's cabins
+// brake and start. SWING_ZETA: damping; SWING_EXAG: drawn bigger than life, like the carriers.
+const SWING_ZETA = 0.1, SWING_EXAG = 1.6, SWING_MAX = 0.35;
 const LOAD_SAG = 0.4, SHEAVE_PRESS = 0.3, SHEAVE_KINK = 6;   // (exaggerated like the carriers, which are drawn CS times real size)                  // each sheave carries at most this much of the spans either side (m): the rope and carriers hanging there
 const WHEEL_R = 0.3 * CS, WHEEL_SP = WHEEL_R * 2.2;
 // A lift type can draw its carriers at another scale (none does now: all are CS times real size).
@@ -1053,30 +1057,36 @@ const Lifts = {
     } else if (model === 'cabin6') cabin(1.7, 2.0, 1.6, 1.5);
     else if (model === 'gondola') cabin(1.9, 2.1, 1.8, 1.6);
     else if (model === 'cabin10') cabin(2.2, 2.25, 2.05, 1.9);
-    else if (model === 'funitel') {
-      // drawn at 1.3x: the ropes are at x = ±1.6 m (as drawn), so ±rx here. A grip on each rope, a
-      // carriage frame spanning between them just below, and on each side two arms that come down and
-      // in from the grips (bowed outward) to the cabin roof's edge. The cabin is narrower than the
-      // ropes' spacing and hangs centred between them.
-      const S = carScale('funitel'), rx = T_FUNI_RX / S, w = 2.05, h = 2.35, d = 2.7, roof = -1.25, CAR = 0x50565e;
-      for (const sx of [-1, 1]) {
-        box(0.2, 0.26, 0.7, sx * rx, -0.06, 0, DARK);                                       // grip jaws on the rope
-        box(0.12, 0.3, 0.12, sx * rx, -0.3, 0, DARK);
-        for (const z of [-0.75, 0.75]) {                                                    // two arms per side, bowed out
-          const pts = [[sx * rx, -0.42], [sx * (rx + 0.12), -0.75], [sx * (w / 2 + 0.05), roof + 0.08]];
-          for (let k = 0; k < 2; k++) {
-            const [x0, y0] = pts[k], [x1, y1] = pts[k + 1], L = Math.hypot(x1 - x0, y1 - y0), g = new THREE.BoxGeometry(0.11, L, 0.11);
-            g.rotateZ(-Math.atan2(x1 - x0, y1 - y0)); part(g, METAL, (x0 + x1) / 2, (y0 + y1) / 2, z);
-          }
+    else if (model === 'funitelCar') {
+      // A funitel's carriage, after Jasná: it grips both ropes (x = ±rx, y = 0) at four points, front and
+      // back on each, on two yokes across the line tied by a spine; the cabin hangs from the joint under
+      // its middle (the origin). Drawn apart from the cabin: it lies along the ropes' slope.
+      const S = carScale('funitel'), rx = T_FUNI_RX / S, CAR = 0x1e2126, zg = 0.95;
+      for (const z of [-zg, zg]) {
+        for (const sx of [-1, 1]) {
+          box(0.2, 0.24, 0.6, sx * rx, -0.04, z, DARK);                                      // grip jaws on the rope
+          box(0.1, 0.22, 0.1, sx * rx, -0.24, z, DARK);
         }
-        box(0.14, 0.14, 1.9, sx * rx, -0.42, 0, CAR);                                       // carriage side rail
+        // the yoke: out from the spine to each grip, rising a little to the ropes
+        for (const sx of [-1, 1]) seg3([0, -0.5, z], [sx * rx, -0.32, z], 0.07, CAR);
       }
-      for (const z of [-0.8, 0, 0.8]) box(rx * 2, 0.12, 0.14, 0, -0.42, z, CAR);           // carriage cross members
+      box(0.22, 0.16, 2 * zg + 0.3, 0, -0.52, 0, CAR);                                        // the spine
+      box(0.3, 0.22, 0.34, 0, -0.66, 0, METAL);                                              // the joint
+    } else if (model === 'funitel') {
+      // the funitel cabin, hanging plumb from its carriage's joint (funitelCar): two black posts rising
+      // from the front and back of the roof, leaning in to meet at the joint
+      const w = 2.05, h = 2.35, d = 2.7, roof = -1.45, CAR = 0x1e2126;
+      for (const z of [-0.85, 0.85]) {
+        seg3([0, -0.72, z * 0.18], [0, -1.0, z * 0.75], 0.08, CAR);
+        seg3([0, -1.0, z * 0.75], [0, roof + 0.02, z], 0.09, CAR);
+        box(0.45, 0.08, 0.35, 0, roof + 0.02, z, CAR);                                        // post foot on the roof
+      }
       box(w * 0.9, 0.16, d * 0.9, 0, roof - 0.08, 0, 0xdadfe4);                             // roof
       box(w, h, d, 0, roof - h / 2 - 0.16, 0, PAINT);                                       // body
       box(w + 0.03, h * 0.45, d + 0.03, 0, roof - 0.16 - h * 0.36, 0, GLASS);               // window band
       box(w + 0.05, h * 0.8, 0.06, 0, roof - 0.16 - h * 0.5, 0, DARK);                     // door seam (doors on the ends)
       box(w * 0.96, 0.14, d * 0.96, 0, roof - h - 0.23, 0, 0x3a3f46);                       // floor skirt
+      for (const z of [-0.9, 0, 0.9]) box(0.12, 0.12, 0.12, 0, roof - h - 0.35, z, DARK);    // the little feet under the floor
     }
     else if (model === 'cabin3s') {
       // 8-wheel carriage rolling on top of the two track ropes (at x = ±1.2 m, y = 0), the grip reaching
@@ -1261,7 +1271,7 @@ const Lifts = {
     this.initAssets();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const meshes = {};
-    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'cabin3s', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
+    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
       const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
       im.setColorAt(0, new THREE.Color(1, 1, 1));
       im.count = 0; im.frustumCulled = false; scene.add(im); meshes[m] = im;
@@ -1540,9 +1550,16 @@ const Lifts = {
         // On chairlifts and gondolas each pair of wheels is a bogie rocking on its pin in the balancer: a
         // grip rolling over one wheel loads it more than its partner, so the bogie tips (Lifts.rockTrains)
         const rock = !surface && this._bogies, bogies = [];
+        // and the whole train, with its balancer beam, rocks on the hanger under the crossarm: the end a
+        // grip is on goes down. (A linked battery hangs from several pylons, a funitel's from a girder:
+        // those stay put, only their bogies rock.)
+        const tr = rock && t.i === t.j && T.model !== 'funitel'
+          ? (() => { const [pz, py] = this._balAt(bal, t.s); return { side: x < 0 ? 0 : 1, c: t.s, half: Math.max(1, (t.s1 - t.s0) / 2), pz, py, phi: 0, W: new THREE.Matrix4(), struts: [] }; })()
+          : null;
+        if (tr) this._trains.push(tr);
         if (rock) for (let w = 0; w + 1 < centres.length; w += 2) {
-          const b = { side: x < 0 ? 0 : 1, x, sa: t.wheelS[w], sb: t.wheelS[w + 1], pz: bal[w >> 1][0], py: bal[w >> 1][1],
-                      ca: centres[w], cb: centres[w + 1], theta: 0, dA: 0, dB: 0, W: new THREE.Matrix4(), struts: [] };
+          const b = { side: x < 0 ? 0 : 1, x, sa: t.wheelS[w], sb: t.wheelS[w + 1], pz: bal[w >> 1][0], py: bal[w >> 1][1], train: tr,
+                      ca: centres[w], cb: centres[w + 1], theta: 0, dA: 0, dB: 0, W: new THREE.Matrix4(), Wc: new THREE.Matrix4(), struts: [] };
           bogies.push(b); this._bogies.push(b);
         }
         centres.forEach(([cz, cy], w) => {
@@ -1561,7 +1578,10 @@ const Lifts = {
           const p1 = [bx, y - off, z], p2 = [bx, y, z];
           if (rock && bogies[q]) this._bogieStrut(bogies[q], FL, p1, p2, 0.35); else this._strut(parts, 'steel', FL, p1, p2, 0.35);
         });
-        for (let q = 0; q + 1 < bal.length; q++) this._strut(parts, 'steel', FL, [bx, bal[q][1], bal[q][0]], [bx, bal[q + 1][1], bal[q + 1][0]], 0.55);
+        for (let q = 0; q + 1 < bal.length; q++) {                                             // the balancer beam
+          const p1 = [bx, bal[q][1], bal[q][0]], p2 = [bx, bal[q + 1][1], bal[q + 1][0]];
+          if (tr) this._bogieStrut(tr, FL, p1, p2, 0.55); else this._strut(parts, 'steel', FL, p1, p2, 0.55);
+        }
       });
     }
   },
@@ -2126,7 +2146,8 @@ const Lifts = {
   // the rocking bogies' struts become one instanced mesh on the lift (l.bogieMesh), tipped by rockTrains
   _buildBogies(l, g, FL) {
     const bogies = this._bogies, struts = this._bogieStruts;
-    this._bogies = null; this._bogieStruts = null;
+    l.rockers = this._trains && this._trains.length ? this._trains : null;
+    this._bogies = null; this._bogieStruts = null; this._trains = null;
     l.bogies = bogies && bogies.length ? bogies : null; l.bogieMesh = null;
     if (!l.bogies) return;
     l.FL = FL.clone(); l.FLi = FL.clone().invert();
@@ -2142,20 +2163,46 @@ const Lifts = {
   // between them leaves the pair level. The rope over the train and the carriers on it follow.
   rockTrains(l, grips) {
     if (!l.bogies) return;
-    const D = Math.min(0.22, 0.09 + 0.006 * l.T.seats), changed = [false, false];   // heavier carriers tip them further
+    const D = Math.min(0.22, 0.09 + 0.006 * l.T.seats), Dt = Math.min(0.35, 0.14 + 0.012 * l.T.seats), changed = [false, false];   // heavier carriers tip them further
     const m = this._rmx || (this._rmx = new THREE.Matrix4()), R = this._rrx || (this._rrx = new THREE.Matrix4());
+    const turn = (W, pz, py, a) => W.makeTranslation(0, py, pz).multiply(R.makeRotationX(a)).multiply(m.makeTranslation(0, -py, -pz)).premultiply(l.FL).multiply(l.FLi);
+    // a point (z, y) in the line frame turned by a about (pz, py)
+    const rot = (z, y, pz, py, a) => { const c = Math.cos(a), sn = Math.sin(a); return [pz + (z - pz) * c + (y - py) * sn, py + (y - py) * c - (z - pz) * sn]; };
+    // the whole train first: the end a grip is on goes down, by Dt at most (the grip's weight against the
+    // rope's pull on the other wheels), easing in as the grip comes onto the train and out as it leaves
+    for (const tr of l.rockers || []) {
+      const G = grips[tr.side];
+      let f = 0;
+      for (let i = 0; i < G.length; i++) {
+        const x = (G[i] - tr.c) / tr.half, ax = Math.abs(x);
+        if (ax < 1.4) f += clamp(x, -1, 1) * (ax < 1 ? 1 : (1.4 - ax) / 0.4);
+      }
+      const phi = (clamp(f, -1, 1) * Dt) / tr.half;
+      tr.moved = Math.abs(phi - tr.phi) > 1e-6;
+      if (!tr.moved) continue;
+      tr.phi = phi; changed[tr.side] = true;
+      turn(tr.W, tr.pz, tr.py, phi);
+      for (const i of tr.struts) { m.multiplyMatrices(tr.W, l.bogieStruts[i]); l.bogieMesh.setMatrixAt(i, m); }
+      l.bogieMesh.instanceMatrix.needsUpdate = true;
+    }
+    // then each pair of wheels in it, on its own pin
     for (const b of l.bogies) {
-      const G = grips[b.side], mid = (b.sa + b.sb) / 2, half = (b.sb - b.sa) / 2 || 1;
+      const G = grips[b.side], mid = (b.sa + b.sb) / 2, half = (b.sb - b.sa) / 2 || 1, tr = b.train;
       let f = 0;
       for (let i = 0; i < G.length; i++) { const x = (G[i] - mid) / half; if (x > -2 && x < 2) f -= Math.sin((Math.PI * x) / 2); }
       const th = (clamp(f, -1, 1) * D) / (b.ca[0] - b.pz);    // the first wheel (lower s) goes down by D at most
-      if (Math.abs(th - b.theta) < 1e-6) continue;
+      if (Math.abs(th - b.theta) < 1e-6 && !(tr && tr.moved)) continue;
       b.theta = th; changed[b.side] = true;
-      // turned about its pin, on the line frame's x axis through (pz, py): how far each wheel moves up
-      const c = Math.cos(th), sn = Math.sin(th), lift = (p) => b.py + (p[1] - b.py) * c - (p[0] - b.pz) * sn - p[1];
+      // how far each wheel moves up: turned on its pin, then with the train about its hanger
+      const lift = (p) => {
+        let q = rot(p[0], p[1], b.pz, b.py, th);
+        if (tr) q = rot(q[0], q[1], tr.pz, tr.py, tr.phi);
+        return q[1] - p[1];
+      };
       b.dA = lift(b.ca); b.dB = lift(b.cb);
-      b.W.makeTranslation(0, b.py, b.pz).multiply(R.makeRotationX(th)).multiply(m.makeTranslation(0, -b.py, -b.pz)).premultiply(l.FL).multiply(l.FLi);
-      for (const i of b.struts) { m.multiplyMatrices(b.W, l.bogieStruts[i]); l.bogieMesh.setMatrixAt(i, m); }
+      turn(b.W, b.pz, b.py, th);
+      if (tr) b.Wc.multiplyMatrices(tr.W, b.W); else b.Wc.copy(b.W);
+      for (const i of b.struts) { m.multiplyMatrices(b.Wc, l.bogieStruts[i]); l.bogieMesh.setMatrixAt(i, m); }
       l.bogieMesh.instanceMatrix.needsUpdate = true;
     }
     for (const r of l.rockRopes || []) {
@@ -2178,6 +2225,38 @@ const Lifts = {
     if (B.s - A.s > 3) return 0;                                  // between two trains
     const u = (s - A.s) / (B.s - A.s), dA = A.end ? A.b.dB : A.b.dA, dB = B.end ? B.b.dB : B.b.dA;
     return dA + (dB - dA) * u;
+  },
+  // the pendulum's real length (m, the carriers' hang) and its angular frequency
+  swingW(T) { return Math.sqrt(9.81 / Math.max(1.5, T.hang || 3)); },
+  // Where along each path (0 up, 1 down) a carrier's horizontal speed changes: kicks { d, k }, k the change
+  // in the horizontal part of the rope's direction there (its speed changes by v k)
+  buildKicks(l) {
+    l.kicks = [l.upPath, l.downPath].map((path) => {
+      const pts = path.pts, cum = path.cum, out = [];
+      const hz = (i) => { const a = pts[i], b = pts[i + 1], L = cum[i + 1] - cum[i] || 1; return Math.hypot(b.x - a.x, b.z - a.z) / L; };
+      for (let i = 1; i < pts.length - 1; i++) {
+        if (cum[i + 1] - cum[i] < 1e-3 || cum[i] - cum[i - 1] < 1e-3) continue;
+        const k = hz(i) - hz(i - 1);
+        if (Math.abs(k) > 2e-5) out.push({ d: cum[i], k });
+      }
+      return out;
+    });
+  },
+  // a carrier's swing at d along path `side`, running at v: the sum of the damped swings each kick behind
+  // it started (a speed step dv sets it swinging at dv / (L w)). Positive: its bottom trails behind.
+  swingAt(l, side, d, v) {
+    const K = l.kicks && l.kicks[side];
+    if (!K || !K.length || v <= 0) return 0;
+    const w = this.swingW(l.T), L = Math.max(1.5, l.T.hang || 3), A = (SWING_EXAG * v) / (L * w), cut = 5 / (SWING_ZETA * w);
+    let lo = 0, hi = K.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (K[m].d <= d) lo = m + 1; else hi = m; }
+    let th = 0;
+    for (let i = lo - 1; i >= 0; i--) {
+      const t = (d - K[i].d) / v;
+      if (t > cut) break;
+      th += A * K[i].k * Math.sin(w * t) * Math.exp(-SWING_ZETA * w * t);
+    }
+    return clamp(th, -SWING_MAX, SWING_MAX);
   },
   // the collected wheels become instanced meshes on the lift (l.spin), turned by Game.render
   _buildSpins(l, g) {
@@ -2203,7 +2282,7 @@ const Lifts = {
       sp.items.forEach((it, i) => {
         R.makeRotationX((it.sign * pos) / it.R); M.multiplyMatrices(it.base, R);
         if (it.tag && l._loads) M.elements[13] -= this.sheaveDip(l, it.tag.side, it.tag.s);   // a sprung sheave gives under the load
-        if (it.bogie && it.bogie.theta) M.premultiply(it.bogie.W);                             // tipped with its bogie
+        if (it.bogie) M.premultiply(it.bogie.Wc);                                             // tipped with its bogie (and train)
         sp.mesh.setMatrixAt(i, M);
       });
       sp.mesh.instanceMatrix.needsUpdate = true;
@@ -3172,7 +3251,7 @@ const Lifts = {
     const below = this.partnerBelow(l), above = this.partnerAbove(l);
     const FL = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(a.x, 0, a.z));
     this._spins = [];                                  // wheels that turn with the rope, collected while building
-    this._bogies = T.kind === 'aerial' && !T.saddles ? [] : null; this._bogieStruts = [];
+    this._bogies = T.kind === 'aerial' && !T.saddles ? [] : null; this._bogieStruts = []; this._trains = [];
     for (const t of P.trains) {
       this._battery(parts, FL, l, t);
       const st = P.prof[t.i].ypair ? P.prof[t.i].type : this.pylonType(l, P.prof[t.i]);
@@ -3274,6 +3353,8 @@ const Lifts = {
       // the down track's riders sit a little apart from the up track's, so the two ropes don't swing in step
       l.riders = [spots.map((s) => ({ s, d: dOf(l.upPath, s, false) })), spots.map((s) => s + 12).map((s) => ({ s, d: dOf(l.downPath, s, true) }))];
     }
+    l.kicks = null;
+    if (T.kind === 'aerial') this.buildKicks(l);
     if (l.track) g.add(this.trackMesh(l.track));          // where the riders are pulled up the snow
     l.vis = g;
     if (l.planned) this.ghostify(g);

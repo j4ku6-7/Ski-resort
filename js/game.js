@@ -2,6 +2,7 @@
 // Lift/run network + skier simulation.
 
 const TIME_SCALE = 30;                 // world seconds per real second at 1x
+const TRAM_ACCEL = 0.8;                // m/s², a tramway's cabins starting and braking
 const DAY_START = 8.5 * 3600, LAST_ARRIVAL = 14.5 * 3600, DAY_END = 16.5 * 3600;
 const SNAP = 70, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
 const FIXED_OP = 3000;                 // lodges, staff, ticket office per day
@@ -2660,7 +2661,7 @@ const Game = {
     const v = this._tv.set(p.dx, p.dy, p.dz).applyQuaternion(this._qi.copy(q).invert());
     return out.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, Math.abs(v.z) > 1e-6 ? -Math.atan(v.y / v.z) : 0));
   },
-  _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
+  _qs: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
 
   render() {
     const M = this._m, V = this._v, S = this._s, sm = this.skierMesh;
@@ -2710,6 +2711,10 @@ const Game = {
       M.compose(V.set(x, y, z), q, S.set(1, sy, 1)); im.setColorAt(cnt[model], col); im.setMatrixAt(cnt[model]++, M);
       if (model === 'chair6') cm.bubble.setMatrixAt(cnt.bubble++, M);
     };
+    // swinging shows at real and slow speeds; faster, it would only flicker, so it fades out
+    const gs = this.paused ? 0 : TIME_SCALE * this.speed, swingK = this.paused ? this._swingK || 0 : clamp((14 - gs) / 8, 0, 1);
+    this._swingK = swingK;
+    const gdt = Math.max(0, this.time - (this._rt == null ? this.time : this._rt)); this._rt = this.time;   // game time since the last frame
     for (const l of Net.lifts) {
       if (l.planned) continue;
       const T = l.T, L = l.upPath.length, { ux, uz, px, pz } = l.dir, v = Lifts.speed(l);
@@ -2719,7 +2724,14 @@ const Game = {
         // (A on even trips, B on odd ones), so A's phase in its round trip is one or two trips' worth
         const tUp = L / v, half = Lifts.interval(l), period = 2 * half, k = l.trips || 0;
         const ph = ((l.clock - (l.next - half) + ((k + 1) % 2) * half) % period + period) % period;
-        const d = ph < tUp ? ph * v : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - (ph - tUp - T.dwell) * v : 0;
+        // each trip starts and brakes smoothly (TRAM_ACCEL), a little faster in between, in the same time
+        const run = (t) => {
+          const a = TRAM_ACCEL, disc = a * a * tUp * tUp - 4 * a * L;
+          const A = disc >= 0 ? a : (4 * L) / (tUp * tUp), vp = disc >= 0 ? (a * tUp - Math.sqrt(disc)) / 2 : (A * tUp) / 2, ta = vp / A;
+          t = clamp(t, 0, tUp);
+          return t < ta ? 0.5 * A * t * t : t > tUp - ta ? L - 0.5 * A * (tUp - t) * (tUp - t) : 0.5 * A * ta * ta + vp * (t - ta);
+        };
+        const d = ph < tUp ? run(ph) : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - run(ph - tUp - T.dwell) : 0;
         // a group tramway's cabins run one behind the other; the group docks out on the level track in
         // front of each station (Lifts.tramDock), so its middle travels between the middles of the docks
         const n = Lifts.cabins(l), gap = T.groupGap || 0, J = Lifts.tramDock(T) / 2;
@@ -2747,13 +2759,35 @@ const Game = {
         }
         Lifts.setTramLoads(l, loads);                    // the ropes sag under the cabins
         Lifts.turnWheels(l, d);                          // the haul rope moves with cabin A; sprung sheaves give
+        // each cabin swings on its carriage's pivot, driven by its horizontal acceleration along its heading
+        // (the up track's cabin faces uphill, the other one downhill): braking, starting, and the rope's
+        // change of slope over the pylons
+        const sw = l._sw || (l._sw = []), wS = Lifts.swingW(T), Lp = Math.max(1.5, T.hang || 3);
+        cars.forEach((p, i) => {
+          const st = sw[i] || (sw[i] = { th: 0, om: 0, h: null, vh: null }), h = p.side ? -p.s : p.s;
+          if (!swingK || gdt <= 0 || gdt > 3) { st.h = h; st.vh = null; if (!swingK) { st.th = 0; st.om = 0; } }
+          else {
+            // two frames to know its speed before it can accelerate; a jump (the clock moved) starts afresh
+            let vh = st.h == null ? null : (h - st.h) / gdt;
+            if (vh != null && Math.abs(vh) > 2 * v + 2) vh = null;
+            const acc = vh != null && st.vh != null ? (vh - st.vh) / gdt : 0;
+            st.h = h; st.vh = vh;
+            const n = Math.ceil(gdt / 0.05), dt = gdt / n;
+            for (let k = 0; k < n; k++) {
+              st.om += (-wS * wS * Math.sin(st.th) + (SWING_EXAG * acc / Lp) * Math.cos(st.th) - 2 * SWING_ZETA * wS * st.om) * dt;
+              st.th = clamp(st.th + st.om * dt, -SWING_MAX, SWING_MAX);
+            }
+          }
+          p.th = st.th * swingK;
+        });
+        sw.length = cars.length;
         for (const p of cars) {
           // on the sagging rope, the carriage lying along it (its ends on either side of the dip)
           const sl = (Lifts.deflect(l, p.side, p.s + hc) - Lifts.deflect(l, p.side, p.s - hc)) / (2 * hc);
           const h = Math.hypot(p.dx, p.dz), along = Math.sign(p.dx * ux + p.dz * uz) || 1;
           p.y -= Lifts.deflect(l, p.side, p.s);
           p.dy -= along * h * sl;
-          putCar(T.model, p.x, p.y, p.z, p.q);
+          putCar(T.model, p.x, p.y, p.z, p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q);
           putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
         if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
@@ -2801,20 +2835,24 @@ const Game = {
           Lifts.rockTrains(l, [g0, g1]);
         }
         Lifts.turnWheels(l, l.dist);
-        for (let d = (l.dist % sp); d < Lr; d += sp) {
-          if (on(d)) { const p = up.at(d, TMP); putCar(T.model, p.x, p.y + Lifts.ropeDip(l, 0, sOf(p)), p.z, l.quat); }
-        }
-        for (let d = (l.dist % sp); d < Ld; d += sp) {
-          if (on(Lr + d)) { const p = l.downPath.at(d, TMP); putCar(T.model, p.x, p.y + Lifts.ropeDip(l, 1, sOf(p)), p.z, l.quatDown); }
-        }
+        // each carrier swings from its grip (a funitel's cabin from its carriage's joint, the carriage
+        // itself lying along the ropes)
+        const car = (p, d, side, q) => {
+          const y = p.y + Lifts.ropeDip(l, side, sOf(p)), th = swingK ? swingK * Lifts.swingAt(l, side, d, v) : 0;
+          putCar(T.model, p.x, y, p.z, th ? this._qs.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, th)) : q);
+          if (T.model === 'funitel') putCar('funitelCar', p.x, y, p.z, this.tiltAlong(q, p, this._qt));
+        };
+        for (let d = (l.dist % sp); d < Lr; d += sp) if (on(d)) car(up.at(d, TMP), d, 0, l.quat);
+        for (let d = (l.dist % sp); d < Ld; d += sp) if (on(Lr + d)) car(l.downPath.at(d, TMP), d, 1, l.quatDown);
       }
       const visible = !T.enclosed;
       if (visible) for (const c of l.carriers) {
         const p = l.upPath.at(c.d, TMP), n = c.riders.length;
+        const th = T.kind === 'aerial' && swingK ? swingK * Lifts.swingAt(l, 0, c.d, v) : 0, dip = T.kind === 'aerial' ? Lifts.ropeDip(l, 0, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz) : 0;
         c.riders.forEach((s, k) => {
           if (T.kind === 'aerial') {
-            const o = (k - (n - 1) / 2) * 0.62 * CS;
-            putSkier(p.x + px * o, p.y - 2.75 * CS, p.z + pz * o, (1.6 * CS) / (1.7 * PEOPLE), s.skill);   // sitting, to the chair's scale
+            const o = (k - (n - 1) / 2) * 0.62 * CS, sw = th ? -2.75 * CS * Math.sin(th) : 0;     // swinging with the chair
+            putSkier(p.x + px * o + ux * sw, p.y + dip - 2.75 * CS * Math.cos(th), p.z + pz * o + uz * sw, (1.6 * CS) / (1.7 * PEOPLE), s.skill);   // sitting, to the chair's scale
           } else {                                                    // same size as chair riders, on the snow
             const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 0.43 * CS : -0.43 * CS) : 0;   // dual Poma: one on each line
             const x = p.x + px * o, z = p.z + pz * o;
