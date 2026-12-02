@@ -128,7 +128,21 @@ const LIFT_TYPES = {
     speed: 10, seats: 80, dwell: 90, minLen: 400, maxLen: 5000, minVert: 100,
     baseCost: 600000, perM: 250, towerCost: 90000, opBase: 9000, opPerM: 3, cold: 0,
     gauge: 10, towerGap: 1400, towerH: 36, hang: 6.3, maxClear: Infinity, sag: 0.035, comfort: 5, station: 0x9a2f2f, color: 0xb3221d,
+    cabinHW: 2.1, floorDepth: 6.7, capHint: 400,
     desc: 'Two big cabins shuttle back and forth, each riding on two track ropes and pulled by a haul rope, with spans over cliffs and very few towers. Low capacity, but the views are spectacular.',
+  },
+  // A group jig-back (Gruppenpendelbahn), after the Ankogelbahn: on each track a group of 2 or 3 small
+  // cabins close together, clamped to the haul rope, shuttling back and forth like a tramway. Bicable
+  // (2S): one track rope per track, the haul rope just below it. `seats` is per cabin here.
+  tramGroup: {
+    name: 'Group tramway', windMax: 80, icon: '⧉', kind: 'tram', model: 'tramGroup', enclosed: true, group: [2, 3], groupGap: 9.5,
+    ropes: [0, 0], ropeY: [0, -1.3], haulRope: 1, saddles: true, pylons: ['lattice', 'portal'],
+    maxSpan: 2000, maxTowerH: 90,
+    speed: 10, seats: 28, dwell: 70, minLen: 300, maxLen: 4000, minVert: 60,
+    baseCost: 380000, perM: 170, towerCost: 55000, opBase: 6000, opPerM: 2.2, cabinCost: 60000, cold: 0,
+    gauge: 6, towerGap: 900, towerH: 28, stationH: 26, hang: 4.4, maxClear: Infinity, sag: 0.03, comfort: 4, station: 0x2d5f8a, color: 0x1f6fb2,
+    cabinHW: 1.15, floorDepth: 4.45, capHint: 800,
+    desc: 'Like the Ankogelbahn: on each track a group of 2 or 3 smaller cabins (28 people each) runs close together and shuttles back and forth like a tramway, riding on one track rope with the haul rope under it. Cheaper than a big tramway, twice its capacity, and still with long spans over cliffs.',
   },
 };
 const LIFT_ALIASES = { chair: 'chair4' };   // saves from before the lift overhaul
@@ -216,14 +230,20 @@ const Lifts = {
     });
     return out;
   },
+  // a group tramway's cabins per group (2 or 3, set per lift); 1 for everything else
+  cabins(l) { const g = l.T.group; return g ? (g.includes(l.opt.cabins) ? l.opt.cabins : g[0]) : 1; },
+  // what a group tramway's cabins beyond the standard group cost (one group on each track)
+  cabinsCost(l) { const T = l.T; return T.group ? (this.cabins(l) - T.group[0]) * 2 * T.cabinCost : 0; },
+  // people per carrier: per group of cabins on a group tramway
+  seats(l) { return l.T.seats * this.cabins(l); },
   // open and not stopped by the wind
   running(l) { return !!(l.opt.open && !l.windHold); },
-  capacity(l) { return this.running(l) ? (l.T.seats / this.interval(l)) * 3600 : 0; },
+  capacity(l) { return this.running(l) ? (this.seats(l) / this.interval(l)) * 3600 : 0; },
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
-  waitTime(l) { return this.running(l) ? Math.ceil(l.queue.length / l.T.seats) * this.interval(l) : Infinity; },
+  waitTime(l) { return this.running(l) ? Math.ceil(l.queue.length / this.seats(l)) * this.interval(l) : Infinity; },
   dailyCost(l) {
     const T = l.T, base = T.bends && this.partnerBelow(l) ? 0 : T.opBase;   // a bent Poma is one lift: one crew
-    const full = base + T.opPerM * l.len + (l.towers || 0) * T.towerCost * 0.002;
+    const full = (base + T.opPerM * l.len + (l.towers || 0) * T.towerCost * 0.002) * (T.group ? 1 + 0.12 * (this.cabins(l) - T.group[0]) : 1);   // a third cabin per group costs a bit more to run
     if (!l.opt.open) return full * 0.25;
     return full * (0.6 + 0.4 * l.opt.speed) * (T.kind === 'tram' ? 1 : 0.7 + 0.3 * l.opt.density);
   },
@@ -278,7 +298,7 @@ const Lifts = {
     const hl = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / hl, uz = (b.z - a.z) / hl;
     const ground = (s) => Terrain.height(a.x + ux * s, a.z + uz * s);
     const H = T.towerH;
-    const out = { hl, ux, uz, px: -uz, pz: ux, ground, prof: [], towers: 0, sag: T.sag, drop: this.ropeDrop(T), saddles: !!T.saddles };
+    const out = { hl, ux, uz, px: -uz, pz: ux, ground, prof: [], towers: 0, sag: T.sag, drop: this.ropeDrop(T), saddles: !!T.saddles, dock: this.tramDock(T) };
     if (T.kind === 'belt') { out.prof = [{ s: 0, y: ya }, { s: hl, y: yb }]; return out; }
     const SH = this.stationH(T), prof = [{ s: 0, y: ya + SH }, { s: hl, y: yb + SH }];   // the rope at the stations
     const approach = T.stationH ? 45 : 0;            // where the rope comes down into a low station
@@ -663,10 +683,14 @@ const Lifts = {
     const at = (s, y) => pts.push({ x: a.x + ux * s + px * off, y, z: a.z + uz * s + pz * off });
     if (P.trains && P.trains.length && P.cableY) {
       // station -> [train contact points] -> ... -> station; spans sag between the trains
-      const sup = [{ s: 0, y: prof[0].y, Lt: 0 }, ...P.trains, { s: P.hl, y: prof[prof.length - 1].y, Lt: 0 }];
-      const exitOf = (t) => (t.Lt ? { s: t.s1, y: t.yAt(t.s1) } : { s: t.s, y: t.y });
-      const entryOf = (t) => (t.Lt ? { s: t.s0, y: t.yAt(t.s0) } : { s: t.s, y: t.y });
+      // a group tramway's track runs on level through each station's dock first (not past a pylon)
+      const t0 = P.trains[0], t1 = P.trains[P.trains.length - 1];
+      const dA = Math.min(P.dock || 0, (t0 ? t0.s0 : P.hl / 2) - 10), dB = Math.min(P.dock || 0, P.hl - (t1 ? t1.s1 : P.hl / 2) - 10);
+      const sup = [{ s: 0, y: prof[0].y, Lt: 0, dock: Math.max(0, dA) }, ...P.trains, { s: P.hl, y: prof[prof.length - 1].y, Lt: 0, dock: -Math.max(0, dB) }];
+      const exitOf = (t) => (t.Lt ? { s: t.s1, y: t.yAt(t.s1) } : { s: t.s + Math.max(0, t.dock || 0), y: t.y });
+      const entryOf = (t) => (t.Lt ? { s: t.s0, y: t.yAt(t.s0) } : { s: t.s + Math.min(0, t.dock || 0), y: t.y });
       at(sup[0].s, sup[0].y);
+      if (sup[0].dock) at(sup[0].dock, sup[0].y);
       for (let k = 0; k < sup.length - 1; k++) {
         const A = exitOf(sup[k]), B = entryOf(sup[k + 1]), span = Math.max(1, B.s - A.s), n = Math.max(1, Math.ceil(span / 15));
         const sag = T_sag(P);
@@ -677,6 +701,8 @@ const Lifts = {
         const t = sup[k + 1];
         if (t.Lt) for (let w = 1; w < t.n; w++) at(t.wheelS[w], t.yAt(t.wheelS[w]));
       }
+      const last = sup[sup.length - 1];
+      if (last.dock) at(last.s, last.y);
       return pts;
     }
     for (let i = 0; i < prof.length - 1; i++) {
@@ -941,13 +967,12 @@ const Lifts = {
       box(0.05, gh, d + 0.06, 0, gm, 0, PAINT);                                                // door split in the end glass
       box(w + 0.03, 0.34, d - 0.5, 0, bot + 0.36, 0, 0x2c3a4e);                                // dark lower panel
       box(w * 0.94, 0.12, d * 0.9, 0, bot - 0.04, 0, 0x3a3f46);                                // underbody
-    } else if (model === 'tram') {
-      // A big jig-back cabin, after real ones. Track ropes at x = ±tx (y = 0), the haul rope tx lower in
-      // the middle. Carriage: two long side frames rolling on the track ropes on rows of rollers, cross
-      // beams, clamps reaching down to the haul rope at both ends. Hanger: a tall frame from a pivot
-      // under the carriage to the roof. Cabin: wider at the top (the walls lean in to the floor), a deep
-      // window band with mullions, sliding doors in the long sides, a railed roof platform, a dark skirt.
-      const tx = 2 / CS, CAR = 0x50565e, cyl = (r1, r2, h, seg, c, x, y, z) => part(new THREE.CylinderGeometry(r1, r2, h, seg), c, x, y, z);
+    } else if (model === 'tramCar') {
+      // A big jig-back's carriage (drawn separately: it tilts with the track ropes, while the cabin hangs
+      // plumb from the pivot at the origin). Track ropes at x = ±tx (y = 0), the haul rope tx lower in
+      // the middle. Two long side frames rolling on the track ropes on rows of rollers, cross beams,
+      // clamps reaching down to the haul rope at both ends.
+      const tx = 2 / CS, CAR = 0x50565e;
       for (const x of [-tx, tx]) {
         box(0.16, 0.26, 5.2, x, 0.32, 0, CAR);                                       // side frame over the rope
         for (let k = 0; k < 8; k++) {                                                // rollers on the track rope
@@ -961,6 +986,12 @@ const Lifts = {
         box(0.34, 0.2, 0.42, 0, -tx, z, DARK);
       }
       box(0.7, 0.36, 0.8, 0, 0.05, 0, CAR);                                          // hanger pivot
+    } else if (model === 'tram') {
+      // A big jig-back cabin, after real ones, hanging from its carriage's pivot (tramCar). Hanger: a tall
+      // frame from the pivot to the roof. Cabin: wider at the top (the walls lean in to the floor), a deep
+      // window band with mullions, sliding doors in the long sides, a railed roof platform, a dark skirt.
+      const CAR = 0x50565e;
+      box(0.3, 0.2, 0.3, 0, -0.08, 0, CAR);                                          // hanger head in the pivot
       const roof = -3.15, hw = 2.15, hd = 3.75, tt = 0.88;                           // roof level, half sizes at the top, taper
       for (const z of [-1.9, 1.9]) seg3([0, -0.1, z * 0.2], [0, roof, z], 0.14, METAL);   // the hanger: a tall A seen from the side
       for (const x of [-0.6, 0.6]) seg3([x * 0.4, -0.1, 0], [x, roof, 0], 0.1, METAL);
@@ -985,6 +1016,41 @@ const Lifts = {
       for (const sx of [-1, 1]) { box(0.05, 0.05, hd * 1.7, sx * hw * 0.85, roof + 0.55, 0, METAL); for (const z of [-hd * 0.8, 0, hd * 0.8]) box(0.05, 0.55, 0.05, sx * hw * 0.85, roof + 0.3, z, METAL); }
       for (const sz of [-1, 1]) box(hw * 1.7, 0.05, 0.05, 0, roof + 0.55, sz * hd * 0.85, METAL);
       box(1.2, 0.45, 0.8, 0.9, roof + 0.25, -2.4, CAR);
+    } else if (model === 'tramGroupCar') {
+      // a group tramway's carriage (2S): four rollers in a row on the one track rope (y = 0), side plates
+      // either side of it under a top beam, and at each end a clamp reaching down on the outer side (-x)
+      // to the haul rope below. The hanger's pivot sits beside the rope at rope height, on the axis the
+      // carriage tilts about, so the plumb cabin stays attached.
+      const hy = -1.3 / CS, CAR = 0x50565e;
+      for (const z of [-0.75, -0.25, 0.25, 0.75]) { const w = new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10); w.rotateZ(Math.PI / 2); part(w, DARK, 0, 0.11, z); }
+      for (const x of [-0.09, 0.09]) box(0.04, 0.26, 1.9, x, 0.2, 0, CAR);                 // side plates
+      box(0.3, 0.1, 2.1, 0, 0.37, 0, CAR);                                                  // top beam
+      for (const z of [-1.0, 1.0]) {                                                        // haul rope clamps
+        box(0.07, 0.42 - hy, 0.18, -0.2, (0.42 + hy) / 2, z, DARK);
+        box(0.24, 0.12, 0.3, -0.09, hy, z, DARK);
+      }
+      seg3([-0.12, 0.36, -0.35], [-0.4, 0.05, 0], 0.035, CAR);                              // pivot bracket
+      seg3([-0.12, 0.36, 0.35], [-0.4, 0.05, 0], 0.035, CAR);
+      box(0.12, 0.18, 0.22, -0.4, 0, 0, DARK);                                              // the pivot
+    } else if (model === 'tramGroup') {
+      // a group tramway's cabin (one of the 2 or 3 in a group), hanging plumb from its carriage's pivot
+      // (tramGroupCar): a hanger curving out round the haul rope and back in to the roof; a boxy cabin
+      // with deep windows, sliding doors in the long sides and a dark skirt
+      const w = 2.2, h = 2.25, d = 2.7, top = -1.72, bot = top - h;
+      const hang = new THREE.CatmullRomCurve3([[-0.4, 0], [-0.6, -0.3], [-0.68, -0.95], [-0.5, -1.45], [-0.15, -1.66], [0, -1.7]]
+        .map(([x, y]) => new THREE.Vector3(x, y, 0)));
+      part(new THREE.TubeGeometry(hang, 20, 0.07, 7, false), DARK, 0, 0, 0);
+      for (const z of [-0.5, 0.5]) seg3([-0.15, -1.66, 0], [0, top + 0.05, z * 1.6], 0.045, DARK);   // spreader to the roof
+      box(0.5, 0.1, 1.7, 0, top + 0.06, 0, DARK);                                            // roof mount
+      box(w * 0.94, 0.12, d * 0.94, 0, top + 0.02, 0, 0xdadfe4);                             // roof
+      box(w, h, d, 0, top - h / 2 - 0.04, 0, PAINT);                                         // body
+      const g0 = bot + 0.75, g1 = top - 0.28, gm = (g0 + g1) / 2, gh = g1 - g0;
+      box(w + 0.03, gh, d - 0.24, 0, gm, 0, GLASS);                                          // side windows
+      box(w - 0.24, gh, d + 0.03, 0, gm, 0, GLASS);                                          // end windows
+      for (const z of [-0.7, 0.7]) for (const sx of [-1, 1]) box(0.05, gh, 0.07, sx * (w / 2 + 0.02), gm, z, PAINT);   // mullions
+      for (const sx of [-1, 1]) box(0.05, h * 0.86, 0.04, sx * (w / 2 + 0.03), bot + h * 0.43, 0, DARK);          // sliding door seams
+      box(w + 0.02, 0.28, d + 0.02, 0, bot + 0.3, 0, 0x2c3a4e);                             // dark lower band
+      box(w * 0.95, 0.12, d * 0.95, 0, bot - 0.1, 0, 0x3a3f46);                              // skirt
     } else if (model === 'poma') {
       // after photos: a small clamp on the rope, a hooked arm curling round beside it, and a slim painted
       // tube (the spring housing the rod reels out of). Its bottom is at -0.8 (the game hangs the rod there).
@@ -1032,8 +1098,8 @@ const Lifts = {
     this.initAssets();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const meshes = {};
-    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'cabin3s', 'tram', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
-      const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m === 'tram' ? 64 : 5000);
+    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'cabin3s', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
+      const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m.startsWith('tram') ? 256 : 5000);
       im.setColorAt(0, new THREE.Color(1, 1, 1));
       im.count = 0; im.frustumCulled = false; scene.add(im); meshes[m] = im;
     }
@@ -1321,6 +1387,36 @@ const Lifts = {
     t.bal = { support: [[(t.s0 + t.s1) / 2, t.yAt((t.s0 + t.s1) / 2) - 1.55]] };   // where the pylon's posts meet the girders
     t.bal.hold = t.bal.support;
     const holdDown = t.mode === 'both';
+    if (half === 0) {
+      // 2S (one track rope, the haul rope under it): the rope lies on a grooved shoe held from the inner
+      // side by a deep web, so the carriages' clamps and hangers pass on the outer side; the haul rope
+      // runs on sheaves on brackets reaching out from the web's foot.
+      for (const sgn of [1, -1]) {
+        const xc = sgn * T.gauge, xin = xc - sgn * 0.55;
+        for (let k = 0; k < n; k++) {
+          const [sa, ya] = at(k), [sb, yb] = at(k + 1);
+          this._plank(parts, 'frame', FL, [xc, ya - 0.2, sa], [xc, yb - 0.2, sb], 0.42, 0.14);                  // grooved shoe
+          this._plank(parts, 'galv', FL, [(xc + xin) / 2, ya - 0.33, sa], [(xc + xin) / 2, yb - 0.33, sb], 0.6, 0.14);   // its arm to the web
+          this._plank(parts, 'galv', FL, [xin, ya - 1.25, sa], [xin, yb - 1.25, sb], 0.24, 1.9);                // web
+          this._plank(parts, 'galv', FL, [xin + sgn * 0.3, ya - 2.25, sa], [xin + sgn * 0.3, yb - 2.25, sb], 0.9, 0.12);   // bottom flange
+        }
+        for (let k = 1; k < n; k++) {
+          const [sk, yk] = at(k), yh = yk - drop;
+          if (!this._spin('sheave', FL, [xc, yh - rw, sk], rw, 'x', xc < 0 ? 1 : -1)) {
+            const g = new THREE.CylinderGeometry(rw, rw, 0.26, 16); g.rotateZ(Math.PI / 2); g.translate(xc, yh - rw, sk); parts.add('rubber', g, FL);
+            const hub = new THREE.CylinderGeometry(rw * 0.4, rw * 0.4, 0.4, 8); hub.rotateZ(Math.PI / 2); hub.translate(xc, yh - rw, sk); parts.add('steel', hub, FL);
+          }
+          this._strut(parts, 'steel', FL, [xin, yh - rw, sk], [xc, yh - rw, sk], 0.12);                          // axle from the web
+          this._box(parts, 'edge', FL, 0.22, 0.3, 0.26, xin - sgn * 0.2, yh - rw, sk);                          // yellow spring unit
+          if (holdDown && k % 2 === 0) {                                                                      // roller on the haul rope from above
+            const yr = yh + rw * 0.8 + 0.05;
+            if (!this._spin('sheave', FL, [xc, yr, sk], rw * 0.7, 'x', xc < 0 ? -1 : 1)) { const r2 = new THREE.CylinderGeometry(rw * 0.7, rw * 0.7, 0.24, 16); r2.rotateZ(Math.PI / 2); r2.translate(xc, yr, sk); parts.add('rubber', r2, FL); }
+            this._strut(parts, 'steel', FL, [xin, yr, sk], [xc, yr, sk], 0.1);
+          }
+        }
+      }
+      return;
+    }
     for (const sgn of [1, -1]) {
       const xc = sgn * T.gauge;
       for (const sx of [-1, 1]) {
@@ -2043,7 +2139,7 @@ const Lifts = {
     const m = T.model || '';
     if (T.kind === 'surface') return { hw: m === 'poma' ? 1.7 : 3.2, depth: 0 };   // riders on the snow, as drawn
     const w = m.startsWith('chair') ? (+m.slice(5)) * 0.62 + 0.2
-      : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, tram: 4.2 }[m] || 1.2;
+      : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, tram: 4.2, tramGroup: 2.3 }[m] || 1.2;
     return { hw: (w / 2) * carScale(m), depth: this.hangOf(T) };
   },
   // Detachable carriers spend the night in the bottom station, are launched one by one in the morning
@@ -2492,16 +2588,23 @@ const Lifts = {
   // in shafts (valley) or around anchor bollards (mountain). The haul rope turns on a big horizontal
   // wheel: the tensioned return wheel in the valley, the drive wheel with motor and gearbox on top.
   // Local frame: z = o * w, where w is the distance outward from the line (w < 0 is towards the line).
-  tramFloor(T) { return this.stationH(T) - 6.7 * CS; },        // cabin floor above the station node
+  tramFloor(T) { return this.stationH(T) - (T.floorDepth || 6.7) * CS; },   // cabin floor above the station node
+  tramCabinW(T) { return (T.cabinHW || 2.1) * CS + 0.4; },                  // half width of a cabin's pit
+  // How far (m along the rope) a group tramway's cabins sit apart (centre to centre)
+  groupSpan(T, n) { return T.group ? (n - 1) * T.groupGap : 0; },
+  // A group tramway's group docks out on the line side of the node, so at a mid-station each section
+  // has its own berth in its own wing. The track rope runs on level this far out from every station
+  // (the dock, long enough for the biggest group) before its span begins; the group stops centred on it.
+  tramDock(T) { return T.group ? this.groupSpan(T, Math.max(...T.group)) + 8.5 : 0; },
   _vwheel(parts, key, F, R, x, y, z) {                  // vertical sheave turning along the line
     const t = new THREE.TorusGeometry(R, 0.35, 6, 28); t.rotateY(Math.PI / 2); t.translate(x, y, z); parts.add(key, t, F);
     this._box(parts, 'steel', F, 0.9, 0.9, 0.9, x, y, z);
   },
   tramStation(parts, F, T, o, valley) {
-    const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = 2.1 * CS + 0.4;
+    const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = this.tramCabinW(T), D = this.tramDock(T), ext = Math.max(0, D + 3 - 14);
     const box = (key, x0, x1, y0, y1, w0, w1) =>
       this._box(parts, key, F, Math.abs(x1 - x0), y1 - y0, Math.abs(w1 - w0), (x0 + x1) / 2, (y0 + y1) / 2, o * (w0 + w1) / 2);
-    const W0 = -14, W1 = 43, BAY = 14, R0 = -17, R1 = W1 + 1.5;
+    const W0 = -14 - ext, W1 = 43, BAY = 14, R0 = -17 - ext, R1 = W1 + 1.5;      // a group tramway's dock lengthens the front
     const roofAt = (w) => H + 9 - 6 * (w - R0) / (R1 - R0);   // roof rises towards the line, like the rope
     // podium: foundation + ground floor, then the upper floor behind the cabin bays. On a slope the
     // foundation becomes a concrete substructure reaching down to the lowest ground under the building.
@@ -2529,7 +2632,7 @@ const Lifts = {
     box('roof', -xi + 0.2, xi - 0.2, fy + 3.4, fy + 3.8, 7.8, 13.2);
     // cabin hall: glass curtain walls with mullions, concrete back wall, open portal towards the line
     for (const sx of [-1, 1]) {
-      for (let w = -5; w < W1; w += 6) {
+      for (let w = -5 - ext; w < W1; w += 6) {
         const w2 = Math.min(W1, w + 6);
         box('glass', sx * (hw - 0.4), sx * hw, fy, roofAt(w2) - 0.4, w, w2);
         box('steel', sx * (hw - 0.8), sx * (hw + 0.2), fy, roofAt(w), w - 0.35, w + 0.35);
@@ -2546,17 +2649,20 @@ const Lifts = {
     box('concrete', -hw, hw, roofAt(R0) - 4.2, roofAt(R0) - 0.4, R0 + 0.5, R0 + 3.5);   // portal lintel
     box('accent', -hw * 0.55, hw * 0.55, roofAt(R0) - 3.6, roofAt(R0) - 1.2, R0 + 0.1, R0 + 0.5);   // name board
     // track ropes: in over the saddles, then down to their tension weights or anchors
-    const trusses = [-12, -4, 4];
+    const trusses = [-12, -4, 4]; for (let w = -20; w > W0 + 1; w -= 8) trusses.push(w);
     for (const w of trusses) box('steel', -hw, hw, roofAt(w) - 2.4, roofAt(w) - 1.1, w - 0.5, w + 0.5);
     const ends = [];
     const track = (T.ropes || [0]).filter((_, k) => k !== T.haulRope);   // the haul rope goes round the bullwheels instead
     for (const sx of [-1, 1]) for (const ro of track) {
       const x = sx * g + ro, out = x + Math.sign(ro || sx) * 1.1;
       const p = (w, y) => [x, y, o * w];
-      this._strut(parts, 'dark', F, p(-11, H - 0.9), p(0, H - 0.9), 1.2);     // saddle shoe under the rope
-      this._strut(parts, 'dark', F, p(0, H - 0.9), p(7, H - 2.3), 1.2);
-      this._strut(parts, 'dark', F, p(7, H - 2.3), p(12, H - 4.5), 1.2);
-      for (const w of trusses) this._strut(parts, 'steel', F, [out, roofAt(w) - 2.4, o * w], [out, H - 0.9, o * w], 0.45);
+      // a group tramway's track lies on a slim shoe the length of the dock, leaving room for the haul
+      // rope just below
+      const sy = D ? H - 0.45 : H - 0.9, sr = D ? 0.4 : 1.2;
+      this._strut(parts, 'dark', F, p(-11 - (D ? D - 10 : 0), sy), p(0, sy), sr);   // saddle shoe under the rope
+      this._strut(parts, 'dark', F, p(0, sy), p(7, H - 2.3), sr);
+      this._strut(parts, 'dark', F, p(7, H - 2.3), p(12, H - 4.5), sr);
+      for (const w of trusses) this._strut(parts, 'steel', F, [out, roofAt(w) - 2.4, o * w], [out, sy, o * w], 0.45);
       this._strut(parts, 'dark', F, p(0, H), p(12, H - 4.5), 0.35);            // the rope itself
       ends.push({ x, sx, ro });
     }
@@ -2623,7 +2729,7 @@ const Lifts = {
     let back = 8, ahead = 8, hw = 8;                          // extent behind / ahead (along o) and half width
     if (T.kind === 'belt') { back = 3; ahead = 12; hw = 12; }
     else if (T.kind === 'surface') { back = 6; ahead = 14; hw = g + (T.dual ? T.ropes[1] + 13 : 15); }
-    else if (T.kind === 'tram') { back = 7; ahead = 44; hw = g + 14; }
+    else if (T.kind === 'tram') { back = 7 + Math.max(0, this.tramDock(T) - 11); ahead = 44; hw = g + 14; }
     else if (T.station3d === 'fixed') { back = 10; ahead = 9; hw = g + 12; }
     else { const L = T.model === 'cabin3s' || T.model === 'funitel' ? 62 : T.enclosed ? 50 : 42; back = 9; ahead = L - 8 + (bottom ? 13 : 0); hw = (g + ext) + 7; }
     const mid = o * (ahead - back) / 2;                       // centre offset along the line
@@ -2728,7 +2834,7 @@ const Lifts = {
   // tram mid-station as two wings: podium, platforms at cabin floor, glass hall; a portal on each
   // wing's entrance; each section's track ropes over saddles onto bollards near the node
   _tramJunction(parts, T, wings, node) {
-    const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = 2.1 * CS + 0.4, top = H + 7;
+    const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = this.tramCabinW(T), top = H + 7, D = this.tramDock(T);
     const xi = g - cw, xo = g + cw;
     wings.forEach((wg, n) => {
       const Fm = wg.F, box = (key, x0, x1, y0, y1, z0, z1) =>
@@ -2761,9 +2867,10 @@ const Lifts = {
       // saddles at the entrance, then the ropes down to bollards near the node
       const dirz = wg.entry;
       for (const sx of [-1, 1]) for (const ro of (T.ropes || [0]).filter((_, k) => k !== T.haulRope)) {
-        const x = sx * g + ro, bxx = sx * (hw - 5);
-        this._strut(parts, 'dark', Fm, [x, H - 0.9, dirz * 14], [x, H - 0.9, dirz * 4], 1.2);
-        this._strut(parts, 'dark', Fm, [x, H - 0.9, dirz * 4], [bxx, fy + 5.6, dirz * 6], 0.8);
+        // a group tramway's group docks out in its own wing (see tramDock), on a slim shoe the dock's length
+        const x = sx * g + ro, bxx = sx * (hw - 5), sy = D ? H - 0.45 : H - 0.9, z0 = D ? D + 1 : 14, z1 = D ? 1 : 4;
+        this._strut(parts, 'dark', Fm, [x, sy, dirz * z0], [x, sy, dirz * z1], D ? 0.4 : 1.2);
+        this._strut(parts, 'dark', Fm, [x, sy, dirz * z1], [bxx, fy + 5.6, dirz * 6], 0.8);
         this._strut(parts, 'steel', Fm, [x + Math.sign(ro || sx) * 1.1, top - 1, dirz * 10], [x + Math.sign(ro || sx) * 1.1, H - 0.9, dirz * 10], 0.45);
       }
       for (const sx of [-1, 1]) {

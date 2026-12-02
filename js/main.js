@@ -832,7 +832,7 @@ const App = {
         this.liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
         this.liftLine.material.color.set(plan.ok ? 0x3dff9a : 0xff4d4d);
         this.liftLine.visible = true;
-        const cap = (T.seats / (T.kind === 'tram' ? 2 * (plan.len / T.speed + T.dwell) : T.interval)) * 3600;
+        const cap = (T.seats * (T.group ? T.group[0] : 1) / (T.kind === 'tram' ? plan.len / T.speed + T.dwell : T.interval)) * 3600;   // as Lifts.interval
         hint = (plan.joinWith ? `<b class="join">Continues ${plan.joinWith.name} ${T.bends ? `round a curve pylon (turns ${Math.round(plan.bendDeg)}°, max ${T.maxBend}°)` : `through an ${plan.bendDeg > 3 ? `angle station (turns ${Math.round(plan.bendDeg)}°)` : 'intermediate station'}`}</b> · ` : '') +
           (d.from && !plan.joinWith ? `<b class="join">Transfer station: skiers change from ${d.from.name} to this ${T.name.toLowerCase()} beside its top station</b>` +
             (Lifts.canHaveStations(d.from.T) && this.liftType !== d.from.type ? ` <span class="dim">(pick ${d.from.T.name} to share one station and let them ride through)</span>` : '') + ' · ' : '') +
@@ -1800,12 +1800,12 @@ const App = {
     for (const [key, T] of Object.entries(LIFT_TYPES)) {
       const group = T.kind === 'belt' || T.kind === 'surface' ? 'Surface lifts' : T.kind === 'tram' ? 'Cable car' : T.enclosed ? 'Gondolas' : 'Chairlifts';
       if (group !== lastGroup) { const h = document.createElement('div'); h.className = 'pk-group'; h.textContent = group; box.appendChild(h); lastGroup = group; }
-      const cap = T.kind === 'tram' ? 'about 400' : fmt((T.seats / T.interval) * 3600);
+      const cap = T.kind === 'tram' ? `about ${fmt(T.capHint)}` : fmt((T.seats / T.interval) * 3600);
       const b = document.createElement('button');
       b.className = 'pick' + (key === this.liftType ? ' active' : '');
       b.innerHTML = `<span class="pk-ico">${T.icon}</span><span class="pk-name">${T.name}</span>
         <span class="pk-meta">${cap}/h · ${T.speed} m/s · ≤ ${fmt(T.maxLen)} m${T.cold === 0 ? ' · enclosed' : ''}</span>
-        <span class="pk-meta">${money(T.baseCost)} + €${T.perM}/m${T.towerCost ? ` + ${money(T.towerCost)}/pylon` : ''}${T.seats > 4 && T.kind !== 'tram' ? ` · ${T.seats} per ${T.enclosed ? 'cabin' : 'chair'}` : ''}</span>
+        <span class="pk-meta">${money(T.baseCost)} + €${T.perM}/m${T.towerCost ? ` + ${money(T.towerCost)}/pylon` : ''}${T.group ? ` · ${T.group.join(' or ')} cabins of ${T.seats}` : T.seats > 4 && T.kind !== 'tram' ? ` · ${T.seats} per ${T.enclosed ? 'cabin' : 'chair'}` : ''}</span>
         <span class="pk-desc">${T.desc}</span>`;
       b.onclick = () => { this.liftType = key; this.buildLiftPicker(); this.updateHover(); };
       box.appendChild(b);
@@ -1887,6 +1887,13 @@ const App = {
     if (styled) {
       st.innerHTML = Object.entries(Lifts.STATION_STYLES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
       st.value = Lifts.stationStyle(l);
+    }
+    $('#lp-cabins-row').hidden = !T.group;
+    if (T.group) {
+      const cs = $('#lp-cabins');
+      const was = Lifts.cabins(l);
+      cs.innerHTML = T.group.map((n) => `<option value="${n}">${n} cabins · ${n * T.seats} people${n > was && !l.planned ? ` · ${money((n - was) * 2 * T.cabinCost)}` : ''}</option>`).join('');
+      cs.value = Lifts.cabins(l);
     }
     const ps = $('#lp-pylon');
     ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${PYLONS[k].name}</option>`).join('');
@@ -2001,6 +2008,12 @@ const App = {
       const l = L();
       for (const x of Net.lineOf(l)) { x.opt.station = e.target.value; Net.rebuildLift(x); }   // one look for the whole line
       Save.write();
+    };
+    $('#lp-cabins').onchange = (e) => {
+      const l = L(), n = +e.target.value, was = Lifts.cabins(l), r = Net.setCabins(l, n);
+      if (!r.ok) { UI.toast(r.msg); e.target.value = was; return; }
+      UI.toast(`${l.name}: ${n} cabins in each group, ${n * l.T.seats} people a trip${r.charge > 0 ? `, for ${money(r.charge)}` : r.charge < 0 ? `, the spare cabins sold for ${money(-r.charge)}` : ''}`);
+      Save.write(); this.refreshLiftPanel();
     };
     $('#lp-pylon').onchange = (e) => {
       const l = L(), r = Net.setPylonStyle(l, e.target.value);

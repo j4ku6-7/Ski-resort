@@ -1291,6 +1291,20 @@ const Net = {
     const diff = l.planned ? 0 : next - now;
     return { diff, charge: diff > 0 ? diff : diff / 2, tooTall };
   },
+  // A group tramway's cabins per group (each section has its own groups). Adding a cabin to both
+  // groups is paid for; taking them off sells them for half.
+  setCabins(l, n) {
+    const T = l.T, was = Lifts.cabins(l);
+    if (!T.group || !T.group.includes(n)) return { ok: false, msg: `A ${T.name.toLowerCase()} can't run ${n} cabins` };
+    if (n === was) return { ok: true, charge: 0 };
+    const charge = l.planned ? 0 : (n - was) * 2 * T.cabinCost * (n > was ? 1 : 0.5);
+    if (charge > Game.money) return { ok: false, msg: 'Not enough money' };
+    l.opt.cabins = n;
+    if (charge > 0) Game.spend(charge); else Game.money -= charge;
+    l.cost += charge;
+    this.version++;
+    return { ok: true, charge };
+  },
   setPylonStyle(l, style) {
     const secs = this.whole(l);
     if (secs.length > 1 && !this._styling) {          // one style for the whole bent line
@@ -1461,7 +1475,7 @@ const Net = {
     }
     if (e.kind === 'lift') {
       const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, e.a.y, e.b, e.b.y);
-      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e));
+      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e);
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
     let earth = 0;
@@ -1692,7 +1706,7 @@ const Game = {
   },
 
   // what the open lifts carry per hour (wind holds included: guests set out before they know about them)
-  liftCapacity() { return Net.lifts.reduce((s, l) => s + (l.opt.open ? (l.T.seats / Lifts.interval(l)) * 3600 : 0), 0); },
+  liftCapacity() { return Net.lifts.reduce((s, l) => s + (l.opt.open ? (Lifts.seats(l) / Lifts.interval(l)) * 3600 : 0), 0); },
 
   // villages joined to the lifts bring guests who stay right on the slopes: up to +40 % visitors
   villageDraw() {
@@ -1816,14 +1830,14 @@ const Game = {
     // each carrier passing the top station takes riders down (gondolas, funitels, 3S and trams)
     const loadDown = (offset = 0) => {
       if (!open || !l.downQueue.length || !carrierAt(l.upPath.length)) return;
-      const riders = l.downQueue.splice(0, T.seats);
+      const riders = l.downQueue.splice(0, Lifts.seats(l));
       for (const s of riders) s.state = 'lift';
       l.downCarriers.push({ d: offset, riders }); l.downsToday = (l.downsToday || 0) + riders.length; this.stats.downs += riders.length;
     };
     const load = () => {
       loadDown();
       if (!open || !l.queue.length || !carrierAt(0)) return null;
-      let n = T.seats;
+      let n = Lifts.seats(l);
       if (pool) {                                      // out of platters: the riders wait for some to come back
         l.waitingPlatters = l.mag < 1;
         if (l.mag < 1) return null;
@@ -2027,7 +2041,7 @@ const Game = {
   // runs they can ski), lifts (queue + ride) and footpaths. Refreshed every few game minutes, since
   // queues change. Reverse Dijkstra from all the restaurants and lodges.
   canRideDown(l) { return !!(l.T.enclosed && Lifts.running(l) && !l.planned); },
-  downWait(l) { return Math.ceil(((l.downQueue || []).length + 1) / l.T.seats) * Lifts.interval(l); },
+  downWait(l) { return Math.ceil(((l.downQueue || []).length + 1) / Lifts.seats(l)) * Lifts.interval(l); },
   // ways a guest can ride down from these hub nodes: enclosed lifts whose top station is here
   downRides(hubs) {
     const out = [];
@@ -2629,6 +2643,25 @@ const Game = {
   },
 
   // ---------- rendering of moving things ----------
+  // A point on a tramway's track rope s along path, and the rope's direction there (dx, dy, dz). Past
+  // the ends, in the stations, the track runs on level (a docked group of cabins reaches past the node).
+  trackAt(path, s, out) {
+    const L = path.length, e = s < 0 ? s : s > L ? s - L : 0;
+    path.at(s, out);
+    if (e) {
+      const h = Math.hypot(out.dx, out.dz) || 1;
+      out.dx /= h; out.dz /= h; out.dy = 0;
+      out.x += out.dx * e; out.z += out.dz * e;
+    }
+    return out;
+  },
+  // carrier orientation q (turned to face along the line) pitched so its length lies along direction p
+  tiltAlong(q, p, out) {
+    const v = this._tv.set(p.dx, p.dy, p.dz).applyQuaternion(this._qi.copy(q).invert());
+    return out.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, Math.abs(v.z) > 1e-6 ? -Math.atan(v.y / v.z) : 0));
+  },
+  _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
+
   render() {
     const M = this._m, V = this._v, S = this._s, sm = this.skierMesh;
     const ident = new THREE.Quaternion();
@@ -2688,8 +2721,17 @@ const Game = {
         const ph = ((l.clock - (l.next - half) + ((k + 1) % 2) * half) % period + period) % period;
         const d = ph < tUp ? ph * v : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - (ph - tUp - T.dwell) * v : 0;
         Lifts.turnWheels(l, d);                          // the haul rope moves with cabin A
-        let p = l.upPath.at(d, TMP); putCar('tram', p.x, p.y, p.z, l.quat);
-        p = l.downPath.at(d, TMP); putCar('tram', p.x, p.y, p.z, l.quatDown);
+        // a group tramway's cabins run one behind the other; the group docks out on the level track in
+        // front of each station (Lifts.tramDock), so its middle travels between the middles of the docks
+        const n = Lifts.cabins(l), gap = T.groupGap || 0, J = Lifts.tramDock(T) / 2;
+        for (const [path, q] of [[l.upPath, l.quat], [l.downPath, l.quatDown]]) {
+          const mid = J + (path.length - 2 * J) * (d / L);
+          for (let k = 0; k < n; k++) {
+            const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, TMP);
+            putCar(T.model, p.x, p.y, p.z, q);
+            putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(q, p, this._qt));   // the carriage follows the rope's slope
+          }
+        }
       } else if (T.kind === 'surface') {
         Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
