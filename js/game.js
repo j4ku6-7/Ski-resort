@@ -2720,17 +2720,30 @@ const Game = {
         const tUp = L / v, half = Lifts.interval(l), period = 2 * half, k = l.trips || 0;
         const ph = ((l.clock - (l.next - half) + ((k + 1) % 2) * half) % period + period) % period;
         const d = ph < tUp ? ph * v : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - (ph - tUp - T.dwell) * v : 0;
-        Lifts.turnWheels(l, d);                          // the haul rope moves with cabin A
         // a group tramway's cabins run one behind the other; the group docks out on the level track in
         // front of each station (Lifts.tramDock), so its middle travels between the middles of the docks
         const n = Lifts.cabins(l), gap = T.groupGap || 0, J = Lifts.tramDock(T) / 2;
-        for (const [path, q] of [[l.upPath, l.quat], [l.downPath, l.quatDown]]) {
+        const w = Lifts.loadW(T, n) / n, hc = (T.group ? 1.05 : 2.6) * CS, cars = l._cars || (l._cars = []), loads = [[], []];
+        let c = 0;
+        [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {   // side 0: the up track
           const mid = J + (path.length - 2 * J) * (d / L);
-          for (let k = 0; k < n; k++) {
-            const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, TMP);
-            putCar(T.model, p.x, p.y, p.z, q);
-            putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(q, p, this._qt));   // the carriage follows the rope's slope
+          for (let k = 0; k < n; k++, c++) {
+            const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, cars[c] || (cars[c] = {}));
+            p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
+            loads[side].push({ s: p.s, w, half: hc });
           }
+        });
+        cars.length = c;
+        Lifts.setTramLoads(l, loads);                    // the ropes sag under the cabins
+        Lifts.turnWheels(l, d);                          // the haul rope moves with cabin A; sprung sheaves give
+        for (const p of cars) {
+          // on the sagging rope, the carriage lying along it (its ends on either side of the dip)
+          const sl = (Lifts.deflect(l, p.side, p.s + hc) - Lifts.deflect(l, p.side, p.s - hc)) / (2 * hc);
+          const h = Math.hypot(p.dx, p.dz), along = Math.sign(p.dx * ux + p.dz * uz) || 1;
+          p.y -= Lifts.deflect(l, p.side, p.s);
+          p.dy -= along * h * sl;
+          putCar(T.model, p.x, p.y, p.z, p.q);
+          putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
       } else if (T.kind === 'surface') {
         Lifts.turnWheels(l, l.dist);

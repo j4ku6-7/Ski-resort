@@ -94,6 +94,10 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Tramway carriages** tilt with the track ropes, so the rollers stay on the rope on a steep span, while the cabin hangs plumb from the pivot underneath.
 
+   **Ropes sag under the cabins:** on both tramways the span a cabin (or group) is crossing sags under it, deepest when it is mid-span (up to 40% more than the rope's own sag; a group by its weight), and the haul rope, clamped to the carriage, sags with the track ropes. The cabins ride on the sagging rope. On the pylons the haul rope's spring-mounted sheaves give: a carriage rolling over them pushes them down (the rope stays up in its clamps), and when a cabin is in the span beside a pylon the rope pulls down harder there, so the sheaves at that end of the train dip and the rope follows them. Automatic pylons and the safety inspection allow for the sag, so a loaded cabin never reaches the snow.
+
+   **Ropes on the sheaves:** every rope is drawn through each point of its line, so on a pylon it lies on top of the support wheels (or under the hold-down wheels) all the way along the train, even over a big bend.
+
    **Bending a Poma:** a Poma line can turn round **curve pylons**, up to 35° at each, with no station there. Riders stay on through the curve. Nobody can get on or off there, and runs and other lifts can't start or end on one.
    - Press **↪ Bend this line · move its curve pylons** in the Poma's panel. Then:
      - **drag the line** to pull a bend out of it, with the curve pylon following the cursor;
