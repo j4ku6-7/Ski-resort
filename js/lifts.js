@@ -1058,28 +1058,35 @@ const Lifts = {
     else if (model === 'gondola') cabin(1.9, 2.1, 1.8, 1.6);
     else if (model === 'cabin10') cabin(2.2, 2.25, 2.05, 1.9);
     else if (model === 'funitelCar') {
-      // A funitel's carriage, after Jasná: it grips both ropes (x = ±rx, y = 0) at four points, front and
-      // back on each, on two yokes across the line tied by a spine; the cabin hangs from the joint under
-      // its middle (the origin). Drawn apart from the cabin: it lies along the ropes' slope.
-      const S = carScale('funitel'), rx = T_FUNI_RX / S, CAR = 0x1e2126, zg = 0.95;
-      for (const z of [-zg, zg]) {
-        for (const sx of [-1, 1]) {
-          box(0.2, 0.24, 0.6, sx * rx, -0.04, z, DARK);                                      // grip jaws on the rope
-          box(0.1, 0.22, 0.1, sx * rx, -0.24, z, DARK);
+      // A funitel's two carriages, after Jasná: on each rope (x = ±rx, y = 0) a bar along it with a grip at
+      // each end (four grips in all), and under the bar's middle, close to the rope, the joint the cabin's
+      // arm hangs from. Drawn apart from the cabin: the bars lie along the ropes' slope, turning on the
+      // joints (on the line across them through the origin, near enough), while the cabin hangs plumb.
+      const S = carScale('funitel'), rx = T_FUNI_RX / S, CAR = 0x1e2126, zg = 0.85;
+      for (const sx of [-1, 1]) {
+        const x = sx * rx, xj = sx * (rx - 0.12);
+        for (const z of [-zg, zg]) {
+          box(0.2, 0.22, 0.5, x, -0.02, z, DARK);                                            // grip jaws on the rope
+          box(0.1, 0.12, 0.12, x - sx * 0.06, -0.16, z, DARK);
         }
-        // the yoke: out from the spine to each grip, rising a little to the ropes
-        for (const sx of [-1, 1]) seg3([0, -0.5, z], [sx * rx, -0.32, z], 0.07, CAR);
+        box(0.16, 0.14, 2 * zg + 0.3, x - sx * 0.08, -0.2, 0, CAR);                           // the bar along the rope
+        box(0.12, 0.1, 0.5, x - sx * 0.08, -0.08, -zg - 0.2, METAL);                         // its end caps
+        box(0.12, 0.1, 0.5, x - sx * 0.08, -0.08, zg + 0.2, METAL);
+        part(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 10).rotateZ(Math.PI / 2), METAL, xj, -0.3, 0);   // the joint
       }
-      box(0.22, 0.16, 2 * zg + 0.3, 0, -0.52, 0, CAR);                                        // the spine
-      box(0.3, 0.22, 0.34, 0, -0.66, 0, METAL);                                              // the joint
     } else if (model === 'funitel') {
-      // the funitel cabin, hanging plumb from its carriage's joint (funitelCar): two black posts rising
-      // from the front and back of the roof, leaning in to meet at the joint
-      const w = 2.05, h = 2.35, d = 2.7, roof = -1.45, CAR = 0x1e2126;
-      for (const z of [-0.85, 0.85]) {
-        seg3([0, -0.72, z * 0.18], [0, -1.0, z * 0.75], 0.08, CAR);
-        seg3([0, -1.0, z * 0.75], [0, roof + 0.02, z], 0.09, CAR);
-        box(0.45, 0.08, 0.35, 0, roof + 0.02, z, CAR);                                        // post foot on the roof
+      // the funitel cabin, hanging plumb from its two carriages' joints (funitelCar): on each side an arm
+      // drops from the joint and splits into two feet on the roof, front and back (four mounts in all)
+      const S = carScale('funitel'), rx = T_FUNI_RX / S, w = 2.05, h = 2.35, d = 2.7, roof = -1.45, CAR = 0x1e2126;
+      for (const sx of [-1, 1]) {
+        const xj = sx * (rx - 0.12), xa = sx * (w / 2 - 0.25), yk = roof + 0.42;
+        seg3([xj, -0.3, 0], [xj - sx * 0.05, -0.62, 0], 0.09, CAR);                           // down from the joint
+        seg3([xj - sx * 0.05, -0.62, 0], [xa, yk, 0], 0.09, CAR);                             // in over the roof
+        for (const z of [-0.85, 0.85]) {
+          seg3([xa, yk, 0], [xa, yk - 0.12, z * 0.55], 0.075, CAR);                          // the split
+          seg3([xa, yk - 0.12, z * 0.55], [xa, roof + 0.04, z * 0.75], 0.075, CAR);
+          box(0.3, 0.1, 0.3, xa, roof + 0.03, z * 0.75, CAR);                                // mount on the roof
+        }
       }
       box(w * 0.9, 0.16, d * 0.9, 0, roof - 0.08, 0, 0xdadfe4);                             // roof
       box(w, h, d, 0, roof - h / 2 - 0.16, 0, PAINT);                                       // body
