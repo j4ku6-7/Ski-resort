@@ -305,3 +305,24 @@ test('platters pass a Poma curve pylon without touching it, whichever way it tur
   }
   assert.deepEqual([...hits], []);
 });
+
+test('a leaning funitel pylon keeps its beam over the sheave trains it carries', () => {
+  boot(sample().save);
+  Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), made = [], tower = Lifts._funitelTower;
+  let plan = null;
+  for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.1) plan = Net.liftPlan('funitel', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 900, z: n.z + Math.sin(a) * 900 });
+  assert.ok(plan.ok);
+  const l = Net.buildLift(plan);
+  Lifts._funitelTower = function (parts, style, l, P, p, t, F, FS, FL, yB, topAbs) {
+    const v = new THREE.Vector3(0, topAbs, p.s).applyMatrix4(FL).applyMatrix4(FS.clone().invert());
+    made.push([p.s - p.foot, v.z, v.y - yB]);
+    return tower.apply(this, arguments);
+  };
+  try {
+    l.customTowers = Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y).map((t, i) => ({ ...t, lean: i % 2 ? 12 : -12 }));
+    Net.rebuildLift(l);
+  } finally { Lifts._funitelTower = tower; }
+  assert.ok(made.some(([lean]) => Math.abs(lean) > 2), 'some pylons lean');
+  for (const [, z, y] of made) assert.ok(Math.abs(z) < 0.1 && Math.abs(y) < 0.1, `beam off by ${z}, ${y}`);
+});

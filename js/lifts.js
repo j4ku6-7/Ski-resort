@@ -1893,7 +1893,6 @@ const Lifts = {
     // foot frame; a leaning pylon is rotated rigidly about its foot (not sheared), so it keeps its
     // shape: its axis has length HL and tilts by atan(dz / H), which puts its top right under the head
     const F = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(x, gy, z));
-    const HL = Math.hypot(H, dz), FS = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(dz, Math.max(1, H))));
     // Portals carry their beam over the ropes (the carriers' hangers and the T-bar rods pass under it),
     // and every sheave train hangs from it on the outer side of its rope. 3S saddles still sit on a beam.
     const funi = style.startsWith('funitel');
@@ -1902,7 +1901,10 @@ const Lifts = {
     // a portal hangs each train straight from its beam, so the beam clears the train's highest rocker; a
     // funitel tower hangs it from a girder that follows the train, so its beam only clears the girder here
     if (overhead && t.bal.hold && !funi) topAbs = Math.max(topAbs, Math.max(...t.bal.hold.map((q) => q[1])) + 1.0);
-    if (funi) topAbs = Math.max(p.y + 2.8, ...[-1, 0, 1].map((d) => t.yAt(p.s + d) + this._funiGirderUp(t) / Math.cos(Math.atan(t.slopeAt(p.s + d))) + 1.4));
+    if (funi) topAbs = Math.max(p.y + 2.8, ...[-1, 0, 1].map((d) => t.yAt(p.s + d) + this._funiGirderUp(t) / Math.cos(Math.atan(t.slopeAt(p.s + d))) + 1.4 + 1.4 * Math.abs(dz) / Math.max(1, H)));
+    // what has to end up over the rope is the part the trains hang from: the head, or the beam above the rope
+    const aim = Math.max(1, overhead ? topAbs - gy : H), tilt = dz / aim, HL = H * Math.hypot(1, tilt);
+    const FS = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan(tilt)));
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       // hung at the middle of its balancer beam, right under the head, so the bogies sit evenly either side
@@ -2296,10 +2298,10 @@ const Lifts = {
         this._strut(parts, K, FL, P3(xo, z, up), P3(bx, z, up), 0.2);
       }
       for (const z of [W0, W1]) this._strut(parts, K, FL, P3(xi, z, 1.1 - down), P3(xo, z, 1.1 - down), 0.08);   // end rails
-      const zm = p.s;
-      for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, topAbs, zm + dz], [bx, Gv(zm + dz), zm + dz], 0.6, 0.6);   // two box posts (the pylon's: straight down)
+      const zm = p.s, yb = (d) => topAbs - (d * (p.s - (p.foot != null ? p.foot : p.s))) / (topAbs - P.ground(p.foot != null ? p.foot : p.s)) + 0.15;   // the beam's underside, tilted with a leaning mast
+      for (const dz of [-0.9, 0.9]) this._bar(parts, K, FL, [bx, yb(dz), zm + dz], [bx, Gv(zm + dz), zm + dz], 0.6, 0.6);   // two box posts (the pylon's: straight down)
       // braces out to the train's ends: from the first pylon to the near end, from the last to the far end
-      for (const [z, mine] of [[S0 + 1, first], [S1 - 1, last]]) if (mine && Math.abs(z - zm) > 4) this._strut(parts, K, FL, [bx, topAbs, zm + Math.sign(z - zm) * 1.1], [bx, Gv(z), z], 0.3);
+      for (const [z, mine] of [[S0 + 1, first], [S1 - 1, last]]) if (mine && Math.abs(z - zm) > 4) this._strut(parts, K, FL, [bx, yb(Math.sign(z - zm) * 1.1), zm + Math.sign(z - zm) * 1.1], [bx, Gv(z), z], 0.3);
     }
   },
   // how far above the rope a funitel train's girder runs: over the hold-down wheels, or just over the rope
@@ -3294,8 +3296,8 @@ const Lifts = {
   // ---- aerial tramway stations, after real jig-back stations ----
   // A concrete podium holds the ticket hall; the cabin hall sits on top, with an island platform
   // between the two tracks at cabin-floor height (the cabins dock in pits beside it). The track ropes
-  // run in over saddles hung from the roof trusses at the open portal, then down to tension weights
-  // in shafts (valley) or around anchor bollards (mountain). The haul rope turns on a big horizontal
+  // run in over saddles hung from the roof trusses at the open portal, then over a curved saddle down to
+  // counterweights in pits (valley) or around anchor bollards (mountain). The haul rope turns on a big horizontal
   // wheel: the tensioned return wheel in the valley, the drive wheel with motor and gearbox on top.
   // Local frame: z = o * w, where w is the distance outward from the line (w < 0 is towards the line).
   tramFloor(T) { return this.stationH(T) - T.floorDepth * CS; },   // cabin floor above the station node
@@ -3306,10 +3308,6 @@ const Lifts = {
   // has its own berth in its own wing. The track rope runs on level this far out from every station
   // (the dock, long enough for the biggest group) before its span begins; the group stops centred on it.
   tramDock(T) { return T.group ? this.groupSpan(T, Math.max(...T.group)) + 8.5 : 0; },
-  _vwheel(parts, key, F, R, x, y, z) {                  // vertical sheave turning along the line
-    const t = new THREE.TorusGeometry(R, 0.35, 6, 28); t.rotateY(Math.PI / 2); t.translate(x, y, z); parts.add(key, t, F);
-    this._box(parts, 'steel', F, 0.9, 0.9, 0.9, x, y, z);
-  },
   tramStation(parts, F, T, o, valley) {
     const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = this.tramCabinW(T), D = this.tramDock(T), ext = Math.max(0, D + 3 - 14);
     const box = (key, x0, x1, y0, y1, w0, w1) =>
@@ -3347,7 +3345,8 @@ const Lifts = {
         box('glass', sx * (hw - 0.4), sx * hw, fy, roofAt(w2) - 0.4, w, w2);
         box('steel', sx * (hw - 0.8), sx * (hw + 0.2), fy, roofAt(w), w - 0.35, w + 0.35);
       }
-      box('concrete', sx * (hw - 2.2), sx * hw, -8, roofAt(R0 + 1), R0 + 0.5, W0 + 2);   // portal pillars
+      const foot = Math.min(low, ...[R0 + 0.5, W0].map((w) => this._floor(F, sx * hw, o * w) - 2));   // down to the ground on a slope
+      box('concrete', sx * (hw - 2.2), sx * hw, foot, roofAt(R0 + 1), R0 + 0.5, W0 + 2);   // portal pillars
     }
     box('concrete', -hw, hw, fy, fy + 2, W1 - 1.2, W1);                    // back wall: glazed above a parapet
     box('glass', -hw + 1, hw - 1, fy + 2, roofAt(W1) - 0.4, W1 - 0.8, W1 - 0.4);
@@ -3371,7 +3370,7 @@ const Lifts = {
       let wf = -11 - (D ? D - 10 : 0);
       while (this._dy && wf < -4 && Math.abs(this._dy(wf - 4)) > 0.05) wf += 0.5;
       this._strut(parts, 'dark', F, p(wf, sy), p(7, sy), sr);                  // saddle shoe under the rope
-      this._strut(parts, 'dark', F, p(7, sy), p(12, H - 4.5), sr);
+      if (!valley) this._strut(parts, 'dark', F, p(7, sy), p(12, H - 4.5), sr);
       // hung from the roof on the inner side, where no hanger passes; a pair's outer shoe is held from the
       // inner one by a bracket under the haul rope
       const xh = sx * (g - Math.abs(ro) - 1.3), yb = H - 3.4;
@@ -3385,7 +3384,7 @@ const Lifts = {
         }
       }
       this._strut(parts, 'dark', F, p(0, H - 0.18), p(7, H - 0.18), 0.35);       // the rope itself
-      this._strut(parts, 'dark', F, p(7, H - 0.18), p(12, H - 4.5), 0.35);
+      if (!valley) this._strut(parts, 'dark', F, p(7, H - 0.18), p(12, H - 4.5), 0.35);
       ends.push({ x, sx, ro });
     }
     if (valley) {
@@ -3393,22 +3392,33 @@ const Lifts = {
       this._bullwheel(parts, F, g, 0, H - 2, o * 20);
       box('steel', -1.6, 1.6, fy, H - 2.7, 18.4, 21.6);
       box('dark', -4.5, 4.5, H - 3.6, H - 2.9, 13, 27);
-      // tension-weight shafts, one per track, rising through the roof
+      // the track ropes run on level over the haul rope's wheel, round a big curved saddle and straight down
+      // to their counterweight, which hangs in a steel guide frame over its pit in the floor
+      const R = 3.5, wS = 31, wD = wS + R, yR = H - 0.18, arc = (r, k) => [wS + r * Math.sin((k * Math.PI) / 16), yR - R + r * Math.cos((k * Math.PI) / 16)];
       for (const sx of [-1, 1]) {
-        const x = sx * g, wT = 32, top = roofAt(W1) + 9;
-        // open steel frame inside the hall, a concrete shaft through the roof with the sheave house on top
-        for (const cx of [-3.5, 3.5]) for (const cz of [wT - 4, wT + 7]) this._strut(parts, 'galv', F, [x + cx, fy, o * cz], [x + cx, roofAt(wT), o * cz], 0.8);
-        box('concrete', x - 4.5, x + 4.5, roofAt(wT + 7) - 1, top, wT - 4.5, wT + 7.5);
-        box('roof', x - 5, x + 5, top, top + 0.8, wT - 5, wT + 8);
-        box('steel', x - 1.6, x + 1.6, top + 0.8, top + 7.4, wT - 3.8, wT + 3.8);   // sheave housing
-        box('roof', x - 2, x + 2, top + 7.4, top + 8, wT - 4.2, wT + 4.2);
-        this._vwheel(parts, 'rubber', F, 3, x + 1.8, top + 3.6, o * wT);
-        const wy = H * 0.45;
-        box('concrete', x - 3, x + 3, wy, wy + 7, wT, wT + 6);                // the counterweight
-        for (const e of ends.filter((e) => e.sx === sx)) {
-          this._strut(parts, 'dark', F, [e.x, H - 4.5, o * 12], [e.x, top + 6.6, o * wT], 0.8);
-          this._strut(parts, 'dark', F, [e.x, top + 3.6, o * (wT + 3)], [e.x, wy + 7, o * (wT + 3)], 0.8);
+        const x = sx * g, mine = ends.filter((e) => e.sx === sx), hx = 3.4, wy = fy + (H - fy) * 0.12, wt = wy + (H - fy) * 0.3;
+        for (const e of mine) {
+          const at = (r, k) => { const [w, y] = arc(r, k); return [e.x, y, o * w]; };
+          this._strut(parts, 'dark', F, [e.x, yR, o * 7], [e.x, yR, o * wS], 0.35);
+          for (let k = 0; k < 8; k++) {
+            this._strut(parts, 'dark', F, at(R, k), at(R, k + 1), 0.35);                                // the rope
+            this._strut(parts, 'galv', F, at(R - 0.45, k), at(R - 0.45, k + 1), 0.6);                   // the saddle under it
+          }
+          for (const k of [0, 4, 8]) this._strut(parts, 'galv', F, [e.x, yR - R, o * wS], at(R - 0.6, k), 0.3);   // its spokes
+          this._strut(parts, 'dark', F, [e.x, yR - R, o * wD], [e.x, wt, o * wD], 0.35);
         }
+        // the guide frame, with beams carrying the saddles
+        for (const cx of [-hx, hx]) {
+          for (const w of [wS - 0.6, wD + 3]) this._strut(parts, 'galv', F, [x + cx, fy, o * w], [x + cx, yR - R, o * w], 0.6);
+          this._strut(parts, 'galv', F, [x + cx, yR - R, o * (wS - 0.9)], [x + cx, yR - R, o * (wD + 3.3)], 0.6);
+          this._strut(parts, 'galv', F, [x + cx, fy, o * (wS - 0.6)], [x + cx, yR - R, o * (wD + 3)], 0.25);
+        }
+        this._strut(parts, 'galv', F, [x - hx, yR - R, o * wS], [x + hx, yR - R, o * wS], 0.7);
+        this._strut(parts, 'galv', F, [x - hx, yR - R, o * (wD + 3)], [x + hx, yR - R, o * (wD + 3)], 0.5);
+        box('concrete', x - 2.9, x + 2.9, wy, wt, wD - 2.4, wD + 2.4);                                 // the counterweight
+        box('dark', x - 3, x + 3, fy, fy + 0.06, wD - 2.6, wD + 2.6);                                  // its pit
+        for (const cx of [-1, 1]) box('edge', x + cx * 3, x + cx * 3.3, fy, fy + 0.3, wD - 2.9, wD + 2.9);
+        for (const w of [wD - 2.9, wD + 2.6]) box('edge', x - 3, x + 3, fy, fy + 0.3, w, w + 0.3);
       }
     } else {
       // drive: bullwheel on its shaft, motor and gearbox below; track ropes wrap round anchor bollards
@@ -3423,7 +3433,7 @@ const Lifts = {
         for (let k = 0; k < 3; k++) {
           const t = new THREE.TorusGeometry(3.35, 0.35, 5, 20); t.rotateX(Math.PI / 2); t.translate(bx, fy + 1.6 + k * 1.4, o * bw); parts.add('dark', t, F);
         }
-        for (const e of ends.filter((e) => e.sx === sx)) this._strut(parts, 'dark', F, [e.x, H - 4.5, o * 12], [bx + e.ro * 0.8, fy + 5.6, o * (bw - 3)], 0.8);
+        for (const e of ends.filter((e) => e.sx === sx)) this._strut(parts, 'dark', F, [e.x, H - 4.5, o * 12], [bx + e.ro * 0.8, fy + 5.6, o * (bw - 3)], 0.35);
       }
     }
   },
