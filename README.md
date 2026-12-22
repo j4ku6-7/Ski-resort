@@ -242,18 +242,20 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 
 **Piste angle & grading** (in the run tool panel):
 - **Hold angle while drawing:** the run steers across the hillside so the natural ground drops at the angle you pick. On a steep hill it traverses more.
-- **Terraform this run:** bulldozers cut and fill so no pitch is steeper than that angle, and level the piste side to side across the hill, blending back to the natural slope at the edges. Earthworks cost €0.50 per m³. The stations keep their height, so a steep straight line can't be graded into a blue; traverse instead.
+- **Terraform this run:** bulldozers cut and fill so no pitch is steeper than that angle, and level the piste side to side across the hill. The banks beside it rise or fall at up to 42° until they meet the natural slope, up to 60 m out (steeper only where the hill leaves no room, or between two legs of a tight hairpin). Earthworks cost €0.50 per m³. The stations keep their height, so a steep straight line can't be graded into a blue; traverse instead.
 - Blue ≤ 14° (25%), Red ≤ 22° (40%), Black steeper. Earthworks are saved and replayed on load.
 - **Seeing the earthworks:** while you draw a graded run, the terrain shows what will be dug away (red) and filled (blue), with stronger colour for deeper work. The hint bar shows the cut and fill volumes and the deepest cut and fill. The **⛏ Earthworks** button in the top bar shows everything you've reshaped compared with the original mountain.
 - **When it's needed:** the run tool warns when an ungraded run leans more than about 17° sideways across the hill, which skiers dislike (beginners most), or when it's steeper than your chosen angle. **Terraform to ≤ X°** fixes it in one click.
 
 **Seeing the ground:** **◐ Relief** (key `R`, on by default) shades the terrain as if lit from the north-west, whatever way you look, tints shady slopes cool blue and gives the snow a fine grain, so slopes and hollows read even on white snow. **≋ Height lines** (key `H`) draws contours every 10 m, every 5 m close up, stronger every 50 m and bold every 250 m; the finer lines fade in as you zoom in.
 
-**Flatten** (key `7`) has three brushes, picked in its panel:
+**Flatten** (key `7`) has four modes, picked in its panel:
 - **Level:** drag to level the ground to the height where you start, or click to level one spot to the height under the cursor.
 - **Even slope:** drag along a line: the ground becomes one even ramp from the height where you start to the height where you let go. Use it for a drag lift's track.
 - **Smooth:** drag or click over bumps and steps to shave them off and fill them in. The hill keeps its overall slope; go over it again to smooth more.
 - **🚜 Lift track:** point at a T-bar or Poma (the earthworks are previewed, with the price) and click: its whole riders' track is graded in one go, the same as **Grade the track** in its panel. Works on planned lifts too. If the new ground comes too close under hand-placed pylons, they are raised (up to 4 m) to keep the rope clear.
+
+**Level** and **Even slope** make the middle of the brush flat, with the same 42° banks round it (reaching further out for big brushes), so on a steep hill even a small brush moves a lot of earth. Earthworks in older saves keep the shape they had.
 
 The brush goes from 8 m to 120 m: use the slider in the Flatten panel or `[` `]`. Small brushes (8–15 m) suit a lift track. While you drag, the terrain shows what will be dug away (red) and filled (blue), with the volume and price. It costs €0.50 per m³ plus €150 per tree in the levelled area. Stations, runs and lifts on the ground follow the new surface, and the work is saved with the other earthworks.
 

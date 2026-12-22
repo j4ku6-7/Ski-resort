@@ -219,7 +219,8 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   },
 
   // Cut-and-fill along a graded piste. op.pts = centreline with target heights {x, z, y}.
-  // Flat across the piste, blending back to natural ground over `margin`. Returns m³ moved.
+  // Flat across the piste. Beyond it the bank rises or falls at slope `bank` until it meets the natural
+  // ground, at most `margin` away; without `bank`, it blends back to natural ground over `margin`.
   // Height change per grid vertex for a graded piste (does not modify the terrain).
   computeEarthwork(op) {
     const { nx, nz, cell: c, H } = this, pts = op.pts;
@@ -254,9 +255,11 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
           }
         }
         if (best > reach) continue;
-        const w = best <= half ? 1 : 1 - smoothstep(half, reach, best);
         if (soft) ty = soft[(j - j0) * (i1 - i0 + 1) + (i - i0)];      // smoothing: towards the blurred ground
-        const k = j * nx + i, dh = (ty - H[k]) * w;
+        const k = j * nx + i, gap = ty - H[k], d = best - half;
+        let dh = gap;
+        if (d > 0 && op.bank) dh = Math.sign(gap) * Math.max(0, Math.abs(gap) - op.bank * d) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
+        else if (d > 0) dh = gap * (1 - smoothstep(half, reach, best));      // smoothing, and earthworks from older saves
         if (Math.abs(dh) < 0.01) continue;
         ks.push(k); dhs.push(dh);
       }

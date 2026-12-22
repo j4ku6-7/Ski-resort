@@ -79,3 +79,25 @@ test('the wind is stronger at midday than in the morning', () => {
   assert.ok(mean(12.5) > mean(9) * 1.2);
   assert.ok(mean(12.5) > mean(16) * 1.2);
 });
+
+test('levelling makes the ground level, with banks that are not walls', () => {
+  boot(sample().save);
+  const { nx, cell } = Terrain, x = 3004, z = 3003, hill = 0.5;
+  for (const brush of [8, 30, 80]) {
+    for (let k = 0; k < Terrain.H.length; k++) Terrain.H[k] = (k % nx) * cell * hill;      // an even hillside
+    const y = Terrain.height(x, z), op = Net.flattenOp([{ x, z }], y, brush, 'level'), { ks } = Terrain.computeEarthwork(op);
+    Terrain.applyEarthwork(op, false);
+    for (let a = 0; a < 6.28; a += 0.5) assert.ok(Math.abs(Terrain.height(x + Math.cos(a) * brush * 0.7, z + Math.sin(a) * brush * 0.7) - y) < 1);
+    const steepest = Math.max(...ks.map((k) => Terrain.slope((k % nx) * cell, Math.floor(k / nx) * cell)));
+    assert.ok(steepest < 1.15, `brush ${brush}: bank ${steepest.toFixed(2)}`);
+  }
+});
+
+test('earthworks from older saves keep their shape', () => {
+  boot(sample().save);
+  const pts = [{ x: 3000, z: 3000, y: Terrain.height(3000, 3000) + 10 }, { x: 3100, z: 3000, y: Terrain.height(3000, 3000) + 10 }];
+  const { ks, dhs } = Terrain.computeEarthwork({ pts, half: 22, margin: 22 });
+  const k = 303 * Terrain.nx + 305, i = ks.indexOf(k);         // 30 m from the line: 8 m into the 22 m blend
+  const u = 8 / 22, w = 1 - u * u * (3 - 2 * u);
+  assert.ok(Math.abs(dhs[i] - (pts[0].y - Terrain.H[k]) * w) < 1e-3);
+});

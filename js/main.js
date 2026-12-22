@@ -195,14 +195,12 @@ const App = {
       const save = Save.read(key), best = Save.best(key), other = conflicts[key];
       const b = document.createElement('div');
       b.className = 'card';
-      const pct = (v) => `${Math.round(v * 100)} %`, g = m.grades;
-      const nv = m.places.filter((p) => p.kind === 'village').length, nw = m.places.filter((p) => p.kind === 'view').length;
-      b.innerHTML = `<span class="card-name">${m.name}${m.level ? ` <span class="card-level level-${m.level.toLowerCase()}">${m.level}</span>` : ''}</span>
+      const pct = (v) => `${Math.round(v * 100)} %`, g = m.grades, count = (kind, word) => { const n = m.places.filter((p) => p.kind === kind).length; return n && `${n} ${word}${n > 1 ? 's' : ''}`; };
+      const figure = (name, v) => `<span><i>${name}</i><b>${v}</b></span>`;
+      b.innerHTML = this.skyline(m) + `<span class="card-top"><span class="card-name">${m.name}</span>${m.level ? `<span class="card-level level-${m.level.toLowerCase()}">${m.level}</span>` : ''}</span>
         <span class="card-region">${m.region}</span>
-        <span class="card-meta">▲ ${top.name} ${top.elev} m · ${((m.w * m.cell) / 1000).toFixed(1)} × ${((m.h * m.cell) / 1000).toFixed(1)} km of real terrain` +
-        (best ? ` · best: ${best.days} days` : '') + `</span>` +
-        (g ? `<span class="card-meta">${m.vertical.toLocaleString('en').replace(/,/g, ' ')} m vertical · gentle enough for blue runs: ${pct(g.blue)} · cliffs: ${pct(g.cliff)}</span>` : '') +
-        ((nv || nw) ? `<span class="card-meta">${[nv && `🏘 ${nv} village${nv > 1 ? 's' : ''}`, nw && `🔭 ${nw} viewpoint${nw > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span>` : '') +
+        <span class="card-figures">${figure('Summit', fmt(top.elev) + ' m')}${figure('Vertical', fmt(m.vertical) + ' m')}${g ? figure('Blue terrain', pct(g.blue)) + figure('Cliffs', pct(g.cliff)) : ''}</span>
+        <span class="card-meta">${[`▲ ${top.name}`, `${((m.w * m.cell) / 1000).toFixed(1)} × ${((m.h * m.cell) / 1000).toFixed(1)} km`, count('village', 'village'), count('view', 'viewpoint'), best && `best: ${best.days} days`].filter(Boolean).join(' · ')}</span>` +
         (other ? `<span class="card-note">This resort was also played on another computer. Pick which progress to keep; the other is replaced.</span>` : '') +
         `<span class="card-actions">` +
         (save ? `<button class="primary" data-act="continue">Continue · Day ${save.day} · ${money(save.money)}${other ? ' (this computer)' : ''}</button>` : '') +
@@ -220,6 +218,22 @@ const App = {
       if (other) b.querySelector('[data-act="cloud"]').onclick = () => { Cloud.take(key, other); this.start(key, Save.read(key)); };
       menu.appendChild(b);
     }
+  },
+
+  // the mountain's skyline seen from the south, stretched to fill the picture
+  skyline(m) {
+    if (!m.sky) {
+      const bin = atob(m.heights), N = 90;
+      const tops = Array.from({ length: N }, (_, c) => {
+        let top = 0;
+        const i = Math.floor((c / (N - 1)) * (m.w - 1));
+        for (let j = 0; j < m.h; j += 2) { const k = 2 * (j * m.w + i); top = Math.max(top, bin.charCodeAt(k) | (bin.charCodeAt(k + 1) << 8)); }
+        return top;
+      });
+      const lo = Math.min(...tops), hi = Math.max(...tops), ys = tops.map((t) => (80 - (68 * (t - lo)) / (hi - lo)).toFixed(1));
+      m.sky = `<svg class="card-sky" viewBox="0 0 ${N - 1} 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100L${ys.map((y, c) => `${c} ${y}`).join('L')}L${N - 1} 100Z"/></svg>`;
+    }
+    return m.sky;
   },
 
   async syncCloud() {
@@ -354,6 +368,8 @@ const App = {
     const map = window.SKI_MAPS[key];
     Cloud.playing = key;
     $('#menu').hidden = true; $('#hud').hidden = false;
+    // the top bar wraps on narrow windows: everything below it starts under its real height
+    new ResizeObserver(() => document.documentElement.style.setProperty('--top', $('#topbar').offsetHeight + 20 + 'px')).observe($('#topbar'));
     Terrain.load(map);
 
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -783,7 +799,7 @@ const App = {
       const doing = this.flatMode === 'smooth' ? '<b>Smoothing</b>' : this.flatMode === 'slope' && fp ? `Even slope <b>${fmt(Terrain.elev(fs.y))} → ${fmt(Terrain.elev(fp.op.pts[fp.op.pts.length - 1].y))} m</b>` : fs ? `Levelling to <b>${fmt(Terrain.elev(fs.y))} m</b>` : '';
       hint = fs && fp ? (fp.ok ? `${doing} · cut ${fmt(fp.ew.cut)} m³ · fill ${fmt(fp.ew.fill)} m³${fp.trees ? ` · ${fp.trees} trees` : ''} · <b>${money(fp.cost)}</b> · release to build` : `<span class="neg">${fp.msg}</span>`)
         : `<b>${{ level: 'Level', slope: 'Even slope', smooth: 'Smooth' }[this.flatMode]}</b>: ${{ level: 'drag to level the ground to the height where you start, or click to level one spot', slope: 'drag from one end of the track to the other to grade one even ramp', smooth: 'drag or click over bumps to smooth them' }[this.flatMode]}${h ? ` (here ${fmt(Terrain.elev(Terrain.height(h.x, h.z)))} m)` : ''}. ` +
-          `Brush ${this.brush} m, <span class="dim">[ ] to resize</span> · earthworks ${money(EARTH_COST)}/m³, trees ${money(TREE_COST)} · ${at}`;
+          `Brush ${this.brush} m, <span class="dim">[ ] to resize</span> · earthworks €${EARTH_COST.toFixed(2)}/m³, trees ${money(TREE_COST)}${at ? ` · ${at}` : ''}`;
     }
     else if (t === 'food') {
       const fp = this.foodPlanNow, T = FOOD_TYPES[this.foodType];
@@ -1058,7 +1074,7 @@ const App = {
   queueEarthPreview(dense) {
     clearTimeout(this.earthTimer);
     this.earthTimer = setTimeout(() => {
-      const ew = Terrain.computeEarthwork({ pts: dense, half: GRADE_HALF, margin: GRADE_MARGIN });
+      const ew = Terrain.computeEarthwork(earthOp(dense, GRADE_HALF));
       const changes = new Map(ew.ks.map((k, n) => [k, ew.dhs[n]]));
       this.clearEarthPreview(false);
       this.earthMesh = Terrain.earthOverlay(changes);

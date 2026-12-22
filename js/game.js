@@ -8,7 +8,9 @@ const SNAP = 70, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
 const FIXED_OP = 3000;                 // lodges, staff, ticket office per day
 const TREE_COST = 150;                 // felling + hauling one tree
 const EARTH_COST = 0.5;                // € per m³ of cut-and-fill
-const GRADE_HALF = RUN_WIDTH / 2 + 5, GRADE_MARGIN = 22;   // levelled half-width, blend back to the slope
+const GRADE_HALF = RUN_WIDTH / 2 + 5;    // levelled half-width of a graded run
+const BANK_SLOPE = 0.9, BANK_REACH = 60; // banks beside earthworks: rise/run (42°), and how far out they may go (m; further for big brushes)
+const earthOp = (pts, half) => ({ pts: pts.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2) })), half: +half.toFixed(1), margin: Math.max(BANK_REACH, Math.round(half * 2)), bank: BANK_SLOPE });
 const MAX_DEBT = 100000, DEBT_DAYS = 3, MIN_REP = 15;
 const TICKET = 38, START_MONEY = 900000, MAX_SKIERS = 1500;
 
@@ -774,9 +776,9 @@ const Net = {
       const L = d[d.length - 1] || 1;
       ys = d.map((s) => y + (y1 - y) * (s / L));
     }
-    const op = { pts: P.map((p, k) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +ys[k].toFixed(2) })), half: +(r * 0.65).toFixed(1), margin: +(r * 0.55).toFixed(1) };
-    if (mode === 'smooth') op.smooth = Math.round(r * 0.5);
-    return op;
+    const at = P.map((p, k) => ({ x: p.x, z: p.z, y: ys[k] }));
+    if (mode === 'smooth') return { ...earthOp(at, r * 0.65), margin: +(r * 0.55).toFixed(1), bank: undefined, smooth: Math.round(r * 0.5) };
+    return earthOp(at, r * 0.7 + Terrain.cell / 2);      // a little more, as the ground is a 10 m grid: the brush's middle comes out level
   },
   flattenPlan(op) {
     const ew = Terrain.computeEarthwork(op), trees = Terrain.treesNear(op.pts, op.half).length;
@@ -1366,7 +1368,7 @@ const Net = {
       }
       dense = earth.pts;
       // exact cut-and-fill on the 20 m grid: the same numbers the preview overlay shows
-      const ew = Terrain.computeEarthwork({ pts: dense, half: GRADE_HALF, margin: GRADE_MARGIN });
+      const ew = Terrain.computeEarthwork(earthOp(dense, GRADE_HALF));
       earth.volume = ew.cut + ew.fill; earth.cut = ew.cut; earth.fill = ew.fill;
     }
     const hc = [0];
@@ -1420,8 +1422,7 @@ const Net = {
   buildRun(plan, free = false) {
     if (plan.planned) free = true;                 // a plan: no earthworks, no felling, no payment
     if (plan.gradeDeg && !free) {
-      const op = { pts: plan.dense.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2) })),
-                   half: GRADE_HALF, margin: GRADE_MARGIN };
+      const op = earthOp(plan.dense, GRADE_HALF);
       Terrain.applyEarthwork(op);
       Game.earthworks.push(op);
       this.refreshHeights();
@@ -1480,7 +1481,7 @@ const Net = {
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
     let earth = 0;
-    if (e.gradeDeg) earth = (() => { const w = Terrain.computeEarthwork({ pts: e.dense, half: GRADE_HALF, margin: GRADE_MARGIN }); return (w.cut + w.fill) * EARTH_COST; })();
+    if (e.gradeDeg) earth = (() => { const w = Terrain.computeEarthwork(earthOp(e.dense, GRADE_HALF)); return (w.cut + w.fill) * EARTH_COST; })();
     const build = e.len * RUN_COST_PER_M + earth;
     return { build, total: build + Terrain.treesNear(e.dense, RUN_WIDTH * 0.65).length * TREE_COST };
   },
@@ -1515,7 +1516,7 @@ const Net = {
       if (e.issues.length && e.track) e.awaitTrack = true;
     } else {
       if (e.gradeDeg) {
-        const op = { pts: e.dense.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2) })), half: GRADE_HALF, margin: GRADE_MARGIN };
+        const op = earthOp(e.dense, GRADE_HALF);
         Terrain.applyEarthwork(op); Game.earthworks.push(op);
       }
       e.planned = false; e.cost = c.build;

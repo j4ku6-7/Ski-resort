@@ -12,10 +12,13 @@
 
 <div id="menu">
   <div class="menu-inner">
-    <h1>Ski Resort</h1>
-    <p class="sub">Build lifts and runs on real mountains. Terrain from real elevation data.</p>
+    <header class="menu-head">
+    <div><h1>Ski Resort</h1>
+    <p class="sub">Build lifts and runs on real mountains. Terrain from real elevation data.</p></div>
     <p class="rules">Keep your guests happy and your books in the black. You lose if you're in debt for 3 days in a row, owe more than €100 000, or your reputation falls below 15%. Progress saves automatically, and with the save server also under your player ID, so you can continue on another computer.</p>
+    </header>
     <div id="resorts"></div>
+    <div class="menu-saves">
     <div id="cloud" class="cloud">
       <div class="cloud-head">
         <span>☁ Your player ID</span>
@@ -34,10 +37,12 @@
       <div id="cloud-result" class="panel" hidden></div>
     </div>
     <div class="import">
-      <button id="import-btn" class="import-btn">📂 Import save file</button>
+      <b>📂 Save file</b>
+      <button id="import-btn" class="cloud-btn">Import save file</button>
       <input type="file" id="import-file" accept=".json,application/json" hidden>
       <span class="dim">Playing on another computer? Load a file you saved with 💾 in the game.</span>
       <div id="import-result" class="panel" hidden></div>
+    </div>
     </div>
     <p class="foot">Elevation data: AWS Terrain Tiles (Mapzen / SRTM and others). Austrian station and peak positions: © OpenStreetMap contributors (ODbL).</p>
   </div>
@@ -45,31 +50,39 @@
 
 <div id="hud" hidden>
   <header id="topbar">
-    <span id="resort-name"></span>
-    <span class="stat"><i>Money</i><b id="money"></b></span>
-    <span class="stat"><i>Time</i><b id="clock"></b></span>
-    <span class="stat"><i>On slopes</i><b id="guests"></b></span>
-    <span class="stat"><i>Happiness</i><b id="happy"></b></span>
-    <button id="rep-stat" class="stat stat-btn" title="Why is the reputation this high or low?"><i>Reputation ⓘ</i><b id="rep"></b></button>
-    <span class="stat wide" id="weather-stat"><i>Weather ⓘ</i><b id="weather"></b></span>
-    <span class="stat"><i>Costs / day</i><b id="costs"></b></span>
-    <span class="stat"><i>Forest</i><b id="forest"></b></span>
-    <span class="stat wide"><i>Status</i><b id="status"></b></span>
-    <span class="speed">
-      <button data-speed="0" title="Pause (Space)">❚❚</button>
-      <button data-speed="real" title="Real time: one second of game time per second, to watch the lifts run (T)">Real</button>
-      <button data-speed="slow" title="Slow: five seconds of game time per second, still slow enough to watch the lifts">Slow</button>
-      <button data-speed="1" class="active">1×</button>
-      <button data-speed="2">2×</button>
-      <button data-speed="4">4×</button>
-    </span>
-    <button id="plans-btn" title="Planned lifts and runs">📐 Plans</button>
-    <button id="earthworks" title="Show all terraforming: red = dug away, blue = filled">⛏ Earthworks</button>
-    <button id="contours" title="Height lines every 10 m (5 m close up), stronger every 50 m, bold every 250 m (H)">≋ Height lines</button>
-    <button id="relief" title="Shaded relief and snow texture, so the shape of the ground is easier to see (R)">◐ Relief</button>
-    <span id="save-state" class="save-state"></span>
-    <button id="export-save" title="Download your progress as a file, to continue on another computer">💾 Save file</button>
-    <button id="to-menu" title="Back to resort selection">Menu</button>
+    <div class="tb-row">
+      <span id="resort-name"></span>
+      <span class="speed">
+        <button data-speed="0" title="Pause (Space)" aria-label="Pause">❚❚</button>
+        <button data-speed="real" title="Real time: one second of game time per second, to watch the lifts run (T)">Real</button>
+        <button data-speed="slow" title="Slow: five seconds of game time per second, still slow enough to watch the lifts">Slow</button>
+        <button data-speed="1" class="active">1×</button>
+        <button data-speed="2">2×</button>
+        <button data-speed="4">4×</button>
+      </span>
+      <span class="tb-group">
+        <button id="earthworks" title="Show all terraforming: red = dug away, blue = filled">⛏ Earthworks</button>
+        <button id="contours" title="Height lines every 10 m (5 m close up), stronger every 50 m, bold every 250 m (H)">≋ Height lines</button>
+        <button id="relief" title="Shaded relief and snow texture, so the shape of the ground is easier to see (R)">◐ Relief</button>
+      </span>
+      <span class="tb-group tb-end">
+        <span id="save-state" class="save-state"></span>
+        <button id="plans-btn" title="Planned lifts and runs">📐 Plans</button>
+        <button id="export-save" title="Download your progress as a file, to continue on another computer">💾 Save file</button>
+        <button id="to-menu" title="Back to resort selection">Menu</button>
+      </span>
+    </div>
+    <div class="tb-stats">
+      <span class="stat"><i>Money</i><b id="money"></b></span>
+      <span class="stat"><i>Costs / day</i><b id="costs"></b></span>
+      <span class="stat"><i>Time</i><b id="clock"></b></span>
+      <span class="stat"><i>On slopes</i><b id="guests"></b></span>
+      <span class="stat"><i>Happiness</i><b id="happy"></b></span>
+      <button id="rep-stat" class="stat stat-btn" title="Why is the reputation this high or low?"><i>Reputation ⓘ</i><b id="rep"></b></button>
+      <span class="stat"><i>Forest</i><b id="forest"></b></span>
+      <span class="stat"><i>Status</i><b id="status"></b></span>
+      <span class="stat" id="weather-stat"><i>Weather ⓘ</i><b id="weather"></b></span>
+    </div>
   </header>
 
   <nav id="tools">
