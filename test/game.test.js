@@ -326,3 +326,49 @@ test('a leaning funitel pylon keeps its beam over the sheave trains it carries',
   assert.ok(made.some(([lean]) => Math.abs(lean) > 2), 'some pylons lean');
   for (const [, z, y] of made) assert.ok(Math.abs(z) < 0.1 && Math.abs(y) < 0.1, `beam off by ${z}, ${y}`);
 });
+
+// a line down the mountain that has to cross a gorge: refused without a bridge, fine with one
+function gorgeLine() {
+  for (let x = 400; x < Terrain.W - 400; x += 90) for (let z = 400; z < Terrain.D - 400; z += 90) for (let a = 0; a < 6.28; a += 0.52) {
+    const pts = [0, 200, 400, 600].map((d) => ({ x: x + Math.cos(a) * d, z: z + Math.sin(a) * d }));
+    if (!Terrain.inside(pts[3].x, pts[3].z)) continue;
+    const plan = Net.runPlan(pts, true, null, true);
+    if (plan.ok && plan.bridges.length === 1 && plan.bridges[0] > 60 && !Net.runPlan(pts, true).ok) return pts;
+  }
+  return null;
+}
+
+test('a run crosses a gorge on a bridge, also after terraforming, a junction, and saving and loading', () => {
+  const spansOf = vm.runInThisContext('bridgeSpans');
+  const save = sample().save; save.lifts = []; save.runs = []; save.nodes = [];
+  for (const grade of [null, 30]) {
+    boot(copy(save)); Game.money = 1e9;
+    const pts = gorgeLine();
+    assert.ok(pts, 'a gorge on the map');
+    let plan = Net.runPlan(copy(pts), false, grade, true);
+    if (grade && !plan.ok) continue;                     // too steep on average to grade
+    assert.ok(plan.bridgeCost > plan.bridges[0] * 2000 - 1 && plan.cost > plan.bridgeCost);
+    const [i, j] = spansOf(plan.dense)[0], mid = plan.dense[(i + j) >> 1], bottom = Terrain.height(mid.x, mid.z);
+    assert.ok(mid.y > bottom + 3, 'the deck is above the ground');
+    const r = Net.buildRun(plan);
+    assert.ok(Math.abs(Terrain.height(mid.x, mid.z) - bottom) < 1, 'terraforming leaves the gorge open');
+    const deck = (runs) => runs.flatMap((x) => spansOf(x.dense).map(([p, q]) => [x.dense[p], x.dense[q]].map((e) => [e.x, e.y, e.z].map(Math.round))));
+    const was = deck([r]);
+    assert.equal(was.length, 1);
+    for (let k = 1; k < r.dense.length; k++) assert.ok(r.dense[k].y < r.dense[k - 1].y + 6);
+    // nobody can branch off on the bridge, but they can beside it
+    const hit = Net.nearestRunPoint(mid.x, mid.z, 5);
+    assert.ok(!hit || !hit.run.dense[hit.i].deck);
+    Net.splitRun(r, i > 8 ? 6 : j + 2);
+    const near = (a, b) => a.flat(2).every((v, k) => Math.abs(v - b.flat(2)[k]) <= 6);
+    assert.ok(near(was, deck(Net.runs)), 'the split keeps the bridge');
+    const file = JSON.parse(JSON.stringify(Game.serialize()));
+    assert.ok(Save.fits(file, window.SKI_MAPS.ankogel));
+    boot(file);
+    const now = deck(Net.runs);
+    assert.equal(now.length, 1, 'the bridge is still there after loading');
+    assert.ok(near(was, now), `${JSON.stringify(was)} / ${JSON.stringify(now)}`);
+    file.runs.find((x) => x.bridges).bridges = [[{ x: 'a', z: 1 }]];
+    assert.equal(Save.fits(file, window.SKI_MAPS.ankogel), false);
+  }
+});

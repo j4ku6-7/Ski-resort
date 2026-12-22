@@ -254,6 +254,10 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 - **Seeing the earthworks:** while you draw a graded run, the terrain shows what will be dug away (red) and filled (blue), with stronger colour for deeper work. The hint bar shows the cut and fill volumes and the deepest cut and fill. The **⛏ Earthworks** button in the top bar shows everything you've reshaped compared with the original mountain.
 - **When it's needed:** the run tool warns when an ungraded run leans more than about 17° sideways across the hill, which skiers dislike (beginners most), or when it's steeper than your chosen angle. **Terraform to ≤ X°** fixes it in one click.
 
+**Bridges for runs** (*Bridges over gorges* in the run tool panel, on by default): draw a run straight across a gorge and a bridge carries it from rim to rim. One is built wherever skiers would otherwise have to climb 6 m or more.
+- A bridge can be up to 320 m long and always runs slightly downhill, so the far side has to be a little lower than the near one. The hint bar shows its length and price while you draw: €2 000 per metre, plus €800 per metre of pier.
+- Trees under a high deck stay, terraforming stops at the abutments, and no run can branch off on the bridge itself. A bridge can't be built where an existing lift is in the way.
+
 **Seeing the ground:** **◐ Relief** (key `R`, on by default) shades the terrain as if lit from the north-west, whatever way you look, tints shady slopes cool blue and gives the snow a fine grain, so slopes and hollows read even on white snow. **≋ Height lines** (key `H`) draws contours every 10 m, every 5 m close up, stronger every 50 m and bold every 250 m; the finer lines fade in as you zoom in.
 
 **Flatten** (key `7`) has four modes, picked in its panel:

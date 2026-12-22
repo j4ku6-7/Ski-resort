@@ -177,7 +177,7 @@ const pts = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v) < 10 ? Math.abs(v).toFix
 
 const App = {
   tool: 'select', draft: null, hover: null, preview: null, liftType: 'chair4', foodType: 'hut', panelLift: null,
-  grading: false, holdAngle: false, gradeDeg: 13, manualPylons: false, edit: null, planMode: false, pylonFocus: true,
+  grading: false, holdAngle: false, bridging: true, gradeDeg: 13, manualPylons: false, edit: null, planMode: false, pylonFocus: true,
 
   init() {
     this.bindImport();
@@ -880,7 +880,7 @@ const App = {
         ? `Start here to <b>branch off ${h.junction.run.name}</b>. Skiers can choose either way at the junction.`
         : 'Drag from a lift top, or from the middle of a piste to branch off, down the slope. The map shows the steepness. <span class="dim">Right-drag to rotate.</span>';
       else if (pts.length >= 2) {
-        const plan = Net.runPlan(pts, this.planMode, this.grade());
+        const plan = Net.runPlan(pts, this.planMode, this.grade(), this.bridging);
         if (plan.dense) {
           this.preview = makeRibbon(plan.dense, null, 0.7, plan.gradeDeg ? GRADE_HALF * 2 : RUN_WIDTH, plan.colors, !!plan.gradeDeg);
           if (plan.gradeDeg) { this.preview.material.depthTest = false; this.preview.renderOrder = 9; }
@@ -891,6 +891,7 @@ const App = {
           hint = `<b style="color:${DIFF[plan.diff].css === '#18181c' ? '#fff' : DIFF[plan.diff].css}">${DIFF[plan.diff].name}</b> · ${(plan.len / 1000).toFixed(2)} km · drop ${fmt(plan.drop)} m · steepest ${Math.round(plan.maxG * 100)}% · <b>${money(plan.cost)}</b>` +
             (plan.trees ? ` <span class="dim">(incl. ${plan.trees} trees)</span>` : '') +
             (plan.gradeDeg ? `<br>Grading to ≤ ${plan.gradeDeg}°: ${fmt(plan.volume)} m³ of cut and fill · ${money(plan.earthCost)}` : '') +
+            (plan.bridges && plan.bridges.length ? `<br>🌉 ${plan.bridges.length > 1 ? `${plan.bridges.length} bridges` : 'Bridge'}: ${plan.bridges.map((m) => `${Math.round(m)} m`).join(' + ')} · ${money(plan.bridgeCost)}` : '') +
             this.gradingNeeds(plan) +
             (this.holdAngle && pts[pts.length - 2] && pts[pts.length - 2].fallAngle ? `<br><span class="dim">Holding ${this.gradeDeg}° by heading ${Math.round(pts[pts.length - 2].fallAngle)}° off the fall line</span>` : '') +
             (plan.ok ? '' : ` — <span class="neg">${plan.msg}</span>`) +
@@ -1075,7 +1076,7 @@ const App = {
   queueEarthPreview(dense) {
     clearTimeout(this.earthTimer);
     this.earthTimer = setTimeout(() => {
-      const ew = Terrain.computeEarthwork(earthOp(dense, GRADE_HALF));
+      const ew = runEarthwork(dense);
       const changes = new Map(ew.ks.map((k, n) => [k, ew.dhs[n]]));
       this.clearEarthPreview(false);
       this.earthMesh = Terrain.earthOverlay(changes);
@@ -1163,6 +1164,7 @@ const App = {
       const g = degToGrade(this.gradeDeg), cls = g <= 0.25 ? 0 : g <= 0.4 ? 1 : 2;
       $('#ro-grade').checked = this.grading;
       $('#ro-hold').checked = this.holdAngle;
+      $('#ro-bridge').checked = this.bridging;
       $('#ro-deg').value = this.gradeDeg;
       $('#ro-deg').disabled = !this.grading && !this.holdAngle;
       $('#ro-deg-v').innerHTML = `${this.gradeDeg}° · ${Math.round(g * 100)}% · <b class="diff-${cls}">${DIFF[cls].name}</b>`;
@@ -1170,6 +1172,7 @@ const App = {
       this.updateHover();
     };
     $('#ro-grade').onchange = (e) => { this.grading = e.target.checked; sync(); };
+    $('#ro-bridge').onchange = (e) => { this.bridging = e.target.checked; sync(); };
     $('#ro-hold').onchange = (e) => { this.holdAngle = e.target.checked; sync(); };
     $('#ro-deg').oninput = (e) => { this.gradeDeg = +e.target.value; sync(); };
     for (const b of document.querySelectorAll('[data-deg]')) b.onclick = () => { this.grading = this.holdAngle = true; this.gradeDeg = +b.dataset.deg; sync(); };
@@ -2167,7 +2170,7 @@ const App = {
   finishRun() {
     const d = this.draft;
     if (this.tool !== 'run' || !d || d.pts.length < 2) return;
-    const plan = Net.runPlan(d.pts, this.planMode, this.grade());
+    const plan = Net.runPlan(d.pts, this.planMode, this.grade(), this.bridging);
     if (!plan.ok) { d.pts.pop(); this.updateHover(); return UI.toast(plan.msg); }
     plan.planned = this.planMode;
     const r = Net.buildRun(plan);

@@ -244,17 +244,19 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = i * c, z = j * c, cbx = Math.floor(x / B), cbz = Math.floor(z / B);
-        let best = Infinity, ty = 0, bestK = -1;
+        let best = Infinity, ty = 0, bestK = -1, past = 0;
         for (let bx = cbx - 1; bx <= cbx + 1; bx++) for (let bz = cbz - 1; bz <= cbz + 1; bz++) {
           const list = buckets.get(key(bx, bz));
           if (list) for (const k of list) {
             const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
-            const t = l2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)) : 0;
+            const raw = l2 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0, t = Math.max(0, Math.min(1, raw));
             const d = Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
-            if (d < best || (d === best && k < bestK)) { best = d; bestK = k; ty = a.y + (b.y - a.y) * t; }
+            if (d < best || (d === best && k < bestK)) { best = d; bestK = k; ty = a.y + (b.y - a.y) * t; past = (raw - t) * Math.sqrt(l2); }
           }
         }
         if (best > reach) continue;
+        // a bridge starts here (stopA / stopB): nothing is dug or filled beyond the abutment
+        if ((op.stopA && bestK === 0 && past < -c) || (op.stopB && bestK === pts.length - 2 && past > c)) continue;
         if (soft) ty = soft[(j - j0) * (i1 - i0 + 1) + (i - i0)];      // smoothing: towards the blurred ground
         const k = j * nx + i, gap = ty - H[k], d = best - half;
         let dh = gap;
