@@ -163,6 +163,7 @@ const SPAN_PER_WHEEL = 40;
 // their horizontal speed changes: where the rope changes slope over a pylon, and as a tramway's cabins
 // brake and start. SWING_ZETA: damping; SWING_EXAG: drawn bigger than life, like the carriers.
 const SWING_ZETA = 0.1, SWING_EXAG = 1.6, SWING_MAX = 0.35;
+const EMPTY_ROPE = 0.4, TENSION_RISE = 1.4;   // an empty rope's weight per metre against a loaded one's; the tension peak a rope must stay on its wheels at
 const LOAD_SAG = 0.4, SHEAVE_PRESS = 0.3, SHEAVE_KINK = 6;   // (exaggerated like the carriers, which are drawn CS times real size)                  // each sheave carries at most this much of the spans either side (m): the rope and carriers hanging there
 const WHEEL_R = 0.3 * CS, WHEEL_SP = WHEEL_R * 2.2;
 // A lift type can draw its carriers at another scale (none does now: all are CS times real size).
@@ -171,6 +172,7 @@ const carScale = (model) => CAR_SCALE[model] || CS;
 // A funitel cabin hangs between its two ropes. Drawn at CS times real size the pair is spread to match:
 // the real 3.2 m gauge (±1.6 m around a 1.3x-scale cabin) times CS / 1.3, about ±3.1 m.
 const T_FUNI_RX = 3.1;
+const AUTO_LEAN = 20;                      // the most an automatic pylon leans (degrees)
 const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4;
 const SHEAVE_MODES = { auto: 'Automatic', support: 'Bottom (support)', hold: 'Top (hold-down)', both: 'Top and bottom' };
 const SADDLE_MODES = { auto: 'Automatic (hold-down near the stations)', support: 'Saddles only', both: 'Saddles + haul rope hold-down' };
@@ -329,7 +331,7 @@ const Lifts = {
   // Interior pylons of the automatic layout, as editable {s, h} (s = metres along the line, h = height).
   autoTowers(T, a, ya, b, yb) {
     const P = this.profile(T, a, ya, b, yb);
-    return P.prof.slice(1, -1).map((p) => Object.assign({ s: p.s, h: Math.round(p.y - P.ground(p.s)) }, p.link ? { link: true } : {}, p.dip ? { type: 'pomaDip' } : {}));
+    return P.prof.slice(1, -1).map((p) => Object.assign({ s: p.foot != null ? p.foot : p.s, h: p.h != null ? p.h : Math.round(p.y - P.ground(p.s)) }, p.lean ? { lean: p.lean } : {}, p.link ? { link: true } : {}, p.dip ? { type: 'pomaDip' } : {}));
   },
 
   // Cable profile along the lift line: towers wherever the rope would touch the snow, or (for chairs)
@@ -370,70 +372,8 @@ const Lifts = {
       out.trains = this.trains(T, out);
       return out;
     }
-    const n = Math.floor(hl / T.towerGap);
-    for (let k = 1; k <= n; k++) { const s = (hl * k) / (n + 1); prof.push({ s, y: ground(s) + H }); }
-    // The rope leaves a station level with the ground, at the station's height, guided over two low exit
-    // pylons, and only then climbs to the line (the short spans hang straight)
-    if (T.kind === 'aerial' && !T.saddles && hl > 260) {
-      const EH = Math.max(SH, (T.hang || 1) * CS + 5.5);              // carriers clear the snow under them
-      for (const d of [24, 46]) prof.push({ s: d, y: ground(d) + EH, exit: true }, { s: hl - d, y: ground(hl - d) + EH, exit: true });
-      for (let k = prof.length - 1; k >= 0; k--) if (!prof[k].exit && prof[k].s > 0 && prof[k].s < hl && (prof[k].s < 70 || prof[k].s > hl - 70)) prof.splice(k, 1);
-    }
+    prof.push(...this.placePylons(T, out, prof[0].y, prof[1].y, minClear, approach, (s) => Terrain.slope(a.x + ux * s, a.z + uz * s)));
     prof.sort((p, q) => p.s - q.s);
-    const clearance = () => { for (let iter = 0; iter < 80; iter++) {
-      let low = null, lack = 0, high = null, highC = T.maxClear;
-      for (let i = 0; i < prof.length - 1; i++) {
-        const p = prof[i], q = prof[i + 1];
-        if (q.s - p.s < 30) continue;
-        for (let s = p.s + 10; s < q.s - 10; s += 10) {
-          // coming down into a low station the cabins may pass closer to the snow (but not touch it)
-          const need = s < approach || s > hl - approach ? this.hangOf(T) + 1.5 : minClear;
-          const c = cy(p, q, s) - ground(s) - this.loadSag(T, q.s - p.s, (s - p.s) / (q.s - p.s));   // a cabin sags its span
-          if (need - c > lack) { lack = need - c; low = s; }
-          if (c > highC) { highC = c; high = s; }
-        }
-      }
-      const s = low !== null ? low : high;
-      if (s === null) break;
-      prof.push({ s, y: ground(s) + H });
-      prof.sort((p, q) => p.s - q.s);
-    } };
-    clearance();
-    // The exit pylons carry the rope on the straight line from the station to the first line pylon, so
-    // it hardly bends on them; one only stands taller where that line would bring the cabins too close
-    // to the snow (it never stands shorter than EH, nor taller than a pylon can be).
-    if (prof.some((q) => q.exit)) {
-      const EH = Math.max(SH, (T.hang || 1) * CS + 5.5), hMax = this.maxPylonH(T, 'mgd');
-      for (const fromEnd of [false, true]) {
-        const ex = prof.filter((q) => q.exit && (fromEnd ? q.s > hl / 2 : q.s < hl / 2));
-        if (!ex.length) continue;
-        const st = fromEnd ? prof[prof.length - 1] : prof[0];
-        const rest = prof.filter((q) => !q.exit && q !== st && q.s > 0 && q.s < hl);
-        const nx = fromEnd ? (rest.length ? rest[rest.length - 1] : prof[0]) : (rest.length ? rest[0] : prof[prof.length - 1]);
-        for (const e of ex) {
-          const u = (e.s - st.s) / ((nx.s - st.s) || 1), g = ground(e.s);
-          e.y = clamp(st.y + (nx.y - st.y) * u, g + EH, g + Math.min(hMax, EH + 8));   // low guides, not towers
-        }
-        // between them the cabins must still clear the snow: lift the nearer exit pylon where they don't
-        const chain = [st, ...ex.sort((p, q) => Math.abs(p.s - st.s) - Math.abs(q.s - st.s)), nx];
-        const need = this.hangOf(T) + 1.5;
-        for (let it = 0; it < 20; it++) {
-          let worst = 0, at = null;
-          for (let k = 0; k < chain.length - 1; k++) {
-            const A = chain[k].s < chain[k + 1].s ? chain[k] : chain[k + 1], Bq = A === chain[k] ? chain[k + 1] : chain[k];
-            for (let ss = A.s + 3; ss < Bq.s - 3; ss += 3) {
-              if (ss < 15 || ss > hl - 15) continue;                      // inside the station's mouth
-              const d = need - (cy(A, Bq, ss) - ground(ss));
-              if (d > worst) { worst = d; at = ss; }
-            }
-          }
-          if (!at) break;
-          const e = ex.reduce((b, q) => (Math.abs(q.s - at) < Math.abs(b.s - at) ? q : b));
-          e.y = Math.min(ground(e.s) + hMax, e.y + worst + 0.5);
-        }
-      }
-      clearance();                                       // the spans beyond the exits, with their final heights
-    }
     out.prof = prof;
     // bend relief: where one pylon would turn the rope more than its wheels allow, add close
     // neighbours and link their sheaves into one battery (up to 4 pylons) to share the bend
@@ -446,7 +386,7 @@ const Lifts = {
       for (const sNew of members === 1 ? [worst.s - 30, worst.s + 30] : [worst.s0 - 28, worst.s1 + 28]) {
         if (members + added >= MAX_LINKED) break;
         if (sNew < 15 || sNew > hl - 15 || prof.some((q) => Math.abs(q.s - sNew) < 18)) continue;
-        prof.push({ s: sNew, y: ground(sNew) + H }); added++;
+        prof.push({ s: sNew, y: ground(sNew) + H, h: H }); added++;
       }
       prof.sort((p, q) => p.s - q.s);
       // link every pylon within the grown span
@@ -467,6 +407,158 @@ const Lifts = {
     }
     out.towers = prof.length - 2;
     out.trains = this.trains(T, out);
+    this.tiltPylons(T, out);
+    return out;
+  },
+
+  // Automatic pylons lean along the rope's combined pull, so it presses along the mast instead of bending it.
+  // The head stays where the rope needs it; the foot moves, and the height with it. The low guides at the
+  // stations and linked pylons stay upright.
+  tiltPylons(T, P) {
+    const most = T.saddles ? 12 : AUTO_LEAN;
+    for (const t of P.trains) {
+      const p = P.prof[t.i];
+      if (t.linked || (T.kind === 'aerial' && !T.saddles && (p.s < 60 || p.s > P.hl - 60))) continue;
+      const pull = Math.round(clamp(this.alignedLean(t), -most, most));
+      for (let lean = pull; Math.abs(lean) > 2; lean -= Math.sign(lean) * 3) {      // less where the foot would end up on bad ground
+        const k = Math.tan((lean * Math.PI) / 180);
+        let lo = 0, hi = this.maxPylonH(T, T.pylons[0]);                          // the height h whose foot, h * k back from the head, is h below the rope
+        const gap = (h) => p.y - h - P.ground(p.s - h * k);
+        if (gap(lo) < 0 || gap(hi) > 0) continue;
+        for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (gap(m) > 0) lo = m; else hi = m; }
+        const h = Math.round(lo * 10) / 10, foot = p.s - h * k;
+        if (Math.abs(gap(h)) > 0.3 || foot < 15 || foot > P.hl - 15 || h > 1.4 * (p.y - P.ground(p.s)) + 2) continue;
+        Object.assign(p, { lean, foot: +foot.toFixed(1), h });
+        break;
+      }
+    }
+  },
+
+  // The rope's force on a pylon, in metres of loaded line (rope and carriers) hanging on it: + it pushes
+  // down on the wheels, - it pulls up. The tension (tn, in the same unit) turning from slope mIn to mOut,
+  // plus the weight of half of each span beside it. Returned for the loaded rope, and for the empty one with
+  // the tension up by TENSION_RISE, which is when it lifts off most easily.
+  ropeForce(tn, mIn, mOut, La, Lb) {
+    const pull = tn * (mIn - mOut), weight = (La + Lb) / 2;
+    return [pull + weight, pull * (pull < 0 ? TENSION_RISE : 1) + EMPTY_ROPE * weight];
+  },
+  // The same for a built train of wheels, in tonnes: { full, bare }. A metre of loaded line weighs its rope and
+  // its share of the carriers, taken as 150 kg per seat with the guest in it.
+  trainForce(T, P, t) {
+    const p = P.prof, a = p[t.i - 1], f = p[t.i], l = p[t.j], b = p[t.j + 1], La = f.s - a.s, Lb = b.s - l.s;
+    const kg = 8 + (T.interval ? (T.seats * 150) / (T.speed * T.interval) : 40), tn = this.ropeTension(T) + f.y - Math.min(p[0].y, p[p.length - 1].y);
+    const [full, bare] = this.ropeForce(tn, (f.y - a.y) / La, (b.y - l.y) / Lb, La, Lb);
+    return { full: (full * kg) / 1000, bare: (bare * kg) / 1000 };
+  },
+  // the tension that gives a 150 m span its sag: f = w L^2 / (8 H)
+  ropeTension(T) { return SAG_REF / (8 * T.sag); },
+
+  // Automatic pylons, from the forces on them: the set of places and heights along the line where every
+  // pylon is clearly pushed down (support wheels) or clearly pulled up (hold-down wheels) by the rope, loaded
+  // or empty, with the load spread evenly and the carriers clear of the snow.
+  // Shortest path over (place, height): each step adds one span and settles the pylon it starts from. Costs
+  // are in pylons of the usual height and load; breaking an inspection rule costs far more than any pylon,
+  // so on ground where nothing passes it still returns the least bad line. As in real line planning the rope
+  // comes into the stations as level as the ground allows, and foundations keep off very steep ground.
+  placePylons(T, P, y0, y1, minClear, approach, slopeOf) {
+    const { hl, ground } = P, surface = T.kind === 'surface', poma = !!P.poma, H = T.towerH, hang = surface ? 0 : this.hangOf(T);
+    const hMax = Math.floor(Math.min(T.maxClear - 0.5, T.maxTowerH * Math.min(...T.pylons.filter((k) => !PYLONS[k].perPylon).map((k) => PYLONS[k].hMult))));
+    const hMin = Math.ceil(minClear + (surface ? 0.5 : 1)), exits = T.kind === 'aerial' && !T.saddles && hl > 260;
+    const heights = []; for (let h = hMin, k = 0; h <= hMax; h += surface ? 1 : 3 + 2 * k++) heights.push(h);
+    if (!heights.includes(hMax)) heights.push(hMax);
+    const r0 = P.relax ? P.relax[0] : T.kind === 'aerial' ? 15 : 0, r1 = hl - (P.relax ? P.relax[1] : T.kind === 'aerial' ? 15 : 0);
+    const touch = (surface ? 8 : hang + 1) + (surface ? 0.4 : 0.8), tn0 = this.ropeTension(T), yLow = Math.min(y0, y1), lw = LOAD_SAG * this.loadW(T);
+    // the ground, sampled once every 5 m
+    const G = new Float64Array(Math.ceil(hl / 5) + 2); for (let k = 0; k < G.length; k++) G[k] = ground(Math.min(hl, k * 5));
+    const long = (L) => { const over = L / T.towerGap - 1.3; return (over > 0 ? over * over * 0.4 : 0) + (L > T.maxSpan ? 1000 + L - T.maxSpan : 0); };
+    // a span from (sa, ya) to (sb, yb) over the ground: too near the snow, or too high above it
+    const clear = (sa, ya, sb, yb, limit) => {
+      const L = sb - sa, sag = 4 * sagOf(T.sag, L) * L, m = (yb - ya) / L, by = Math.max(1, Math.floor(L / 300));
+      let low = 0, high = 0, soft = 0;
+      for (let k = Math.ceil(Math.max(sa + 0.1, r0) / 5), e = Math.min(sb - 0.1, r1); k * 5 <= e; k += by) {
+        const x = k * 5, u = (x - sa) / L, bow = sag * u * (1 - u), up = ya + m * (x - sa) - bow - G[k], free = up - lw * bow;
+        const want = x < approach || x > hl - approach ? hang + 1.5 : minClear;
+        if (free < want) { if (want - free > soft) soft = want - free; if (touch - free > low) low = touch - free; }
+        else if (up > T.maxClear - 0.5 && up - T.maxClear + 0.5 > high) high = up - T.maxClear + 0.5;
+        if (low > 0 && 400 + 50 * low > limit) return Infinity;
+      }
+      return soft * 0.3 + (low > 0 ? 400 + 50 * low : 0) + (high > 0 ? 400 + 20 * high : 0);
+    };
+    // a pylon of height h with its rope at y, between a span (slope mi, length La) and the next (mo, Lb)
+    const pylon = (h, y, mi, La, mo, Lb) => {
+      const [full, bare] = this.ropeForce(tn0 + y - yLow, mi, mo, La, Lb);
+      const deg = (Math.atan(mi + 4 * sagOf(T.sag, La)) - Math.atan(mo - 4 * sagOf(T.sag, Lb))) * 57.3, least = 0.06 * (La + Lb);
+      const push = bare >= least && deg > 0, held = !T.saddles && full <= -least && deg < 0;
+      const load = Math.max(Math.abs(full), Math.abs(bare)) / T.towerGap, a = Math.abs(deg);
+      let c = 0.4 + ((0.5 * h) / H) * (0.6 + 0.4 * load) + 0.08 * load * load + (a > 55 && !surface ? 100 + 5 * (a - 55) : 0);
+      if (held) c += poma ? 0 : 0.5;                                       // heavier foundations against the pull
+      else if (!push) {                                                    // neither: the rope can lift off its wheels
+        const off = Math.min(Math.abs(least - bare), T.saddles ? Infinity : Math.abs(full + least)) / T.towerGap;
+        c += (poma ? 0.2 : T.saddles && deg < 0 ? 300 : surface ? 2 : 6) + off * 4;
+      }
+      return c;
+    };
+    // the low exit pylons 24 and 46 m from a station, on the straight line from it to the first line pylon
+    // (or lower, to leave the station level)
+    const entry = (m, ok) => Math.max(0, Math.abs(m) - ok) * 8;          // the rope's slope at a station's mouth
+    const EH = Math.ceil(Math.max(this.stationH(T), hang + 5.5)), exitAt = (far, h) => {
+      const g1 = ground(far ? hl - 24 : 24), y2 = ground(far ? hl - 46 : 46) + h, st = far ? y1 : y0, top = Math.max(EH, hMax);
+      const line = clamp(Math.ceil(st + ((y2 - st) * 24) / 46 - g1), EH, top), flat = clamp(Math.ceil(st - g1), EH, top);
+      let best = null;
+      for (const h1 of new Set([line, flat, Math.round((line + flat) / 2)])) {
+        const ya = g1 + h1, a = (ya - st) / 24, b = (y2 - ya) / 22;
+        const c = entry(a, 0.1) + (far ? clear(hl - 46, y2, hl - 24, ya, Infinity) + clear(hl - 24, ya, hl, y1, Infinity) + pylon(h1, ya, -b, 22, -a, 24)
+          : clear(0, y0, 24, ya, Infinity) + clear(24, ya, 46, y2, Infinity) + pylon(h1, ya, a, 24, b, 22));
+        if (!best || c < best.c) best = { h1, c, m: far ? -b : b };
+      }
+      return best;
+    };
+    const s0 = exits ? 46 : 0, s1 = hl - s0, free = s1 - s0, gap = surface ? 25 : 40, edge = surface ? 15 : exits ? 30 : T.kind === 'aerial' && T.saddles ? 80 : 40;   // (a 3S has its own rope pier at the station)
+    const n = Math.max(1, Math.round(free / Math.max(surface ? 6 : 10, free / 90))), nodes = [];
+    for (let k = 0; k <= n; k++) {
+      const s = k === 0 ? s0 : k === n ? (exits ? +s1.toFixed(1) : s1) : Math.round(s0 + (free * k) / n), end = k === 0 || k === n;
+      if (!end && (s - s0 < edge || s1 - s < edge)) continue;
+      const hs = !end ? heights : exits ? [EH, ...heights.filter((h) => h > EH)] : [null], g = ground(s);
+      nodes.push(hs.map((h) => ({ s, h, y: h == null ? (k ? y1 : y0) : g + h, best: Infinity, from: null, m: 0, L: 0, ex: end && h != null ? exitAt(k === n, h) : null, site: end ? 0 : Math.max(0, slopeOf(s) - 0.8) * 2 })));
+    }
+    const N = nodes.length - 1, least = [0];                             // least[i]: the cheapest way to reach place i
+    for (const a of nodes[0]) { a.best = a.ex ? a.ex.c : 0; if (a.ex) { a.m = a.ex.m; a.L = 22; } }
+    least[0] = Math.min(...nodes[0].map((a) => a.best));
+    for (let j = 1; j <= N; j++) {
+      for (const b of nodes[j]) {
+        const own = (b.ex ? b.ex.c : 0) + b.site;
+        for (let i = j - 1; i >= 0; i--) {
+          const L = b.s - nodes[i][0].s, base = own + long(L);
+          if (i > 0 && j < N && L < gap) continue;
+          if (L > T.maxSpan && b.best < Infinity) break;
+          if (least[i] + base >= b.best) continue;
+          for (const a of nodes[i]) {
+            let c = a.best + base;
+            if (c >= b.best) continue;
+            const m = (b.y - a.y) / L;
+            if (a.h != null) c += pylon(a.h, a.y, a.m, a.L, m, L);
+            if (b.ex) c += pylon(b.h, b.y, m, L, b.ex.m, 22);
+            if (T.saddles && a.h == null) c += entry(m, 0.35);
+            if (T.saddles && b.h == null) c += entry(m, 0.35);
+            if (c >= b.best) continue;
+            c += clear(a.s, a.y, b.s, b.y, b.best - c);
+            if (c < b.best) { b.best = c; b.from = a; b.m = m; b.L = L; }
+          }
+        }
+      }
+      least[j] = Math.min(...nodes[j].map((b) => b.best));
+    }
+    const out = [];
+    let e = nodes[N].reduce((x, q) => (q.best < x.best ? q : x)), next = e.ex ? { m: e.ex.m, L: 22 } : null;
+    if (e.ex) out.push({ s: +(hl - 24).toFixed(1), h: e.ex.h1 });
+    for (; e; e = e.from) {
+      // a Poma's rope pulling up: a terrain pylon, which only holds the uphill rope down
+      const up = poma && e.h != null && this.ropeForce(tn0, e.m, next.m, e.L, next.L)[0] < 0;
+      if (e.h != null) out.push({ s: e.s, h: e.h, ...(up ? { dip: true, type: 'pomaDip' } : {}) });
+      if (!e.from && e.ex) out.push({ s: 24, h: e.ex.h1 });
+      next = e;
+    }
+    for (const q of out) q.y = ground(q.s) + q.h;
     return out;
   },
 
@@ -489,28 +581,7 @@ const Lifts = {
       for (const t of custom) if (t.s > 0 && t.s < hl) prof.push({ s: t.s, foot: t.s, y: ground(t.s) + t.h, type: t.type, dip: t.type === 'pomaDip', src: t });
       out.custom = true;
     } else {
-      const n = Math.floor(hl / T.towerGap);
-      for (let k = 1; k <= n; k++) { const s = (hl * k) / (n + 1); prof.push({ s, y: ground(s) + H }); }
-      prof.sort((p, q) => p.s - q.s);
-      for (let iter = 0; iter < 80; iter++) {
-        let low = null, lowC = minClear, high = null, highC = T.maxClear, long = null;
-        for (let i = 0; i < prof.length - 1; i++) {
-          const p = prof[i], q = prof[i + 1];
-          if (q.s - p.s > T.maxSpan) long = (p.s + q.s) / 2;
-          if (q.s - p.s < 30) continue;
-          for (let s = p.s + 10; s < q.s - 10; s += 10) {
-            if (s < relax[0] || s > hl - relax[1]) continue;
-            const c = cy(p, q, s) - ground(s);
-            if (c < lowC) { lowC = c; low = s; }
-            if (c > highC) { highC = c; high = s; }
-          }
-        }
-        // touching the snow (a crest) or a span too long: a standard pylon; floating too high (a dip): a terrain pylon
-        if (low !== null || long !== null) { const s = low !== null ? low : long; prof.push({ s, y: ground(s) + H }); }
-        else if (high !== null) prof.push({ s: high, y: ground(high) + H, dip: true, type: 'pomaDip' });
-        else break;
-        prof.sort((p, q) => p.s - q.s);
-      }
+      prof.push(...this.placePylons(T, out, prof[0].y, prof[1].y, minClear, 0, (s) => Terrain.slope(a.x + ux * s, a.z + uz * s)));
     }
     prof.sort((p, q) => p.s - q.s);
     out.prof = prof; out.towers = prof.length - 2;
@@ -593,7 +664,7 @@ const Lifts = {
       if (i === j) {
         // enough wheels for the turn (at most MAX_BEND each) and for the load: half of each span either side
         const load = (next.s - prev.s) / 2;
-        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / MAX_BEND, load / SPAN_PER_WHEEL) / 2));
+        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / (T.saddles ? 2.5 : MAX_BEND), load / SPAN_PER_WHEEL) / 2));
         n = surface ? 2 : Math.max(2, Math.min(16, first.wheels || autoN));
         const Lt = (n - 1) * sp, c = first.s, y = first.y, tilt = (a1 + a2) / 2;
         yAt = (s) => y + Math.tan(tilt) * (s - c) - (Lt > 0 ? (bend / (2 * Lt)) * (s - c) * (s - c) : 0);
@@ -2044,7 +2115,8 @@ const Lifts = {
     } else if (style === 'lattice' && T.saddles) {
       this._lattice3s(parts, T, F, FS, HL, ropeTop - H, Math.abs(t.slopeAt(p.s)));
     } else if (style === 'lattice') {
-      const wb = Math.max(2.4, HL * 0.13), wt = 1.3, segs = Math.max(2, Math.ceil(HL / 7)), r0 = 0.45;
+      const ce = this.carrierExtent(T), room = T.gauge - ce.hw - 0.7;      // a tall tower stays slim enough for the carriers beside it
+      const wt = 1.3, wide = Math.max(2.4, HL * 0.13), wb = surface ? wide : clamp(wt + ((room - wt) * HL) / (ce.depth + 3), wt, wide), segs = Math.max(2, Math.ceil(HL / 7)), r0 = 0.45;
       const g0 = {}; for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) g0[sx + ',' + sz] = Math.min(0, this._floor(FS, sx * wb, sz * wb));
       const corner = (u, sx, sz) => { const w = wb + (wt - wb) * u, b = g0[sx + ',' + sz]; return [sx * w, b + (HL - b) * u, sz * w]; };
       const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];

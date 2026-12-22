@@ -1541,9 +1541,17 @@ const App = {
       $('#pp-mode').value = modes[sel.mode] ? sel.mode : 'auto';
       if (tr) {
         const over = tr.perWheel > MAX_BEND;
-        $('#pp-bend').innerHTML = `Rope bends <b>${tr.deg.toFixed(1)}°</b> here, ${tr.press ? 'pressing down' : 'lifting up'} · <b class="${over ? 'neg' : ''}">${tr.perWheel.toFixed(1)}° per wheel</b> (max ${MAX_BEND}°) · ${this.edit.l.T.saddles ? SADDLE_MODES[tr.mode].toLowerCase() : SHEAVE_MODES[tr.mode].toLowerCase() + ' wheels'}`;
+        $('#pp-bend').innerHTML = `Rope bends <b>${tr.deg.toFixed(1)}°</b> here, ${tr.press ? 'pressing down' : 'lifting up'} · <b class="${over ? 'neg' : ''}">${tr.perWheel.toFixed(1)}° per wheel</b> (max ${MAX_BEND}°) · ${this.edit.l.T.saddles ? SADDLE_MODES[tr.mode].toLowerCase() : SHEAVE_MODES[tr.mode].toLowerCase() + ' wheels'}` + this.forceNote(l, tr);
       }
     }
+  },
+
+  // what the rope does to the selected pylon, as in a line calculation: loaded, and empty at its highest tension
+  forceNote(l, tr) {
+    const { full, bare } = Lifts.trainForce(l.T, l.profileP, tr), t = (v) => `${Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0)} t`;
+    if (full > 0 && bare > 0) return `<br>⬇ The rope <b>pushes down</b> with about ${t(full)} when loaded, ${t(bare)} when empty.`;
+    if (full < 0) return `<br>⬆ The rope <b>pulls up</b> with about ${t(bare)} when empty, ${t(full)} when loaded.`;
+    return `<br><span class="warn">⚠ The rope pushes down (${t(full)}) when loaded but pulls up (${t(bare)}) when empty, so it could lift off the wheels. Move this pylon or change its height.</span>`;
   },
 
   // Side view of the lift line: ground, rope (coloured by inspection), pylons. Vertical scale is

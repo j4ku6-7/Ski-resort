@@ -703,7 +703,7 @@ const Net = {
     const P = Lifts.profile(T, a, ya, b, yb, manual && T.kind !== 'belt' ? [] : null);
     const trees = Terrain.treesNear([a, b], T.gauge + 8).length;
     let towersCost = 0;
-    for (const t of P.prof.slice(1, -1)) towersCost += Lifts.towerPrice(T, t.y - P.ground(t.s));
+    for (const t of P.prof.slice(1, -1)) towersCost += Lifts.towerPrice(T, t.h != null ? t.h : t.y - P.ground(t.s));
     const build = T.baseCost + T.perM * len + towersCost, cost = build + trees * TREE_COST;
     const grade = T.kind === 'belt' || T.kind === 'surface' ? Lifts.maxGroundGrade(P) : 0;
     const aName = (/^[aeiou8]/i.test(T.name) ? 'An ' : 'A ') + T.name.toLowerCase();
@@ -1531,7 +1531,7 @@ const Net = {
   // Replace a lift's pylons (from the pylon editor) and rebuild it.
   setTowers(l, towers) {
     l.customTowers = towers.map((t) => {
-      const o = { s: +t.s.toFixed(1), h: Math.round(t.h) };
+      const o = { s: +t.s.toFixed(1), h: Math.round(t.h * 10) / 10 };
       if (t.type) o.type = t.type;
       if (t.wheels) o.wheels = t.wheels;
       if (t.mode && t.mode !== 'auto') o.mode = t.mode;

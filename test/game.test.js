@@ -372,3 +372,34 @@ test('a run crosses a gorge on a bridge, also after terraforming, a junction, an
     assert.equal(Save.fits(file, window.SKI_MAPS.ankogel), false);
   }
 });
+
+const TYPES = vm.runInThisContext('LIFT_TYPES');
+const clampLen = (T) => Math.min(T.maxLen, Math.max(T.minLen, 1300));
+test('automatic pylons are clearly pushed or pulled by the rope, and pass the inspection', () => {
+  boot(sample().save);
+  const n = Net.nodes.find((x) => x.base); let leaning = 0;
+  for (const type of ['chair4', 'gondola', 'funitel', 'gondola3s', 'tram']) {
+    const T = TYPES[type], len = clampLen(T); let lines = 0;
+    for (let a = 0; a < 6.28 && lines < 4; a += 0.35) {
+      const to = { x: n.x + Math.cos(a) * len, z: n.z + Math.sin(a) * len };
+      if (!Terrain.inside(to.x, to.z)) continue;
+      const plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, to, true);
+      if (!plan.ok) continue;
+      lines++;
+      const A = plan.a, B = plan.b, ya = Terrain.height(A.x, A.z), yb = Terrain.height(B.x, B.z);
+      const towers = Lifts.autoTowers(T, A, ya, B, yb), auto = Lifts.profile(T, A, ya, B, yb), P = Lifts.profile(T, A, ya, B, yb, towers);
+      assert.deepEqual(Lifts.inspect(T, P, A).issues, [], `${type} at ${a.toFixed(2)}`);
+      for (const t of towers) assert.ok(t.h <= Lifts.maxPylonH(T, T.pylons[0]), `${type}: ${t.h} m is too tall`);
+      auto.prof.forEach((q, i) => assert.ok(Math.hypot(q.s - P.prof[i].s, q.y - P.prof[i].y) < 0.6, `${type}: a leaning pylon still holds the rope at the same place`));
+      leaning += towers.filter((t) => t.lean).length;
+      for (const t of P.trains) {
+        if (T.kind === 'aerial' && !T.saddles && (t.s < 60 || t.s > P.hl - 60)) continue;      // the guides at the stations
+        const f = Lifts.trainForce(T, P, t);
+        assert.ok(f.full * f.bare > 0, `${type}: the rope is loose on the pylon at ${Math.round(t.s)} m`);
+        if (T.saddles) assert.ok(f.bare > 0, `${type}: nothing holds a track rope down`);
+      }
+    }
+    assert.ok(lines > 0, type);
+  }
+  assert.ok(leaning > 5, 'pylons on a slope lean');
+});
