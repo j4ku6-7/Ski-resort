@@ -101,3 +101,35 @@ test('earthworks from older saves keep their shape', () => {
   const u = 8 / 22, w = 1 - u * u * (3 - 2 * u);
   assert.ok(Math.abs(dhs[i] - (pts[0].y - Terrain.H[k]) * w) < 1e-3);
 });
+
+test('a run has the colour of its ground, also after terraforming', () => {
+  boot(sample().save);
+  Game.money = 1e9;
+  const check = () => {
+    const worst = {};
+    for (const r of Net.runs) {
+      if (r.planned) continue;
+      let far = 0, g = 0;                                       // steepest 48 m, measured on the terrain itself
+      const y = r.dense.map((p) => Terrain.height(p.x, p.z)), s = r.dense.map((p, i) => (far += i ? Math.hypot(p.x - r.dense[i - 1].x, p.z - r.dense[i - 1].z) : 0));
+      for (let i = 0; i < s.length; i++) { let j = s.findIndex((v) => v - s[i] >= 48); if (j < 0) j = s.length - 1; if (s[j] - s[i] >= 20) g = Math.max(g, (y[i] - y[j]) / (s[j] - s[i])); }
+      worst[r.piste] = Math.max(worst[r.piste] || 0, g);
+    }
+    for (const r of Net.runs) if (!r.planned) {
+      const g = worst[r.piste];
+      assert.ok(r.diff === 0 ? g < 0.27 : r.diff === 1 ? g > 0.23 && g < 0.42 : g > 0.38, `${r.name}: colour ${r.diff} at ${Math.round(g * 100)}%`);
+    }
+  };
+  check();
+  const old = Net.runs.find((r) => r.id === 4), colour = old.diff;
+  for (const id of [4, 5, 20, 26, 29]) {
+    const r = Net.runs.find((x) => x.id === id && !x.planned);
+    const plan = r && Net.runPlan(r.points.map((p) => ({ ...p })), false, 14);
+    if (!plan || !plan.ok) continue;
+    plan.points[0].node = r.a; plan.points[plan.points.length - 1].node = r.b;
+    Net.buildRun(plan);
+    check();
+  }
+  assert.notEqual(old.diff, colour);                              // it lies on the graded ground now
+  boot(copy(Game.serialize()));
+  check();
+});

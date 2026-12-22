@@ -42,7 +42,7 @@ const LIFT_TYPES = {
   poma: {
     name: 'Poma (button lift)', windMax: 70, icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVatoert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
@@ -1010,7 +1010,7 @@ const Lifts = {
     this.shared = new Set([...Object.values(this.M).filter((m) => m && m.isMaterial), ...Object.values(this.M.station)]);
   },
 
-  // carrier models hang from the grip at y = 0, travel along +z. White parts take the lift's colour.
+  // carrier models hang from the grip at y = 0, travel along +z. White parts take the lift's colour (see makeCarrierMeshes).
   carrierGeometry(model) {
     const parts = [], C = new THREE.Color();
     const part = (geo, color, x, y, z) => {
@@ -1030,18 +1030,38 @@ const Lifts = {
     };
     const PAINT = 0xffffff, GLASS = 0x1d2a36, DARK = 0x2b2f35, METAL = 0x8a9099;
     const grip = (x = 0) => { box(0.22, 0.28, 0.55, x, -0.1, 0, DARK); };
-    const cabin = (w, h, d, hanger, hangX = [0]) => {
-      for (const x of hangX) {
-        grip(x);
-        box(0.1, hanger * 0.55, 0.1, x, -hanger * 0.28, 0, METAL);                       // hanger arm
-        box(0.1, 0.1, d * 0.45, x, -hanger * 0.55, -d * 0.2, METAL);                      // elbow
-        box(0.1, hanger * 0.45, 0.1, x, -hanger * 0.78, -d * 0.42, METAL);
-      }
-      box(w * 0.9, 0.16, d * 0.9, 0, -hanger - 0.08, 0, 0xdadfe4);                         // roof
-      box(w, h, d, 0, -hanger - h / 2 - 0.16, 0, PAINT);                                   // body
-      box(w + 0.03, h * 0.45, d + 0.03, 0, -hanger - 0.16 - h * 0.36, 0, GLASS);           // window band
-      box(0.06, h * 0.8, d + 0.05, 0, -hanger - 0.16 - h * 0.5, 0, DARK);                  // door seam
-      box(w * 0.96, 0.14, d * 0.96, 0, -hanger - h - 0.23, 0, 0x3a3f46);                   // floor skirt
+    const rr = (W, H, D, rt, rb, yTop, c) => {                    // side profile with rounded corners, extruded across
+      const S = new THREE.Shape(), z0 = -D / 2, z1 = D / 2, y0 = yTop - H, y1 = yTop;
+      S.moveTo(z0 + rb, y0); S.lineTo(z1 - rb, y0); S.quadraticCurveTo(z1, y0, z1, y0 + rb);
+      S.lineTo(z1, y1 - rt); S.quadraticCurveTo(z1, y1, z1 - rt, y1); S.lineTo(z0 + rt, y1);
+      S.quadraticCurveTo(z0, y1, z0, y1 - rt); S.lineTo(z0, y0 + rb); S.quadraticCurveTo(z0, y0, z0 + rb, y0);
+      const g = new THREE.ExtrudeGeometry(S, { depth: W, bevelEnabled: false, curveSegments: 6 });
+      g.rotateY(-Math.PI / 2); g.translate(W / 2, 0, 0);
+      part(g, c, 0, 0, 0);
+    };
+    // a gondola body with its roof at `top`: rounded shell in the lift's colour, big windows between corner
+    // pillars, a double door in each side with ski racks beside it, a dark band and floor
+    const shell = (w, h, d, top) => {
+      const bot = top - h, g0 = bot + h * 0.36, g1 = top - 0.26, gm = (g0 + g1) / 2, gh = g1 - g0;
+      rr(w, h, d, 0.34, 0.2, top, PAINT);
+      rr(w * 0.86, 0.1, d * 0.76, 0.05, 0.02, top + 0.07, 0xdadfe4);                       // roof cap
+      box(w + 0.03, gh, d - 0.44, 0, gm, 0, GLASS);                                        // side windows
+      box(w - 0.34, gh, d + 0.03, 0, gm, 0, GLASS);                                        // end windows
+      for (const z of [-1, 1]) box(w + 0.05, gh, 0.06, 0, gm, z * d * 0.24, PAINT);        // door posts
+      box(w + 0.05, h * 0.86, 0.035, 0, bot + h * 0.47, 0, DARK);                          // where the doors meet
+      box(w + 0.02, 0.13, d - 0.3, 0, bot + 0.3, 0, 0x2c3a4e);                             // dark band
+      for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [0.42, 0.72]) box(0.1, 0.05, d * 0.16, x * (w / 2 + 0.05), bot + y, z * d * 0.36, METAL);   // ski racks
+      box(w * 0.94, 0.12, d * 0.88, 0, bot - 0.05, 0, 0x3a3f46);                           // floor
+    };
+    const cabin = (w, h, d, hanger) => {
+      grip();
+      // the hanger: one bent tube down the inner side of the wheels, back in over the middle of the roof
+      const hang = new THREE.CatmullRomCurve3([[0, -0.12], [0.24, -0.16], [0.36, -0.42], [0.36, -hanger * 0.55], [0.22, -hanger * 0.82], [0, -hanger]]
+        .map(([x, y]) => new THREE.Vector3(x, y, 0)));
+      part(new THREE.TubeGeometry(hang, 22, 0.055, 7, false), METAL, 0, 0, 0);
+      for (const x of [-0.3, 0.3]) box(0.07, 0.07, d * 0.62, x, -hanger - 0.01, 0, METAL);  // frame on the roof
+      for (const z of [-0.26, 0, 0.26]) box(0.67, 0.06, 0.07, 0, -hanger, z * d, METAL);
+      shell(w, h, d, -hanger - 0.12);
     };
     if (model.startsWith('chair')) {
       const seats = +model.slice(5), w = seats * 0.62 + 0.2;
@@ -1088,12 +1108,8 @@ const Lifts = {
           box(0.3, 0.1, 0.3, xa, roof + 0.03, z * 0.75, CAR);                                // mount on the roof
         }
       }
-      box(w * 0.9, 0.16, d * 0.9, 0, roof - 0.08, 0, 0xdadfe4);                             // roof
-      box(w, h, d, 0, roof - h / 2 - 0.16, 0, PAINT);                                       // body
-      box(w + 0.03, h * 0.45, d + 0.03, 0, roof - 0.16 - h * 0.36, 0, GLASS);               // window band
-      box(w + 0.05, h * 0.8, 0.06, 0, roof - 0.16 - h * 0.5, 0, DARK);                     // door seam (doors on the ends)
-      box(w * 0.96, 0.14, d * 0.96, 0, roof - h - 0.23, 0, 0x3a3f46);                       // floor skirt
-      for (const z of [-0.9, 0, 0.9]) box(0.12, 0.12, 0.12, 0, roof - h - 0.35, z, DARK);    // the little feet under the floor
+      shell(w, h, d, roof - 0.08);
+      for (const z of [-0.9, 0, 0.9]) box(0.12, 0.12, 0.12, 0, roof - h - 0.24, z, DARK);    // the little feet under the floor
     }
     else if (model === 'cabin3s') {
       // 8-wheel carriage rolling on top of the two track ropes (at x = ±1.2 m, y = 0), the grip reaching
@@ -1117,15 +1133,6 @@ const Lifts = {
       box(0.5, 0.1, 0.5, 0, -2.62, 0, DARK);                                                   // roof mount
       // panoramic cabin: rounded ends, glazing almost floor to roof between painted corner pillars
       const w = 2.75, h = 2.35, d = 3.6, top = -2.62, bot = top - h;
-      const rr = (W, H, D, rt, rb, yTop, c) => {                    // side profile with rounded corners, extruded across
-        const S = new THREE.Shape(), z0 = -D / 2, z1 = D / 2, y0 = yTop - H, y1 = yTop;
-        S.moveTo(z0 + rb, y0); S.lineTo(z1 - rb, y0); S.quadraticCurveTo(z1, y0, z1, y0 + rb);
-        S.lineTo(z1, y1 - rt); S.quadraticCurveTo(z1, y1, z1 - rt, y1); S.lineTo(z0 + rt, y1);
-        S.quadraticCurveTo(z0, y1, z0, y1 - rt); S.lineTo(z0, y0 + rb); S.quadraticCurveTo(z0, y0, z0 + rb, y0);
-        const g = new THREE.ExtrudeGeometry(S, { depth: W, bevelEnabled: false, curveSegments: 6 });
-        g.rotateY(-Math.PI / 2); g.translate(W / 2, 0, 0);
-        part(g, c, 0, 0, 0);
-      };
       rr(w, h, d, 0.55, 0.3, top, PAINT);                                                      // shell in the lift's colour
       rr(w * 0.9, 0.12, d * 0.86, 0.45, 0.05, top + 0.08, 0x2c3a4e);                           // dark roof cap
       const g0 = bot + 0.62, g1 = top - 0.32, gm = (g0 + g1) / 2, gh = g1 - g0;
@@ -1167,8 +1174,8 @@ const Lifts = {
       // the body: a frustum, wider at the top
       const body = (y0, y1, grow, color) => {
         const h = y1 - y0, kTop = 1 - (1 - tt) * ((roof - y1) / (roof - -6.5)), kBot = 1 - (1 - tt) * ((roof - y0) / (roof - -6.5));
-        const g = new THREE.CylinderGeometry(Math.SQRT2 * kTop, Math.SQRT2 * kBot, h, 4, 1); g.rotateY(Math.PI / 4);
-        g.scale(hw + grow, 1, hd + grow); part(g, color, 0, (y0 + y1) / 2, 0);
+        const g = new THREE.CylinderGeometry(Math.SQRT2 * kTop, Math.SQRT2 * kBot, h, 4, 1).toNonIndexed(); g.rotateY(Math.PI / 4);
+        g.scale(hw + grow, 1, hd + grow); g.computeVertexNormals(); part(g, color, 0, (y0 + y1) / 2, 0);
       };
       body(-6.5, -5.3, 0, PAINT);                                                    // lower panels
       body(-5.3, -3.6, 0.02, GLASS);                                                 // the window band
@@ -1277,6 +1284,10 @@ const Lifts = {
   makeCarrierMeshes(scene) {
     this.initAssets();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    mat.onBeforeCompile = (sh) => {                    // the lift's colour goes on the white parts only: steel, rubber and glass keep theirs
+      sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>',
+        'vColor = color;\n#ifdef USE_INSTANCING_COLOR\n  if (min(color.r, min(color.g, color.b)) > 0.99) vColor = instanceColor;\n#endif');
+    };
     const meshes = {};
     for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
       const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);

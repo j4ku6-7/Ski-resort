@@ -243,7 +243,7 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 **Piste angle & grading** (in the run tool panel):
 - **Hold angle while drawing:** the run steers across the hillside so the natural ground drops at the angle you pick. On a steep hill it traverses more.
 - **Terraform this run:** bulldozers cut and fill so no pitch is steeper than that angle, and level the piste side to side across the hill. The banks beside it rise or fall at up to 42° until they meet the natural slope, up to 60 m out (steeper only where the hill leaves no room, or between two legs of a tight hairpin). Earthworks cost €0.50 per m³. The stations keep their height, so a steep straight line can't be graded into a blue; traverse instead.
-- Blue ≤ 14° (25%), Red ≤ 22° (40%), Black steeper. Earthworks are saved and replayed on load.
+- Blue ≤ 14° (25%), Red ≤ 22° (40%), Black steeper. The colour always follows the ground: when earthworks change the slope under a run, it is measured again and recoloured (a message tells you). A piste that is split by junctions has one colour, that of its steepest pitch. Earthworks are saved and replayed on load.
 - **Seeing the earthworks:** while you draw a graded run, the terrain shows what will be dug away (red) and filled (blue), with stronger colour for deeper work. The hint bar shows the cut and fill volumes and the deepest cut and fill. The **⛏ Earthworks** button in the top bar shows everything you've reshaped compared with the original mountain.
 - **When it's needed:** the run tool warns when an ungraded run leans more than about 17° sideways across the hill, which skiers dislike (beginners most), or when it's steeper than your chosen angle. **Terraform to ≤ X°** fixes it in one click.
 

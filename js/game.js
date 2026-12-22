@@ -139,6 +139,20 @@ function smoothLine(points, step = 8) {
   return out;
 }
 
+// The steepest 48 m of a run (rise/run), and the colour that makes it: blue up to 25 %, red up to 40 %, black beyond.
+function steepest(dense) {
+  const s = [0];
+  for (let i = 1; i < dense.length; i++) s.push(s[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
+  let maxG = 0, j = 0;
+  for (let i = 0; i < dense.length; i++) {
+    while (j < dense.length - 1 && s[j] - s[i] < 48) j++;
+    if (s[j] - s[i] < 20) break;
+    maxG = Math.max(maxG, (dense[i].y - dense[j].y) / (s[j] - s[i]));
+  }
+  return maxG;
+}
+function rating(maxG) { const pct = Math.round(maxG * 100); return pct <= 25 ? 0 : pct <= 40 ? 1 : 2; }
+
 // Grade a run so no pitch is steeper than maxG, keeping both ends (the stations) at their real height.
 // Each point is pulled toward the natural ground but kept inside the band that still lets the run
 // reach the bottom without exceeding maxG and without going uphill.
@@ -1024,6 +1038,8 @@ const Net = {
       r.vis = this.ribbonFor(r); this.group.add(r.vis);
       const s = r.dense[Math.min(6, r.dense.length - 1)]; r.label.pos.y = s.y + 22;
     }
+    const now = new Map(this.rateRuns().filter((r) => !r.planned).map((r) => [r.name, r]));
+    for (const r of now.values()) UI.toast(`${r.name} is now ${DIFF[r.diff].name.toLowerCase()} (steepest ${Math.round(r.maxG * 100)}%): the ground under it changed.`);
     for (const l of this.lifts) {
       this.group.remove(l.vis); Lifts.dispose(l.vis);
       Lifts.build(l); this.group.add(l.vis);
@@ -1373,12 +1389,7 @@ const Net = {
     }
     const hc = [0];
     for (let i = 1; i < dense.length; i++) hc.push(hc[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
-    let maxG = 0, j = 0;
-    for (let i = 0; i < dense.length; i++) {
-      while (j < dense.length - 1 && hc[j] - hc[i] < 48) j++;
-      if (hc[j] - hc[i] < 20) break;
-      maxG = Math.max(maxG, (dense[i].y - dense[j].y) / (hc[j] - hc[i]));
-    }
+    const maxG = steepest(dense);
     // skiers coast over small bumps; reject only a sustained climb
     let low = dense[0].y, climb = 0;
     for (const p of dense) { low = Math.min(low, p.y); climb = Math.max(climb, p.y - low); if (p.y < low + 0.01) low = p.y; }
@@ -1407,7 +1418,7 @@ const Net = {
     const trees = Terrain.treesNear(dense, RUN_WIDTH * 0.65).length;
     const path = new Path(dense), len = path.length;
     const drop = dense[0].y - dense[dense.length - 1].y;
-    const diff = maxG <= 0.25 ? 0 : maxG <= 0.4 ? 1 : 2;
+    const diff = rating(maxG);
     const earthCost = earth ? earth.volume * EARTH_COST : 0;
     const build = len * RUN_COST_PER_M + earthCost, cost = build + trees * TREE_COST;
     let msg = null;
@@ -1461,7 +1472,25 @@ const Net = {
     const s = r.dense[Math.min(6, r.dense.length - 1)];
     r.label = Labels.add(String(r.piste), `run run-${r.diff}${r.planned ? ' planned' : ''}`, { x: s.x, y: s.y + 22, z: s.z });
     r.a.runs.push(r); r.b.runs.push(r); this.runs.push(r);
+    this.rateRuns();
     return r;
+  },
+
+  // Colour every run by the ground it lies on now. All segments of a piste share the colour of its steepest
+  // pitch, so nobody starts down a blue that turns black after a junction. Returns the runs that changed.
+  rateRuns() {
+    const worst = new Map(), key = (r) => r.piste + (r.planned ? ' plan' : ''), changed = [];
+    for (const r of this.runs) worst.set(key(r), Math.max(worst.get(key(r)) || 0, steepest(r.dense)));
+    for (const r of this.runs) {
+      r.maxG = worst.get(key(r));
+      const diff = rating(r.maxG);
+      if (diff === r.diff) continue;
+      r.label.el.classList.remove('run-' + r.diff); r.label.el.classList.add('run-' + diff);
+      r.diff = diff; changed.push(r);
+      this.group.remove(r.vis); disposeGroup(r.vis);
+      r.vis = this.ribbonFor(r); this.group.add(r.vis);
+    }
+    return changed;
   },
 
   // planned runs are a faint blueprint; graded plans show the target surface (flat, not yet dug)
@@ -1590,6 +1619,7 @@ const Net = {
     if (e.kind === 'lift') { e.queue.length = 0; e.carriers.length = 0; e.downQueue = []; e.downCarriers = []; }
     for (const x of partners) { if (!this.lifts.includes(x)) continue; if (!this.lineOf(x).some((y) => y !== x)) x.line = null; this.rebuildLift(x); }
     this.pruneNodes();
+    this.rateRuns();
     this.version++;
   },
 
@@ -2599,6 +2629,7 @@ const Game = {
       if (l.awaitTrack) built.awaitTrack = true;
       if (Number.isFinite(l.cost)) built.cost = l.cost;           // older saves: priced as new
     }
+    const was = [];                                 // the colours the runs were saved with
     for (const r of d.runs) {
       const pts = r.points.map((p) => ({ ...p }));
       pts[0].node = byId.get(r.a); pts[pts.length - 1].node = byId.get(r.b);
@@ -2607,12 +2638,13 @@ const Game = {
       plan.planned = !!r.planned;
       if (plan.dense) {
         if (r.gradeDeg) plan.gradeDeg = r.gradeDeg;
-        if (r.diff != null) { plan.diff = r.diff; plan.maxG = r.maxG; }
         if (r.piste) plan.piste = r.piste;
         const built = Net.buildRun(plan, true);
         if (Number.isFinite(r.cost)) built.cost = r.cost;
+        if (r.diff != null && !r.planned) was.push([built, r.diff]);
       }
     }
+    this.rerated = [...new Set(was.filter(([r, diff]) => r.diff !== diff).map(([r]) => `${r.name} (${DIFF[r.diff].name.toLowerCase()})`))];
     for (const l of Net.lifts) if (l.line) Net.rebuildLift(l);   // stations need both sections to exist
     for (const l of Net.lifts) if (l.line && !Lifts.partnerBelow(l)) Net.syncLine(l);   // older saves: the bottom section sets the speed
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
