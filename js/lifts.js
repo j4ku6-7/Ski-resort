@@ -2589,30 +2589,32 @@ const Lifts = {
     const F = new THREE.Matrix4().makeRotationY(Math.atan2(bx, bz)).premultiply(new THREE.Matrix4().makeTranslation(n.x, n.y, n.z));
     const W = new THREE.Matrix4(), ax = bz, az = -bx;      // the frame's +x axis in the world
     // after a photo: two banded tube masts outside the ropes, leaning in a little, a pipe across the top
-    const lx = g + 2.7, top = H + 3.4, lean = 0.8;
+    // (the one on the inside of the turn further out, clear of its rope's wheel)
+    const Rw = 1.6, top = H + 3.4, lean = 0.8, inner = Math.sign((d2.ux - d1.ux) * ax + (d2.uz - d1.uz) * az);
+    const lxOf = (sx) => g + 2.7 + (sx === inner ? 2 * Rw : 0);
     for (const sx of [-1, 1]) {
-      this._box(parts, 'concrete', F, 2.2, 1.6, 2.2, sx * lx, -0.65, 0);
-      this._cyl(parts, 'galv', F, 0.44, 0.66, 3.2, sx * lx, -0.4, 0, 16);                          // flared foot
-      this._tube(parts, 'galv', F, [sx * lx, 2.6, 0], [sx * (lx - lean), top, 0], 0.42);
+      const lx = lxOf(sx), y0 = this._footing(parts, F, 2.2, 2.2, sx * lx, 0, 0.15);
+      this._cyl(parts, 'galv', F, 0.44, 0.66, 3, sx * lx, y0 - 0.1, 0, 16);                        // flared foot
+      this._tube(parts, 'galv', F, [sx * lx, y0 + 2.8, 0], [sx * (lx - lean), top, 0], 0.42);
       for (let k = 1; k <= 4; k++) {                                                              // bands
-        const u = k / 5, xx = sx * (lx - lean * u), yy = 2.6 + (top - 2.6) * u;
+        const u = k / 5, xx = sx * (lx - lean * u), yy = y0 + 2.8 + (top - y0 - 2.8) * u;
         this._tube(parts, 'galv', F, [xx + sx * 0.007, yy - 0.08, 0], [xx - sx * 0.007, yy + 0.08, 0], 0.47);
       }
     }
-    this._tube(parts, 'galv', F, [-(lx - lean), top + 0.2, 0], [lx - lean, top + 0.2, 0], 0.27);
-    // a platform with a railing on the outer mast, on a strut
-    const ox = lx - lean * 0.55, py = H - 1.6;
-    this._box(parts, 'grate', F, 2.4, 0.08, 1.8, ox - 1.6, py, 0);
-    for (const zz of [-0.9, 0.9]) this._strut(parts, 'galv', F, [ox - 2.8, py + 1.05, zz], [ox - 0.4, py + 1.05, zz], 0.06);
-    this._strut(parts, 'galv', F, [ox - 2.8, py + 1.05, -0.9], [ox - 2.8, py + 1.05, 0.9], 0.06);
-    for (const zz of [-0.9, 0.9]) this._strut(parts, 'galv', F, [ox - 2.8, py, zz], [ox - 2.8, py + 1.05, zz], 0.06);
-    this._strut(parts, 'galv', F, [ox - 2.8, py, 0], [ox - 0.2, py - 2.6, 0], 0.14);
+    this._tube(parts, 'galv', F, [-(lxOf(-1) - lean), top + 0.2, 0], [lxOf(1) - lean, top + 0.2, 0], 0.27);
+    // a platform with a railing on the outer side of the return rope's mast, on a strut: the platters pass inside
+    const ox = lxOf(1) - lean * 0.55, py = H - 1.6;
+    this._box(parts, 'grate', F, 2.4, 0.08, 1.8, ox + 1.6, py, 0);
+    for (const zz of [-0.9, 0.9]) this._strut(parts, 'galv', F, [ox + 2.8, py + 1.05, zz], [ox + 0.4, py + 1.05, zz], 0.06);
+    this._strut(parts, 'galv', F, [ox + 2.8, py + 1.05, -0.9], [ox + 2.8, py + 1.05, 0.9], 0.06);
+    for (const zz of [-0.9, 0.9]) this._strut(parts, 'galv', F, [ox + 2.8, py, zz], [ox + 2.8, py + 1.05, zz], 0.06);
+    this._strut(parts, 'galv', F, [ox + 2.8, py, 0], [ox + 0.2, py - 2.6, 0], 0.14);
     // the turn: a big horizontal spoked wheel on each rope, on the inside of the turn, hung from the pipe
     let ix = d2.ux - d1.ux, iz = d2.uz - d1.uz; const il = Math.hypot(ix, iz);
     if (il < 0.02) return;
     ix /= il; iz /= il;
     for (const sgn of [1, -1]) {
-      const pts = this.bendArc(below, l, n, sgn), m = pts[Math.floor(pts.length / 2)], Rw = 1.6;
+      const pts = this.bendArc(below, l, n, sgn), m = pts[Math.floor(pts.length / 2)];
       const cx = m.x + ix * Rw, cz = m.z + iz * Rw, y = n.y + H, yt = n.y + top + 0.2;
       this._spokedWheel(parts, W, [cx, y, cz], Rw, 'y');
       this._strut(parts, 'steel', W, [cx, y, cz], [cx, yt - 0.4, cz], 0.22);                       // shaft
