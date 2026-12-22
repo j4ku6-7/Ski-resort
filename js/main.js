@@ -375,22 +375,25 @@ const App = {
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     $('#view').appendChild(renderer.domElement);
 
     const scene = this.scene = new THREE.Scene();
     scene.background = new THREE.Color(0xb9d2ec);
     scene.fog = new THREE.Fog(0xb9d2ec, 12000, 30000);
+    scene.environment = Looks.environment(renderer); Looks.exposure(renderer);
     // falling snow round the camera (shown while it snows)
     {
       const N = 5000, pos = new Float32Array(N * 3);
       for (let i = 0; i < N; i++) { pos[3 * i] = (Math.random() - 0.5) * 800; pos[3 * i + 1] = (Math.random() - 0.5) * 500; pos[3 * i + 2] = (Math.random() - 0.5) * 800; }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       this.snowfall = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, transparent: true, opacity: 0.85, depthWrite: false }));
-      this.snowfall.frustumCulled = false; this.snowfall.visible = false; scene.add(this.snowfall);
+      this.snowfall.frustumCulled = false; this.snowfall.renderOrder = 5; this.snowfall.visible = false; scene.add(this.snowfall);
     }
     this.hemi = new THREE.HemisphereLight(0xe6f1ff, 0x7d828c, 0.7);
     this.sun = new THREE.DirectionalLight(0xfff1dc, 0.85);
-    scene.add(this.hemi, this.sun);
+    this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004;
+    scene.add(this.hemi, this.sun, this.sun.target);
 
     scene.add(Terrain.buildMesh(), Terrain.buildSkirt(), Terrain.buildTrees());
     Labels.init($('#labels'));
@@ -2284,6 +2287,8 @@ const App = {
     this.showWeather(dt);
     this.updateCamera(dt);
     this.controls.update();
+    Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
+    Looks.watchSpeed(dt, this.sun.castShadow); Terrain.treeDetail(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }

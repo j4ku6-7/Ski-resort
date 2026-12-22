@@ -13,7 +13,7 @@ const browser = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
 };
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/game.js'])
+for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
 globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {} };
@@ -28,6 +28,16 @@ function boot(save) {
   Labels.items.clear(); Labels.init(el());
   Game.init(map, scene); Game.restore(save);
 }
+
+test('every carrier, person, tree and building is made of valid geometry', () => {
+  boot(sample().save);
+  const { Looks, Lifts } = vm.runInThisContext('({ Looks, Lifts })'), found = [];
+  const check = (name, geo) => { const p = geo.attributes.position; found.push(name); assert.ok(p.count > 0 && p.array.every(Number.isFinite), name); };
+  for (const [k, m] of Object.entries(Lifts.makeCarrierMeshes(new THREE.Scene()))) check(k, m.geometry);
+  for (const pose of ['ski', 'stand', 'sit', 'foot']) check(pose, Looks.skier(pose));
+  Net.group.traverse((m) => m.isMesh && check('built: ' + (m.parent && m.parent.uuid), m.geometry));      // village, lodge, stations, pylons
+  assert.ok(new Set(found).size > 25);
+});
 
 test('a resort survives saving and loading, refund values included', () => {
   boot(sample().save);

@@ -265,6 +265,8 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 - A bridge can be up to 320 m long and always runs slightly downhill, so the far side has to be a little lower than the near one. The hint bar shows its length and price while you draw: €2 000 per metre, plus €800 per metre of pier.
 - Trees under a high deck stay, terraforming stops at the abutments, and no run can branch off on the bridge itself. A bridge can't be built where an existing lift is in the way.
 
+**Looks:** people, trees, buildings, stations and carriers are built in code (`js/looks.js`, `js/lifts.js`), with shadows and snow on roofs. If the game stays slow, shadows switch themselves off.
+
 **Seeing the ground:** **◐ Relief** (key `R`, on by default) shades the terrain as if lit from the north-west, whatever way you look, tints shady slopes cool blue and gives the snow a fine grain, so slopes and hollows read even on white snow. **≋ Height lines** (key `H`) draws contours every 10 m, every 5 m close up, stronger every 50 m and bold every 250 m; the finer lines fade in as you zoom in.
 
 **Flatten** (key `7`) has four modes, picked in its panel:

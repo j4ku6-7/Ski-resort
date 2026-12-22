@@ -158,7 +158,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.50, 0.30, 0.16), max(max(l5 * 0.2, l10 * 0.36), max(l50 * 0.62, l250 * 0.88)));
   }`);
     };
-    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh = new THREE.Mesh(geo, mat); this.mesh.receiveShadow = true;
     return this.mesh;
   },
 
@@ -319,10 +319,9 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       for (const t of trees) {
         const ny = this.height(t.x, t.z);
         if (Math.abs(ny - t.y) > 1.5) { cut.push(t.i); continue; }       // dug out or buried
-        this.trees.mesh.getMatrixAt(t.i, m); m.elements[13] = ny - 1; this.trees.mesh.setMatrixAt(t.i, m);
+        this.trees.get(t.i, m); m.elements[13] = ny - 1; this.trees.set(t.i, m);
       }
       this.cutTrees(cut);
-      this.trees.mesh.instanceMatrix.needsUpdate = true;
     }
     if (refresh) {
       let i0 = Infinity, i1 = -1, j0 = Infinity, j1 = -1;
@@ -474,15 +473,28 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       }
     }
     const count = pts.length / 3;
-    const geo = new THREE.ConeGeometry(5.5, 22, 7).translate(0, 11, 0);
-    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), count);
+    // Spruces, in tiles of 500 m: only the tiles in view are drawn, the near ones with fuller branches.
+    const shapes = mulberry32(77), full = [Looks.spruce(12, 16, shapes), Looks.spruce(13, 14, shapes)], far = Looks.spruce(5, 8, shapes), mat = Looks.treeMat();
+    const TILE = 500, tiles = new Map(), slot = new Int32Array(count), tileOf = new Array(count), mesh = new THREE.Group();
+    for (let i = 0; i < count; i++) {
+      const key = Math.floor(pts[3 * i] / TILE) + ',' + Math.floor(pts[3 * i + 1] / TILE);
+      if (!tiles.has(key)) tiles.set(key, { n: 0, x: (Math.floor(pts[3 * i] / TILE) + 0.5) * TILE, z: (Math.floor(pts[3 * i + 1] / TILE) + 0.5) * TILE });
+      tileOf[i] = tiles.get(key); slot[i] = tileOf[i].n++;
+    }
+    for (const t of tiles.values()) {
+      t.y = this.height(t.x, t.z);
+      const ball = new THREE.Sphere(new THREE.Vector3(t.x, t.y, t.z), TILE * 1.1);
+      const own = (g) => { const c = new THREE.BufferGeometry(); for (const k in g.attributes) c.setAttribute(k, g.attributes[k]); c.boundingSphere = ball; return c; };   // shared shape, its own bounds
+      t.far = own(far); t.near = own(full[(tiles.size + t.n) % 2]);
+      t.mesh = new THREE.InstancedMesh(t.far, mat, t.n); t.mesh.castShadow = true; mesh.add(t.mesh);
+    }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
-    const colA = new THREE.Color(0x26442f), colB = new THREE.Color(0x3d5c3f), tmp = new THREE.Color();
+    const colA = new THREE.Color(0x1d3324), colB = new THREE.Color(0x35503a), tmp = new THREE.Color(), turn = new THREE.Matrix4();
     for (let i = 0; i < count; i++) {
       const x = pts[3 * i], z = pts[3 * i + 1], k = pts[3 * i + 2];
       m.compose(v.set(x, this.height(x, z) - 1, z), q, s.set(k, k * (0.9 + 0.3 * rnd()), k));
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, tmp.copy(colA).lerp(colB, rnd()));
+      tileOf[i].mesh.setMatrixAt(slot[i], m.multiply(turn.makeRotationY(i * 2.4)));
+      tileOf[i].mesh.setColorAt(slot[i], tmp.copy(colA).lerp(colB, rnd()));
     }
     const B = 100, bw = Math.ceil(this.W / B) + 1, buckets = new Map();
     for (let i = 0; i < count; i++) {
@@ -490,8 +502,17 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(i);
     }
-    this.trees = { mesh, pts, alive: new Uint8Array(count).fill(1), total: count, left: count, B, bw, buckets };
+    this.trees = { mesh, pts, alive: new Uint8Array(count).fill(1), total: count, left: count, B, bw, buckets, tiles: [...tiles.values()],
+      get: (i, m) => tileOf[i].mesh.getMatrixAt(slot[i], m), set: (i, m) => { tileOf[i].mesh.setMatrixAt(slot[i], m); tileOf[i].mesh.instanceMatrix.needsUpdate = true; } };
     return mesh;
+  },
+
+  // full branches on the trees near the camera
+  treeDetail(cam) {
+    if (this.trees) for (const t of this.trees.tiles) {
+      const near = Math.hypot(t.x - cam.x, t.y - cam.y, t.z - cam.z) < 550;
+      if (near !== t.isNear) { t.isNear = near; t.mesh.geometry = near ? t.near : t.far; }
+    }
   },
 
   // indices of standing trees within `radius` of a polyline (a single point works too)
@@ -524,9 +545,8 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     if (!t || !indices.length) return 0;
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     let n = 0;
-    for (const i of indices) if (t.alive[i]) { t.alive[i] = 0; t.mesh.setMatrixAt(i, zero); n++; }
+    for (const i of indices) if (t.alive[i]) { t.alive[i] = 0; t.set(i, zero); n++; }
     t.left -= n;
-    t.mesh.instanceMatrix.needsUpdate = true;
     return n;
   },
 

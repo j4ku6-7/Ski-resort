@@ -285,10 +285,7 @@ function runEarthwork(dense) {
 // The bridges of a run: a snow-covered deck on a tapered steel box girder, wooden side walls with a rail,
 // concrete piers, and an abutment at each end.
 function makeBridges(dense) {
-  const M = makeBridges.M || (makeBridges.M = {
-    snow: new THREE.MeshLambertMaterial({ color: 0xf2f6fb }), steel: new THREE.MeshLambertMaterial({ color: 0x6d767f }),
-    wood: new THREE.MeshLambertMaterial({ color: 0x8a6239 }), concrete: new THREE.MeshLambertMaterial({ color: 0xa9a69e }),
-  });
+  const M = Looks.M;
   const pos = { snow: [], steel: [], wood: [], concrete: [] }, W = BRIDGE_WIDTH / 2;
   // a six-sided block from its two ends' corners (each in order round the end)
   const block = (key, a, b) => {
@@ -342,7 +339,7 @@ function makeBridges(dense) {
     if (!pos[key].length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos[key], 3)); geo.computeVertexNormals();
-    g.add(new THREE.Mesh(geo, M[key]));
+    const m = new THREE.Mesh(geo, M[key]); m.castShadow = m.receiveShadow = true; g.add(m);
   }
   return g;
 }
@@ -416,14 +413,8 @@ const GEO = {}, MAT = {};
 function initAssets() {
   if (GEO.box) return;
   GEO.box = new THREE.BoxGeometry(1, 1, 1);
-  GEO.tower = new THREE.CylinderGeometry(1.2, 1.8, 1, 6).translate(0, 0.5, 0);
-  GEO.disc = new THREE.CylinderGeometry(11, 11, 2, 18);
-  GEO.roof = new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0);
-  MAT.tower = new THREE.MeshLambertMaterial({ color: 0x5a5f66 });
+  
   MAT.cable = new THREE.LineBasicMaterial({ color: 0x222428 });
-  MAT.node = new THREE.MeshLambertMaterial({ color: 0x3a4048 });
-  MAT.lodge = new THREE.MeshLambertMaterial({ color: 0x8b5a2b });
-  MAT.roof = new THREE.MeshLambertMaterial({ color: 0x4a2a1c });
 }
 
 function makeRibbon(pts, color, opacity = 0.62, width = RUN_WIDTH, colors = null, flat = false) {
@@ -457,10 +448,10 @@ function makeRibbon(pts, color, opacity = 0.62, width = RUN_WIDTH, colors = null
 }
 
 function disposeGroup(obj) {
-  const shared = new Set([...Object.values(GEO), MAT.tower, MAT.cable, MAT.node, MAT.lodge, MAT.roof, ...Object.values(makeFoodVisual.M || {}), ...Object.values(makeVillageVisual.M || {}), ...Object.values(makeBridges.M || {})]);
+  const shared = new Set([...Object.values(GEO), MAT.cable]);
   obj.traverse((o) => {
     if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose();
-    if (o.material && !shared.has(o.material)) o.material.dispose();
+    if (o.material && !shared.has(o.material) && !o.material.userData.shared) o.material.dispose();
   });
 }
 
@@ -470,13 +461,11 @@ function makeNodeVisual(n) {
   if (n.village) {
     g.add(makeVillageVisual(n));
   } else if (n.base) {
-    const body = new THREE.Mesh(GEO.box, MAT.lodge); body.scale.set(46, 18, 30); body.position.y = 9;
-    const roof = new THREE.Mesh(GEO.roof, MAT.roof); roof.scale.set(36, 16, 26); roof.position.y = 18;
-    g.add(body, roof);
+    g.add(Looks.lodge(n));
   } else if (n.food) {
     g.add(makeFoodVisual(n));
   } else {
-    g.add(new THREE.Mesh(GEO.disc, MAT.node));
+    g.add(Looks.runEnd()); g.userData.post = true;
   }
   return g;
 }
@@ -486,15 +475,8 @@ function makeNodeVisual(n) {
 // Every building stands on a stone plinth down to the lowest ground under it, so nothing floats on a
 // slope; houses keep apart, and skip ground too steep to build on.
 function makeVillageVisual(n) {
-  const g = new THREE.Group(), M = makeVillageVisual.M || (makeVillageVisual.M = {
-    wall: new THREE.MeshLambertMaterial({ color: 0xe9e1d2 }), wood: new THREE.MeshLambertMaterial({ color: 0x8a5a33 }),
-    roof: new THREE.MeshLambertMaterial({ color: 0x5b3b2a }), slate: new THREE.MeshLambertMaterial({ color: 0x4a4f57 }),
-    stone: new THREE.MeshLambertMaterial({ color: 0x9a948a }), square: new THREE.MeshLambertMaterial({ color: 0xb9b1a4 }),
-    disc: new THREE.CylinderGeometry(1, 1, 1, 28).translate(0, 0.5, 0),       // unit cylinder standing on y = 0
-  });
   let seed = 7; for (const c of n.name) seed = (seed * 31 + c.charCodeAt(0)) | 0;
-  const rnd = mulberry32(seed);
-  const add = (mat, w, h, d, x, y, z, geo = GEO.box, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+  const rnd = mulberry32(seed), P = new Parts(), I = new THREE.Matrix4();
   const at = (x, z) => Terrain.height(n.x + x, n.z + z) - n.y;
   // lowest and highest ground under a w x d footprint centred at (x, z), turned by ry
   const span = (x, z, w, d, ry) => {
@@ -506,27 +488,14 @@ function makeVillageVisual(n) {
     }
     return [lo, hi];
   };
-  // a building: plinth from below the lowest ground up to the floor, which is at the highest ground
-  const building = (x, z, w, d, ry, floors, roofH, roofMat) => {
-    const [lo, hi] = span(x, z, w, d, ry), base = hi + 0.4;
-    add(M.stone, w + 0.6, base - lo + 1.5, d + 0.6, x, (base + lo - 1.5) / 2, z, GEO.box, ry);
-    let y = base;
-    for (const [mat, h] of floors) { add(mat, w, h, d, x, y + h / 2, z, GEO.box, ry); y += h; }
-    // the roof overhangs the walls by about 10 % (the pyramid's base is √2 × its scale wide) and its
-    // base sits a little inside them, so no faces touch (no flicker)
-    add(roofMat, w * 0.78, roofH, d * 0.78, x, y - 0.25, z, GEO.roof, ry);
-    return y;
-  };
+  const frame = (x, y, z, ry) => new THREE.Matrix4().makeRotationY(ry).premultiply(new THREE.Matrix4().makeTranslation(x, y, z));
   // the square: a paved round terrace, the fountain in the middle
   const [slo, shi] = span(0, 0, 26, 26, 0);
-  add(M.square, 13, shi - slo + 1.6, 13, 0, slo - 1.2, 0, M.disc);
-  add(M.stone, 2.6, 1.4, 2.6, 0, shi + 0.4 + 0.7, 0);
+  P.add('square', new THREE.CylinderGeometry(13, 13, shi - slo + 1.6, 32).translate(0, (slo + shi) / 2 - 0.4, 0));
+  Looks.fountain(P, frame(0, shi + 0.4, 0, 0));
   const placed = [[0, 0, 16], [0, -36, 14]];             // square and church: [x, z, radius kept clear]
-  // church: nave and steeple at the top of the square
-  const floor = building(0, -36, 12, 22, 0, [[M.wall, 10]], 7, M.slate) - 10;
-  const [tl] = span(0, -22, 6, 6, 0), ph = Math.max(0.5, floor - tl + 1.5);       // steeple: on the nave's floor
-  add(M.stone, 6.6, ph, 6.6, 0, floor - ph / 2, -22);
-  add(M.wall, 6, 24, 6, 0, floor + 12, -22); add(M.slate, 4.7, 12, 4.7, 0, floor + 23.8, -22, GEO.roof);
+  const [clo, chi] = span(0, -34, 14, 30, 0);
+  Looks.church(P, frame(0, chi + 0.4, -36, 0), clo - chi);
   const count = 9 + Math.round((n.beds || 1) * 6);
   for (let k = 0, tries = 0; k < count && tries < count * 8; tries++) {
     const a = rnd() * Math.PI * 2, r = 30 + rnd() * (40 + count * 3), x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -535,70 +504,20 @@ function makeVillageVisual(n) {
     if (placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + rad)) continue;     // keep apart
     const [lo, hi] = span(x, z, w, d, ry);
     if (hi - lo > Math.max(w, d) * 0.6) continue;                                       // too steep here
-    building(x, z, w, d, ry, [[M.wall, h * 0.55], [M.wood, h * 0.45]], 5, M.roof);
+    const v = (q) => ((k * 7 + 3) % q) === 0;
+    Looks.chalet(P, frame(x, hi, z, ry), w, d, h, lo - hi, { dark: k % 3 === 1, red: k % 4 === 2, stone: v(5), plain: v(4), logs: k % 2 === 0, pitch: (k % 3) * 0.05 });
     placed.push([x, z, rad]); k++;
   }
-  return g;
+  return Looks.finish(P, new THREE.Group());
 }
 
-// Hut: log walls on a stone plinth, steep roof, terrace on the downhill side with parasols.
-// Restaurant: glass ground floor, timber upper floor, flat roof, a long terrace.
+// Hut: log walls on a stone plinth, a saddle roof, terrace on the downhill side with tables and parasols.
+// Restaurant: glass ground floor, timber upper floor, flat roof, a long terrace. Platform: see Looks.
 function makeFoodVisual(n) {
-  const T = FOOD_TYPES[n.food.type], g = new THREE.Group(), M = makeFoodVisual.M || (makeFoodVisual.M = {
-    stone: new THREE.MeshLambertMaterial({ color: 0x8d8a85 }), log: new THREE.MeshLambertMaterial({ color: 0x7a4b26 }),
-    deck: new THREE.MeshLambertMaterial({ color: 0xa8754a }), roof: new THREE.MeshLambertMaterial({ color: 0x5a3a28 }),
-    glass: new THREE.MeshLambertMaterial({ color: 0x9fc7ff, transparent: true, opacity: 0.6 }), flat: new THREE.MeshLambertMaterial({ color: 0x3d434b }),
-    red: new THREE.MeshLambertMaterial({ color: 0xc0392b }), white: new THREE.MeshLambertMaterial({ color: 0xf2efe8 }),
-  });
-  const add = (mat, w, h, d, x, y, z, geo = GEO.box) => { const m = new THREE.Mesh(geo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); g.add(m); return m; };
-  const W = T.w, D = T.d, drop = n.food.drop || 0;        // drop: how far the ground falls away under the building
-  if (T.deck) {
-    // viewing platform: a concrete anchor block in the slope, a steel deck running out from it over the
-    // drop on raking struts, glass balustrade round the end, coin telescopes at the rail
-    const z0 = -D / 2 - 2, z1 = D / 2 - 2 + T.td, L = z1 - z0, y = 2.2;
-    add(M.stone, W * 0.7, 4 + drop * 0.4, 5, 0, y - (4 + drop * 0.4) / 2, z0 + 2.5);           // anchor block
-    add(M.flat, W, 0.5, L, 0, y, (z0 + z1) / 2);                                                // deck
-    for (const sx of [-1, 1]) {
-      add(M.glass, 0.15, 1.4, L - 4, sx * (W / 2 - 0.1), y + 0.95, (z0 + 4 + z1) / 2);
-      add(M.flat, 0.25, 0.15, L - 4, sx * (W / 2 - 0.1), y + 1.7, (z0 + 4 + z1) / 2);           // handrail
-      // raking strut from under the deck's far end back down into the slope
-      const fx = sx * (W / 2 - 1.2), zb = z0 + L * 0.3, dy = y + drop * 0.3 + 1, dz = z1 - 1 - zb, len = Math.hypot(dy, dz);
-      add(M.flat, 0.6, len, 0.6, fx, y - dy / 2, z1 - 1 - dz / 2).rotation.x = Math.atan2(dz, dy);
-    }
-    add(M.glass, W, 1.4, 0.15, 0, y + 0.95, z1 - 0.1);
-    add(M.flat, W, 0.15, 0.25, 0, y + 1.7, z1 - 0.1);
-    for (const x of [-W / 4, W / 4]) {
-      add(M.flat, 0.15, 1.1, 0.15, x, y + 0.8, z1 - 1);
-      add(M.white, 0.35, 0.35, 0.9, x, y + 1.45, z1 - 1.1).rotation.x = -0.25;                 // telescope
-    }
-    add(M.white, 0.12, 7, 0.12, W / 2 - 0.6, y + 3.5, z0 + 4.5);
-    add(M.red, 0.05, 1.2, 1.8, W / 2 - 0.6, y + 6.3, z0 + 5.4);                                 // flag
-    g.rotation.y = n.food.rot || 0;
-    return g;
-  }
-  add(M.stone, W + 1, 3 + drop, D + 1, 0, (3 - drop) / 2 - 0.5, -2);
-  if (n.food.type === 'hut') {
-    add(M.log, W, 8, D, 0, 5, -2);
-    for (const x of [-W / 4, W / 4]) add(M.glass, 3, 3, 0.4, x, 5, D / 2 - 1.9);
-    add(M.roof, W * 0.82, 9, D * 0.82, 0, 9, -2, GEO.roof).rotation.y = 0;
-    add(M.stone, 2.2, 6, 2.2, W / 3, 14, -4);                 // chimney
-  } else {
-    add(M.glass, W, 6, D, 0, 4.5, -2);
-    add(M.log, W + 1, 6, D + 1, 0, 10.5, -2);
-    for (let x = -W / 2 + 4; x < W / 2; x += 6) add(M.glass, 3.4, 3, 0.4, x, 10.5, D / 2 - 1.4);
-    add(M.flat, W + 3, 1, D + 3, 0, 14, -2);
-  }
-  // terrace in front (+z), on stilts where the ground drops
-  const tw = W + 4, td = T.td;
-  add(M.deck, tw, 0.6, td, 0, 1.2, D / 2 - 2 + td / 2);
-  add(M.stone, tw, 1 + drop, 0.8, 0, (1 - drop) / 2, D / 2 - 2 + td);
-  for (let k = 0; k < (n.food.type === 'hut' ? 3 : 5); k++) {
-    const x = -tw / 2 + (tw * (k + 0.5)) / (n.food.type === 'hut' ? 3 : 5), z = D / 2 - 2 + td / 2;
-    add(M.white, 0.3, 4.5, 0.3, x, 3.7, z);
-    add(k % 2 ? M.white : M.red, 6, 1.4, 6, x, 6.2, z, GEO.roof);
-  }
+  const T = FOOD_TYPES[n.food.type], P = new Parts(), g = new THREE.Group();
+  Looks[T.deck ? 'platform' : n.food.type](P, new THREE.Matrix4(), T, n.food.drop || 0);     // drop: how far the ground falls away under the building
   g.rotation.y = n.food.rot || 0;
-  return g;
+  return Looks.finish(P, g);
 }
 
 // ---------- network ----------
@@ -1852,9 +1771,12 @@ const Game = {
     for (const p of map.places) if (p.kind === 'village') Net.addNode(p.x, p.z, { base: true, village: true, name: p.name, beds: p.beds || 1 });
     this.views = map.places.filter((p) => p.kind === 'view').map((p, i) => ({ i, name: p.name, x: p.x, z: p.z, elev: p.elev }));
 
-    this.skierMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.3 * PEOPLE, 1.1 * PEOPLE, 3, 6), new THREE.MeshLambertMaterial(), MAX_SKIERS);
-    this.skierMesh.setColorAt(0, new THREE.Color()); this.skierMesh.count = 0; this.skierMesh.frustumCulled = false;
-    scene.add(this.skierMesh);
+    const cloth = Looks.tinted(); cloth.transparent = true;      // drawn after the runs' colour, which lies 2 m up and would cover their legs
+    this.people = {};
+    for (const pose of Looks.PEOPLE) {
+      const m = this.people[pose] = new THREE.InstancedMesh(Looks.skier(pose), cloth, MAX_SKIERS);
+      m.setColorAt(0, new THREE.Color()); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.renderOrder = 3; scene.add(m);
+    }
     this.carMeshes = Lifts.makeCarrierMeshes(scene);
     this.skillColors = SKILL.map((s) => new THREE.Color(s.color));
     this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._q = new THREE.Quaternion();
@@ -2902,19 +2824,25 @@ const Game = {
   _qs: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
 
   render() {
-    const M = this._m, V = this._v, S = this._s, sm = this.skierMesh;
-    const ident = new THREE.Quaternion();
-    let si = 0;
-    const putSkier = (x, y, z, sc, skill) => {
-      if (si >= MAX_SKIERS) return;
-      M.compose(V.set(x, y, z), ident, S.set(sc, sc, sc)); sm.setMatrixAt(si, M); S.set(1, 1, 1); sm.setColorAt(si, this.skillColors[skill]); si++;
+    const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
+    for (const k in this.people) this.people[k].count = 0;
+    for (const n of Net.nodes) if (n.vis && n.vis.userData.post) n.vis.visible = !n.lifts.length;      // no signpost where a station stands
+    // person s in a pose, feet (or seat) at (x, y, z), facing yaw, pitched along the slope and leaning into a turn
+    const put = (pose, s, x, y, z, yaw, sc = PEOPLE, pitch = 0, lean = 0) => {
+      const m = this.people[pose], i = m.count;
+      if (i >= MAX_SKIERS) return;
+      M.compose(V.set(x, y, z), Q.setFromEuler(turn.set(pitch, yaw, lean)), S.set(sc, sc, sc)); m.setMatrixAt(i, M);
+      const w = s.look == null ? (s.look = Math.random()) : s.look;                    // each guest's own shade
+      m.setColorAt(i, tint.copy(this.skillColors[s.skill]).multiplyScalar(0.62 + 0.38 * w)); m.count = i + 1;
     };
+    const lookOf = (s) => (s.look == null ? (s.look = Math.random()) : s.look) * 6.283;
     for (const s of this.skiers) {
       if (s.state === 'ski') {
         const p = s.edge.path.at(s.d, TMP), h = Math.hypot(p.dx, p.dz) || 1;
         const off = Math.sin(s.d / 28 + s.wig) * RUN_WIDTH * 0.33;
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
-        putSkier(x, (p.deck ? Math.max(p.y, Terrain.height(x, z)) : Terrain.height(x, z)) + 0.85 * PEOPLE, z, 1, s.skill);
+        const w = Math.atan2(Math.cos(s.d / 28 + s.wig) * RUN_WIDTH * 0.33 / 28, 1);           // heading of the turn against the run's
+        put('ski', s, x, p.deck ? Math.max(p.y, Terrain.height(x, z)) : Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE, -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 28 + s.wig) * 0.3);
       } else if (s.state === 'eat' && s.seated && s.place) {
         const p = s.place, k = s.seat;
         if (p.food) {
@@ -2922,22 +2850,22 @@ const Game = {
           if (k % 3 === 0 || (k >> 2) % (cols * rows) >= cols * rows) continue;   // some sit inside
           const c = (k >> 2) % cols, r = Math.floor(((k >> 2) % (cols * rows)) / cols);
           const lx = -T.w / 2 - 1 + 1.5 + c * 3, lz = T.d / 2 - 0.5 + r * 3, ro = p.food.rot || 0;
-          putSkier(p.x + lx * Math.cos(ro) + lz * Math.sin(ro), p.y + 0.7 * PEOPLE, p.z - lx * Math.sin(ro) + lz * Math.cos(ro), 0.8, s.skill);
+          put('foot', s, p.x + lx * Math.cos(ro) + lz * Math.sin(ro), p.y + 1.5, p.z - lx * Math.sin(ro) + lz * Math.cos(ro), lookOf(s), PEOPLE * 0.8);
         } else {
           if (k % 2) continue;                          // half sit inside the lodge
           const a = (k % 360) * Math.PI / 180, rr = 30 + (k % 13);
-          putSkier(p.x + Math.cos(a) * rr * 0.9, Terrain.height(p.x + Math.cos(a) * rr * 0.9, p.z + Math.sin(a) * rr * 0.7) + 0.6 * PEOPLE, p.z + Math.sin(a) * rr * 0.7, 0.8, s.skill);
+          put('foot', s, p.x + Math.cos(a) * rr * 0.9, Terrain.height(p.x + Math.cos(a) * rr * 0.9, p.z + Math.sin(a) * rr * 0.7), p.z + Math.sin(a) * rr * 0.7, lookOf(s), PEOPLE * 0.8);
         }
       } else if (s.state === 'free') {
         const p = s.line.path.at(s.d, TMP), h = Math.hypot(p.dx, p.dz) || 1;
         const off = Math.sin(s.d / 12 + s.wig) * 7;                          // short, quick turns
-        const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
-        putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);
+        const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off, w = Math.atan2(Math.cos(s.d / 12 + s.wig) * 7 / 12, 1);
+        put('ski', s, x, Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE, -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 12 + s.wig) * 0.35);
       } else if (s.state === 'view') {
-        putSkier(s.viewAt.x, (s.viewAt.y != null ? s.viewAt.y : Terrain.height(s.viewAt.x, s.viewAt.z)) + 0.85 * PEOPLE, s.viewAt.z, 1, s.skill);
+        put('foot', s, s.viewAt.x, s.viewAt.y != null ? s.viewAt.y : Terrain.height(s.viewAt.x, s.viewAt.z), s.viewAt.z, lookOf(s));
       } else if (s.state === 'walk') {
         const t = s.d / (s.walk.len || 1), x = s.walk.x + (s.walk.to.x - s.walk.x) * t, z = s.walk.z + (s.walk.to.z - s.walk.z) * t;
-        putSkier(x, Terrain.height(x, z) + 0.85 * PEOPLE, z, 1, s.skill);
+        put('foot', s, x, Terrain.height(x, z), z, Math.atan2(s.walk.to.x - s.walk.x, s.walk.to.z - s.walk.z));
       }
     }
     const cm = this.carMeshes, cnt = {};
@@ -3114,33 +3042,32 @@ const Game = {
         for (let d = (l.dist % sp); d < Ld; d += sp) if (on(Lr + d)) car(l.downPath.at(d, TMP), d, 1, l.quatDown);
       }
       const visible = !T.enclosed;
+      const face = Math.atan2(ux, uz);
       if (visible) for (const c of l.carriers) {
         const p = l.upPath.at(c.d, TMP), n = c.riders.length;
         const th = T.kind === 'aerial' && swingK ? swingK * Lifts.swingAt(l, 0, c.d, v) : 0, dip = T.kind === 'aerial' ? Lifts.ropeDip(l, 0, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz) : 0;
         c.riders.forEach((s, k) => {
           if (T.kind === 'aerial') {
             const o = (k - (n - 1) / 2) * 0.62 * CS, sw = th ? -2.75 * CS * Math.sin(th) : 0;     // swinging with the chair
-            putSkier(p.x + px * o + ux * sw, p.y + dip - 2.75 * CS * Math.cos(th), p.z + pz * o + uz * sw, (1.6 * CS) / (1.7 * PEOPLE), s.skill);   // sitting, to the chair's scale
+            put('sit', s, p.x + px * o + ux * sw, p.y + dip - 3.12 * CS * Math.cos(th), p.z + pz * o + uz * sw, face, CS * 0.95);   // to the chair's scale
           } else {                                                    // same size as chair riders, on the snow
             const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 0.43 * CS : -0.43 * CS) : 0;   // dual Poma: one on each line
             const x = p.x + px * o, z = p.z + pz * o;
-            putSkier(x, (T.dual ? Terrain.height(x, z) : p.y) + 0.88 * CS, z, CS / PEOPLE, s.skill);   // to the T-bar's / platter's scale
+            put('stand', s, x, T.dual ? Terrain.height(x, z) : p.y, z, face, CS, -Math.atan(p.dy / (Math.hypot(p.dx, p.dz) || 1)));   // to the T-bar's / platter's scale
           }
         });
       }
       if (l.downQueue && l.downQueue.length) {                    // waiting at the top to ride down
         const q = this.queueLayout(l, true);
-        l.downQueue.forEach((s, k) => { if (k < 60) { const p = this.queueSpot(q, k, QP); putSkier(p.x, Terrain.height(p.x, p.z) + 0.85 * PEOPLE, p.z, 1, s.skill); } });
+        l.downQueue.forEach((s, k) => { if (k < 60) { const p = this.queueSpot(q, k, QP); put('stand', s, p.x, Terrain.height(p.x, p.z), p.z, face + Math.PI + (lookOf(s) - 3.14) * 0.1); } });
       }
       if (l.queue.length) {
         const q = this.queueLayout(l, false);
-        l.queue.forEach((s, k) => { const p = this.queueSpot(q, k, QP); putSkier(p.x, Terrain.height(p.x, p.z) + 0.85 * PEOPLE, p.z, 1, s.skill); });
+        l.queue.forEach((s, k) => { const p = this.queueSpot(q, k, QP); put('stand', s, p.x, Terrain.height(p.x, p.z), p.z, face + (lookOf(s) - 3.14) * 0.1); });
       }
     }
     for (const k in cm) { cm[k].count = cnt[k]; cm[k].instanceMatrix.needsUpdate = true; if (cm[k].instanceColor) cm[k].instanceColor.needsUpdate = true; }
-    sm.count = si;
-    sm.instanceMatrix.needsUpdate = true;
-    if (sm.instanceColor) sm.instanceColor.needsUpdate = true;
+    for (const k in this.people) { const m = this.people[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
   },
 };
 
