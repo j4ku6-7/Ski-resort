@@ -1053,12 +1053,16 @@ const Lifts = {
       for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [0.42, 0.72]) box(0.1, 0.05, d * 0.16, x * (w / 2 + 0.05), bot + y, z * d * 0.36, METAL);   // ski racks
       box(w * 0.94, 0.12, d * 0.88, 0, bot - 0.05, 0, 0x3a3f46);                           // floor
     };
-    const cabin = (w, h, d, hanger) => {
-      grip();
-      // the hanger: one bent tube down the inner side of the wheels, back in over the middle of the roof
-      const hang = new THREE.CatmullRomCurve3([[0, -0.12], [0.24, -0.16], [0.36, -0.42], [0.36, -hanger * 0.55], [0.22, -hanger * 0.82], [0, -hanger]]
+    // the hanger: one bent tube down the outer side of the wheels (-x on both tracks; the pylons hold the
+    // wheels from the inner side), back in over the middle of the carrier
+    const hangTube = (len) => {
+      const hang = new THREE.CatmullRomCurve3([[0, -0.12], [-0.24, -0.16], [-0.36, -0.42], [-0.36, -len * 0.55], [-0.22, -len * 0.82], [0, -len]]
         .map(([x, y]) => new THREE.Vector3(x, y, 0)));
       part(new THREE.TubeGeometry(hang, 22, 0.055, 7, false), METAL, 0, 0, 0);
+    };
+    const cabin = (w, h, d, hanger) => {
+      grip();
+      hangTube(hanger);
       for (const x of [-0.3, 0.3]) box(0.07, 0.07, d * 0.62, x, -hanger - 0.01, 0, METAL);  // frame on the roof
       for (const z of [-0.26, 0, 0.26]) box(0.67, 0.06, 0.07, 0, -hanger, z * d, METAL);
       shell(w, h, d, -hanger - 0.12);
@@ -1066,7 +1070,7 @@ const Lifts = {
     if (model.startsWith('chair')) {
       const seats = +model.slice(5), w = seats * 0.62 + 0.2;
       grip();
-      box(0.1, 2.5, 0.1, 0, -1.3, 0, METAL);                    // hanger
+      hangTube(2.55);
       box(w, 0.09, 0.09, 0, -2.55, 0.0, PAINT);                 // top bar
       for (const x of [-w / 2, w / 2]) { box(0.09, 0.65, 0.09, x, -2.85, 0, PAINT); box(0.07, 0.07, 0.55, x, -2.95, 0.22, PAINT); }  // frame + armrests
       box(w, 0.1, 0.6, 0, -3.2, 0.05, DARK);                    // seat cushion
@@ -1458,12 +1462,13 @@ const Lifts = {
   _twinHead(parts, FL, l, t, reach) {
     const T = l.T, beamDrop = t.mode === 'hold' ? -(2 * t.r + 1.6) : 2 * t.r + 1.2;
     const yB = (s) => t.yAt(s) - beamDrop, s0 = t.s0 - 1.5, s1 = t.s1 + 1.5, n = Math.max(2, Math.ceil((s1 - s0) / 3));
-    const xo = reach + 1.6;
+    // under the ropes the platform stays between the two tracks, so the hangers pass outside it
+    const xb = T.gauge - 0.8, xo = t.mode === 'hold' ? reach + 1.6 : xb;
     for (let k = 0; k < n; k++) {
       const a = s0 + ((s1 - s0) * k) / n, b = s0 + ((s1 - s0) * (k + 1)) / n;
-      for (const x of [-reach + 0.4, reach - 0.4, -xo, xo]) this._strut(parts, 'galv', FL, [x, yB(a), a], [x, yB(b), b], Math.abs(x) > reach ? 0.45 : 1.0);
+      for (const x of new Set([-xb, xb, -xo, xo])) this._strut(parts, 'galv', FL, [x, yB(a), a], [x, yB(b), b], Math.abs(x) > reach ? 0.45 : 1.0);
       if (k % 2 === 0) this._strut(parts, 'galv', FL, [-xo, yB(a), a], [xo, yB(a), a], 0.55);       // cross beams
-      this._strut(parts, 'galv', FL, [-reach + 0.4, yB(a), a], [reach - 0.4, yB(b), b], 0.25);      // plan bracing
+      this._strut(parts, 'galv', FL, [-xb, yB(a), a], [xb, yB(b), b], 0.25);      // plan bracing
     }
     this._strut(parts, 'galv', FL, [-xo, yB(s1), s1], [xo, yB(s1), s1], 0.55);
     // gantries over the ropes at both ends
@@ -1500,11 +1505,11 @@ const Lifts = {
   },
 
   // walkway beside a sheave train: follows the train's curve just below the wheels, outside the bogies
-  _walkway(parts, FL, l, t, wide = false) {
+  _walkway(parts, FL, l, t) {
     const T = l.T, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs));
-    // walkways run on the inner side of the trains (outer side for twin-leg platforms)
-    const x = wide ? T.gauge + ext + 2.4 : Math.max(1.6, T.gauge - ext - 2.2), drop = T.saddles ? 1.9 : (t.mode === 'hold' ? 1.6 : 2 * t.r + (wide ? 0.95 : 0.55));
-    const rail = wide ? 1 : -1;                                                               // railing on the side away from the wheels
+    // walkways run on the inner side of the trains
+    const x = Math.max(1.6, T.gauge - ext - 2.2), drop = T.saddles ? 1.9 : (t.mode === 'hold' ? 1.6 : 2 * t.r + 0.55);
+    const rail = -1;                                                               // railing on the side away from the wheels
     const yAt = (s) => t.yAt(s) - drop;
     t.walk = { x, yAt };
     const s0 = t.s0 - 2, s1 = t.s1 + 2, n = Math.max(2, Math.ceil((s1 - s0) / 2.5));
@@ -1513,8 +1518,8 @@ const Lifts = {
       let prev = null, prevPost = null;
       for (let k = 0; k <= n; k++) {
         const s = s0 + ((s1 - s0) * k) / n, y = yAt(s), pt = [X, y, s];
-        if (prev) this._plank(parts, 'grate', FL, prev, pt, wide ? 2.4 : 1.4, 0.14);
-        const rx = X + sgn * rail * (wide ? 1.15 : 0.68), post = [rx, y + 1.1, s];
+        if (prev) this._plank(parts, 'grate', FL, prev, pt, 1.4, 0.14);
+        const rx = X + sgn * rail * 0.68, post = [rx, y + 1.1, s];
         this._strut(parts, 'galv', FL, [rx, y, s], post, 0.09);                                    // railing post
         if (prevPost) {
           this._strut(parts, 'galv', FL, prevPost, post, 0.1);                                      // handrail
@@ -1547,8 +1552,8 @@ const Lifts = {
       t.bal[set] = bal;
       // both ropes run over sheaves, surface lifts too (the return rope needs holding up as well)
       for (const sgn of [1, -1]) (T.ropes || [0]).forEach((o, k) => {
-        // the train's frame is beside its rope, outside a pair of ropes (a funitel's carriage grips both)
-        const x = sgn * (T.gauge + o), bx = x + sgn * (o ? Math.sign(o) : 1) * 0.55, dy = this.ropeDY(T, k);
+        // the train's frame is beside its rope, clear of the hangers (see _frameSide)
+        const x = sgn * (T.gauge + o), bx = x + sgn * this._frameSide(T, o) * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) { if (set === 'support') this._saddle(parts, FL, t, x); return; }
         if (dy) {                                          // the 3S haul rope: its own sheaves, lower down
           const c2 = centres.map(([cz, cy]) => [cz, cy + dy]), b2 = bal.map(([z, y]) => [z, y + dy]), m2 = mids.map(([z, y]) => [z, y + dy]);
@@ -1689,6 +1694,10 @@ const Lifts = {
     this._spinTag = null;
   },
 
+  // How far a wheel train's frame stands beside rope k (o: its offset in a pair), outwards positive. Outside a
+  // pair of ropes and on surface lifts; inside a single aerial rope, whose hangers pass on the outer side.
+  _frameSide(T, o) { return o ? Math.sign(o) : T.kind === 'aerial' && !T.saddles ? -1 : 1; },
+
   // the point on a train's balancer beam (the chain of bogie pivots) at line position s
   _balAt(bal, s) {
     if (bal.length === 1 || s <= bal[0][0]) return bal[0];
@@ -1746,7 +1755,7 @@ const Lifts = {
       // hung at the middle of its balancer beam, right under the head, so the bogies sit evenly either side
       const bal = this._balAt(t.bal[set], p.s);
       for (const sgn of [1, -1]) for (const [k, o] of (T.ropes || [0]).entries()) {
-        const bx = sgn * (T.gauge + o) + sgn * (o ? Math.sign(o) : 1) * 0.55, dy = this.ropeDY(T, k);
+        const out = sgn * this._frameSide(T, o), bx = sgn * (T.gauge + o) + out * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) {                       // saddle girder on posts from the crossarm
           const x = sgn * (T.gauge + o);
           for (const ds of [-2.5, 0, 2.5]) this._strut(parts, 'galv', FL, [x, armAbs, p.s + ds], [x, t.yAt(p.s + ds) - 1.55, p.s + ds], 0.6);
@@ -1758,9 +1767,9 @@ const Lifts = {
           continue;                                      // (a funitel tower hangs each train from a girder)
         }
         if (set === 'hold' && t.mode === 'both') {                    // top set of a "both" train: yoke over the rope
-          this._strut(parts, 'steel', FL, [bx, armAbs, p.s], [bx + sgn * 1, armAbs, p.s], 0.6);
-          this._strut(parts, 'steel', FL, [bx + sgn * 1, armAbs, p.s], [bx + sgn * 1, bal[1], bal[0]], 0.5);
-          this._strut(parts, 'steel', FL, [bx + sgn * 1, bal[1], bal[0]], [bx, bal[1], bal[0]], 0.5);
+          this._strut(parts, 'steel', FL, [bx, armAbs, p.s], [bx + out, armAbs, p.s], 0.6);
+          this._strut(parts, 'steel', FL, [bx + out, armAbs, p.s], [bx + out, bal[1], bal[0]], 0.5);
+          this._strut(parts, 'steel', FL, [bx + out, bal[1], bal[0]], [bx, bal[1], bal[0]], 0.5);
         } else this._strut(parts, 'steel', FL, [bx, armAbs, p.s], [bx, bal[1], bal[0]], 0.6);
       }
     }
@@ -1772,7 +1781,8 @@ const Lifts = {
     // that flare outwards from the crossarm, two thin posts and knee brackets under the beam ends.
     const head = (M, Hh, key = 'galv') => {
       const xr = T.gauge + ext, yA = Hh + 0.8;                                                 // rope x, crossarm top
-      this._box(parts, key, M, (xr + 0.4) * 2, 1.2, 1.3, 0, Hh + 0.2, 0);                     // crossarm
+      const xa = xr + (this._frameSide(T, ext) < 0 ? -0.2 : 0.4);                              // it ends at the wheel frames
+      this._box(parts, key, M, xa * 2, 1.2, 1.3, 0, Hh + 0.2, 0);                              // crossarm
       this._cyl(parts, key, M, 1.1, 1.1, 2.2, 0, Hh - 0.9, 0, 16);                             // head cap on the tube
       const ropeUp = Hh + (ropeTop - H);                                                       // rope height in this frame
       if (T.saddles) {
@@ -1863,7 +1873,7 @@ const Lifts = {
     } else if ((style === 'lattice' && !T.saddles) || style === 'tube') {
       this._footing(parts, FS, 5, 5, 0, 0, 0, 1.0);
     }
-    if ((p.ypair && p.type !== 'twin') || style === 'mgd' || (style === 'lattice' && !surface)) {
+    if (p.ypair || style === 'mgd' || (style === 'lattice' && !surface)) {
       // brackets from the crossarm ends out to the walkways beside the sheave trains
       for (const sgn of surface ? [-1] : [1, -1]) {
         const w = t.walk;
@@ -3285,7 +3295,7 @@ const Lifts = {
       this._battery(parts, FL, l, t);
       const st = P.prof[t.i].ypair ? P.prof[t.i].type : this.pylonType(l, P.prof[t.i]);
       t.walk = null;
-      if (['mgd', 'y', 'twin', 'lattice'].includes(st) && T.kind !== 'surface') this._walkway(parts, FL, l, t, st === 'twin');
+      if (['mgd', 'y', 'twin', 'lattice'].includes(st) && T.kind !== 'surface') this._walkway(parts, FL, l, t);
     }
     for (let i = 1; i < prof.length - 1; i++) this.pylon(parts, l, P, i, rotY, FL);
     this._loopWheels = [];

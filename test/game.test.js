@@ -133,3 +133,50 @@ test('a run has the colour of its ground, also after terraforming', () => {
   boot(copy(Game.serialize()));
   check();
 });
+
+test('hangers and cabins pass every pylon without touching it', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), ray = new THREE.Ray(), hits = new Set();
+  // side: half the carrier's width; tube and top: how far below the rope the hanger's outer part ends and the carrier begins
+  const cars = { chair2: [0.8, 1.4, 2.6], chair4: [1.3, 1.4, 2.6], cabin6: [0.85, 0.8, 1.75], gondola: [0.95, 0.85, 1.85], gondola10: [1.1, 1, 2.15] };
+  for (const [type, [side, tube, top]] of Object.entries({ chair2: cars.chair2, chair4: cars.chair4, gondola6: cars.cabin6, gondola: cars.gondola, gondola10: cars.gondola10 })) {
+    let plan = null;
+    for (let a = 0; a < 6.28; a += 0.2) {
+      const x = n.x + Math.cos(a) * 1100, z = n.z + Math.sin(a) * 1100;
+      if (!Terrain.inside(x, z)) continue;
+      const p = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x, z });
+      if (p.ok && (!plan || p.vert > plan.vert)) plan = p;
+    }
+    assert.ok(plan, `no line for a ${type}`);
+    const l = Net.buildLift(plan);
+    const towers = l.profileP.prof.slice(1, -1).map(({ s, y }) => ({ s, h: y - l.profileP.ground(s) })), mid = towers.length >> 1;
+    for (const style of l.T.pylons) for (const mode of ['support', 'hold', 'both']) {
+      l.opt.pylon = style;                                      // Y and twin pylons are chosen per pylon: the middle one
+      l.customTowers = towers.map((w, i) => ({ ...w, mode, type: i === mid ? style : undefined }));
+      Net.rebuildLift(l); l.vis.updateMatrixWorld(true);
+      const at = (t, s, x, down) => new THREE.Vector3(l.a.x + l.dir.ux * s + l.dir.uz * x, t.yAt(s) - down, l.a.z + l.dir.uz * s - l.dir.ux * x);
+      const t = l.profileP.trains.find((x) => x.s0 < towers[mid].s + 25 && x.s1 > towers[mid].s - 25), tris = [];
+      for (const m of l.vis.children) {                         // the pylon's own triangles, near the rope
+        if (!m.isMesh || m.isInstancedMesh || m.geometry.index) continue;
+        const P = m.geometry.attributes.position, near = (v) => { const s = (v.x - l.a.x) * l.dir.ux + (v.z - l.a.z) * l.dir.uz; return s > t.s0 - 6 && s < t.s1 + 6; };
+        for (let i = 0; i < P.count; i += 3) {
+          const tri = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k));
+          if (tri.some(near)) tris.push(tri);
+        }
+      }
+      assert.ok(tris.length > 100, `${type}/${style}: no pylon found`);
+      for (const sgn of [-1, 1]) for (const [what, out, down] of [
+        ['hanger', 0.76, 1.1], ['hanger', 0.9, tube * 2.5], ['hanger', 1.04, tube * 2.5],
+        ['carrier', -side * 2.5, top * 2.5], ['carrier', 0, top * 2.5], ['carrier', side * 2.5, top * 2.5]])
+        for (let s = t.s0 - 2; s < t.s1 + 2; s += 2) {
+          const p = at(t, s, sgn * (l.T.gauge + out), down), q = at(t, s + 2, sgn * (l.T.gauge + out), down), len = p.distanceTo(q), hit = new THREE.Vector3();
+          ray.set(p, q.sub(p).normalize());
+          if (tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(p) <= len)) hits.add(`${type}/${style}: ${what} at ${out}, train ${t.mode}`);
+        }
+    }
+    Net.remove(l);
+  }
+  assert.deepEqual([...hits], []);
+});
