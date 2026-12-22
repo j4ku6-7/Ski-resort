@@ -23,7 +23,9 @@ fs.mkdirSync(SAVES, { recursive: true });
 
 const file = (id) => path.join(SAVES, id + '.json');
 function load(id) {
-  try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch { return null; }
+  let text;
+  try { text = fs.readFileSync(file(id), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  return JSON.parse(text);              // a damaged file is an error, not an unknown player: it must not be overwritten
 }
 function store(id, doc) {
   const tmp = file(id) + '.tmp';
@@ -54,7 +56,12 @@ async function api(req, res, parts, url) {
   const [id, resort] = parts;
   if (!ID_RE.test(id || '')) return send(res, 400, { error: 'bad player id' });
   if (resort !== undefined && !/^[a-z0-9_-]{1,40}$/.test(resort)) return send(res, 400, { error: 'bad resort' });
-  const doc = load(id);
+  let body;
+  if (resort !== undefined && (req.method === 'PUT' || req.method === 'POST')) {
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (!body || !body.save || typeof body.save !== 'object') return send(res, 400, { error: 'missing save' });
+  }
+  const doc = load(id);                 // no await from here to store(): parallel uploads would drop each other's resorts
   if (req.method === 'GET' && resort === undefined) {
     if (!doc) return send(res, 404, { error: 'no such player' });
     return send(res, 200, doc);
@@ -67,9 +74,6 @@ async function api(req, res, parts, url) {
   const cur = doc && doc.resorts[resort];
   const at = cur ? cur.updatedAt : null;
   if (req.method === 'PUT' || req.method === 'POST') {
-    let body;
-    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
-    if (!body || typeof body.save !== 'object') return send(res, 400, { error: 'missing save' });
     if (!body.force && (body.base || null) !== at) return send(res, 409, { error: 'changed elsewhere', updatedAt: at });
     const d = doc || { id, created: new Date().toISOString(), resorts: {} };
     const updatedAt = Math.max(Date.now(), (at || 0) + 1);
@@ -99,16 +103,17 @@ function serveStatic(res, rel) {
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
+  let url, parts;
+  try { url = new URL(req.url, 'http://x'); parts = decodeURIComponent(url.pathname).split('/').filter(Boolean); }
+  catch { return send(res, 400, { error: 'bad address' }); }
   if (req.method === 'OPTIONS') {
     res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE',
       'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' });
     return res.end();
   }
-  const parts = decodeURIComponent(url.pathname).split('/').filter(Boolean);
   if (parts[0] === 'api') {
     if (parts[1] === 'ping') return send(res, 200, { ok: true });
-    if (parts[1] === 'players') return api(req, res, parts.slice(2), url).catch((e) => send(res, 500, { error: String(e) }));
+    if (parts[1] === 'players') return api(req, res, parts.slice(2), url).catch((e) => { console.error(`Player ${parts[2]}: ${e}`); send(res, 500, { error: 'server error' }); });
     return send(res, 404, { error: 'not found' });
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain');

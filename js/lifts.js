@@ -2498,12 +2498,8 @@ const Lifts = {
     return { hw: (w / 2) * carScale(m), depth: this.hangOf(T) };
   },
   // Detachable carriers spend the night in the bottom station, are launched one by one in the morning
-  // and taken off again at closing. The fleet is what the rope carries when full.
+  // and taken off again at closing.
   detachable(T) { return T.kind === 'aerial' && T.station3d !== 'fixed'; },
-  fleetOf(l) {
-    const loop = l.upPath && l.downPath ? l.upPath.length + l.downPath.length : 2 * l.len;
-    return Math.max(1, Math.ceil(loop / (this.speed(l) * this.interval(l))));
-  },
   // how far a lift's carriers reach below the rope, as drawn (metres)
   hangOf(T) { return (T.hang || 1) * carScale(T.model); },
   // the rope's height at the stations (lower than on the line where the carriers are drawn near real size)

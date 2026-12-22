@@ -871,7 +871,6 @@ const Net = {
 
   // Player joins a station (or a restaurant: footpathPlanAt) to a lodge, another station, a restaurant or a
   // point on a piste with a footpath (free).
-  footpathPlan(l, end, t) { return this.footpathPlanAt(l[end], t); },
   footpathPlanAt(n, t) {
     if (!t || !(t.node || t.junction)) return { ok: false, msg: 'Point at a lodge, a lift station or a piste' };
     if (t.node === n) return { ok: false, msg: 'That is this place itself' };
@@ -1225,6 +1224,7 @@ const Net = {
     node.lifts = [];
     low.b = up.b; up.b.lifts.push(low);
     low.len = plan.len; low.vert = plan.vert; low.customTowers = null;
+    low.cost = Math.max(low.cost, Math.min(low.cost + up.cost, plan.build));   // both sections' value, never more than a new lift
     if (!this.lineOf(low).some((x) => x !== low)) low.line = null;
     this.rebuildLift(low);
     const nextUp = Lifts.partnerAbove(low);
@@ -1642,7 +1642,7 @@ const Game = {
   // mountain tops get more of it than the valley
   windAt(y) {
     const w = this.weather || { wind: 10, phase: 0 }, h = this.time / 3600;
-    const day = 0.75 + 0.3 * Math.sin(((h - 9) / 7) * Math.PI + w.phase) + 0.12 * Math.sin(h * 5.3 + w.phase * 3);
+    const day = 0.75 + 0.3 * Math.sin(((h - 9) / 7) * Math.PI) + 0.12 * Math.sin(h * 5.3 + w.phase * 3);
     const base = Net.nodes.filter((n) => n.base).reduce((m, n) => Math.min(m, n.y), Infinity);
     return w.wind * day * (1 + 0.9 * Math.max(0, (y - (isFinite(base) ? base : y)) / 1500));
   },
@@ -2049,7 +2049,6 @@ const Game = {
     for (const h of hubs) for (const l of h.lifts) if (l.b === h && this.canRideDown(l)) out.push({ kind: 'down', lift: l, a: h, b: l.a });
     return out;
   },
-  foodTime(skill) { return this.routeTime(skill, 'food'); },
   // Travel edges for one skill level: [from, to, seconds] for skiing (only runs they can ski), lifts
   // (queue + ride), rides down and footpaths. Refreshed every few game minutes, since queues change.
   travelEdges(skill) {
@@ -2165,7 +2164,6 @@ const Game = {
   },
   // A hungry guest's best next step towards food: the option whose travel time plus the remaining
   // time to food from where it ends is lowest. null if no food can be reached from here.
-  towardFood(s, opts) { return this.toward(s, opts, 'food'); },
   toward(s, opts, goal) {
     const dist = this.routeTime(s.skill, goal);
     let best = null, bt = Infinity;
@@ -2563,6 +2561,8 @@ const Game = {
   serialize() {
     return {
       v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver ? DAY_END : this.time,
+      guests: SKILL.map((_, k) => this.skiers.filter((s) => s.skill === k && s.state !== 'gone')     // on the mountain now: [count, happiness, runs done, runs wanted]
+        .reduce((a, s) => [a[0] + 1, a[1] + s.happy, a[2] + s.done, a[3] + s.want], [0, 0, 0, 0])),
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather,
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       wheelLoad: 1,                                  // sheave counts follow the spans' load
@@ -2570,10 +2570,10 @@ const Game = {
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
       bases: Net.nodes.filter((n) => n.base).map((n) => ({ id: n.id, name: n.name })),
-      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined,
+      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined, cost: l.cost,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
-      runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, gradeDeg: r.gradeDeg, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined })),
+      runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, gradeDeg: r.gradeDeg, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
       trees: Terrain.treeMask(),
       earthworks: this.earthworks,
     };
@@ -2596,6 +2596,7 @@ const Game = {
       plan.oldTrack = l.oldTrack || (!d.tracks && LIFT_TYPES[l.type].kind === 'surface');
       const built = Net.buildLift(plan, true, l.opt, l.name);
       if (l.awaitTrack) built.awaitTrack = true;
+      if (Number.isFinite(l.cost)) built.cost = l.cost;           // older saves: priced as new
     }
     for (const r of d.runs) {
       const pts = r.points.map((p) => ({ ...p }));
@@ -2607,7 +2608,8 @@ const Game = {
         if (r.gradeDeg) plan.gradeDeg = r.gradeDeg;
         if (r.diff != null) { plan.diff = r.diff; plan.maxG = r.maxG; }
         if (r.piste) plan.piste = r.piste;
-        Net.buildRun(plan, true);
+        const built = Net.buildRun(plan, true);
+        if (Number.isFinite(r.cost)) built.cost = r.cost;
       }
     }
     for (const l of Net.lifts) if (l.line) Net.rebuildLift(l);   // stations need both sections to exist
@@ -2626,6 +2628,10 @@ const Game = {
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
     if (!d.stats || d.stats.repStart == null) this.stats.repStart = this.rep;   // older saves
     this.prevStats = d.prev || null;
+    // the guests who were on the mountain have gone home, as happy as they were (on average, per skill level)
+    (d.guests || []).forEach(([n, happy, done, want], skill) => {
+      for (let i = 0; i < n; i++) this.leave({ skill, happy: happy / n, done: done / n, want: want / n });
+    });
     if (this.time >= DAY_END) this.nextDay();
   },
 
@@ -2880,20 +2886,26 @@ const Game = {
 const Save = {
   key: (k) => 'skiresort.save.' + k,
   get(name) { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } },
-  set(name, v) { try { localStorage.setItem(name, JSON.stringify(v)); } catch { /* storage unavailable */ } },
-  read(k) { return this.get(this.key(k)); },
+  set(name, v) { try { localStorage.setItem(name, JSON.stringify(v)); } catch { return false; } return true; },     // false: storage full or blocked
+  // names from a save end up in the page's HTML: without '<' they can't add anything to it
+  safe(v) { return JSON.parse(JSON.stringify(v).replace(/</g, '‹')); },
+  read(k) { return this.safe(this.get(this.key(k))); },
   // sync bookkeeping per resort: rev counts local writes, pushed = rev the cloud has, syncedAt = cloud version we're based on
   meta(k) { return Object.assign({ rev: 0, pushed: 0, syncedAt: null, savedAt: null }, this.get('skiresort.meta.' + k)); },
   setMeta(k, m) { this.set('skiresort.meta.' + k, m); },
   changed(k) { const m = this.meta(k); m.rev++; m.savedAt = Date.now(); this.setMeta(k, m); return m; },
-  lastWrite: null,
+  lastWrite: null, failed: false,
   write(final) {
     if (!Game.map || Game.over) return;
     const k = Game.map.key;
-    this.set(this.key(k), Game.serialize());
-    this.changed(k);
-    this.lastWrite = Date.now();
-    Cloud.queue(k, final);
+    const failed = !this.set(this.key(k), Game.serialize());
+    if (failed && !this.failed) UI.toast('Your progress could not be saved: this browser\'s storage is full or blocked. Press 💾 Save file to keep it.');
+    this.failed = failed;
+    if (!failed) {
+      this.changed(k);
+      this.lastWrite = Date.now();
+      Cloud.queue(k, final);
+    }
     if (Cloud.onState) Cloud.onState();
   },
   clear(k) {
@@ -2919,13 +2931,24 @@ const Save = {
   // check a loaded file; returns the parsed data or an error message
   parseFile(text) {
     let d;
-    try { d = JSON.parse(text); } catch { return { error: 'That file is not a ski resort save (it is not valid JSON).' }; }
+    try { d = this.safe(JSON.parse(text)); } catch { return { error: 'That file is not a ski resort save (it is not valid JSON).' }; }
     if (!d || d.format !== 'ski-resort-save' || !d.save || !d.resort) return { error: 'That file is not a ski resort save.' };
     if (!window.SKI_MAPS[d.resort]) return { error: `This save is for a resort this version doesn't have (${d.resort}).` };
+    if (!this.fits(d.save, window.SKI_MAPS[d.resort])) return { error: 'This save is damaged or from a newer version of the game, so it was not loaded.' };
     return { data: d };
   },
+  // can this save be rebuilt on this map? Known lift and food types, and every lift and run between places that exist
+  fits(s, map) {
+    if (![s.day, s.money, s.time, s.rep].every(Number.isFinite) || ![s.nodes, s.bases, s.lifts, s.runs].every(Array.isArray)) return false;
+    const names = new Set(map.places.filter((p) => p.kind === 'base' || p.kind === 'village').map((p) => p.name));
+    const ids = new Set([...s.nodes, ...s.bases.filter((b) => b && names.has(b.name))].map((n) => n && n.id));
+    const ends = (e) => e && ids.has(e.a) && ids.has(e.b);
+    return s.nodes.every((n) => n && Number.isFinite(n.x) && Number.isFinite(n.z) && (!n.food || Object.hasOwn(FOOD_TYPES, n.food.type))) &&
+      s.lifts.every((l) => ends(l) && Object.hasOwn(LIFT_TYPES, LIFT_ALIASES[l.type] || l.type)) &&
+      s.runs.every((r) => ends(r) && Array.isArray(r.points) && r.points.length > 1);
+  },
   importData(d) {
-    this.set(this.key(d.resort), d.save);
+    if (!this.set(this.key(d.resort), d.save)) return;      // the game's next save reports it
     if (d.best) this.record(d.resort, d.best.days);
     const m = this.changed(d.resort); m.force = true; this.setMeta(d.resort, m);   // an imported file wins over the cloud copy
     Cloud.queue(d.resort, true);
@@ -2998,12 +3021,12 @@ const Cloud = {
     const r = await fetch(this.url(id), { cache: 'no-store' });
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('server error ' + r.status);
-    return r.json();
+    return Save.safe(await r.json());
   },
 
   // take the cloud copy of one resort into this browser
   take(k, c) {
-    Save.set(Save.key(k), c.save);
+    if (!Save.set(Save.key(k), c.save)) return;      // not stored: don't call it synced
     if (c.best) Save.record(k, c.best.days);
     const m = Save.meta(k); m.pushed = m.rev; m.syncedAt = c.updatedAt; m.savedAt = c.savedAt; delete m.force;
     Save.setMeta(k, m); delete this.blocked[k];

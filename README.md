@@ -29,7 +29,7 @@ Each map has its own treeline (about 1 550 m in the Tatras, 1 850–2 100 m in t
 The terrain is real elevation data (AWS Terrain Tiles), sampled every 10 m and baked into `data/<resort>.js` by `tools/fetch_dem.py`. Saves made when the maps had 20 m cells load as before: the forest is laid out on the same 20 m grid, so felled trees stay felled. Where a hand-placed pylon line now touches a bump the old map smoothed over, those pylons are raised by up to 4 m, free of charge.
 
 ## Saving and playing on another computer
-Progress saves automatically in your browser every 20 seconds, after every change you build, at the end of each day and when you close the tab. The top bar shows when it last saved.
+Progress saves automatically in your browser every 20 seconds, after every change you build, at the end of each day and when you close the tab. The top bar shows when it last saved. Guests on the mountain are not kept: when you load a save made during the day, they have gone home, as happy as they were.
 
 ### Player ID and the save server
 With the save server running, progress is also stored on the server under your **player ID**, so you can continue on any computer that can reach it.
@@ -48,6 +48,9 @@ To move a save without the server:
 1. In the game, press **💾 Save file**. A small `.json` file goes to your downloads.
 2. Copy the game folder and that file to the other computer, for example on a USB stick or by cloning this repository.
 3. Open `index.html` there, click **📂 Import save file** in the menu, and pick the file.
+
+## Tests
+`node --test` checks the save server, and loads and saves a real resort without a browser.
 
 ## Weather
 Every day has its weather, shown in the top bar (hover it for details and tomorrow's forecast); it comes in spells, so a snowy day is often followed by more.

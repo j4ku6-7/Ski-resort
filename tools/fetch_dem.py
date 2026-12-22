@@ -239,14 +239,8 @@ def tile_xy(lat, lon, z):
 
 
 def get_tile(z, x, y):
-    os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, f"{z}_{x}_{y}.png")
-    if not os.path.exists(path):
-        url = TILE_URL.format(z=z, x=x, y=y)
-        req = urllib.request.Request(url, headers={"User-Agent": "ski-resort-dem-fetch"})
-        with urllib.request.urlopen(req, timeout=30) as r, open(path, "wb") as f:
-            f.write(r.read())
-    a = np.asarray(Image.open(path).convert("RGB"), dtype=np.float64)
+    raw = fetch(TILE_URL.format(z=z, x=x, y=y), f"{z}_{x}_{y}.png")
+    a = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), dtype=np.float64)
     return a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
 
 

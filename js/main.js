@@ -309,9 +309,9 @@ const App = {
       ok: ' · ☁ synced', saving: ' · ☁ saving…', checking: '', off: '',
       offline: ' · ☁ offline', conflict: ' · ☁ not synced',
     }[Cloud.state] || '';
-    el.textContent = local + c;
-    el.classList.toggle('warn', Cloud.state === 'conflict' || Cloud.state === 'offline');
-    el.title = {
+    el.textContent = Save.failed ? '⚠ Not saved' : local + c;
+    el.classList.toggle('warn', Save.failed || Cloud.state === 'conflict' || Cloud.state === 'offline');
+    el.title = Save.failed ? 'This browser\'s storage is full or blocked. Press 💾 Save file to keep your progress.' : {
       ok: `Saved in this browser and on the save server under player ID ${Cloud.pretty(Cloud.id())}.`,
       saving: 'Uploading to the save server…',
       offline: "Saved in this browser. The save server can't be reached; it's uploaded once it's back.",
@@ -336,7 +336,17 @@ const App = {
         (existing ? `<p class="danger">This replaces your current ${name} save (day ${existing.day}, ${money(existing.money)}).</p>` : '') +
         `<div class="btns"><button id="import-ok">${existing ? 'Replace and load' : 'Load this save'}</button><button id="import-cancel" class="ghost">Cancel</button></div>`;
       $('#import-cancel').onclick = () => { box.hidden = true; };
-      $('#import-ok').onclick = () => { Save.importData(d); box.hidden = true; this.start(d.resort, Save.read(d.resort)); };
+      $('#import-ok').onclick = () => {
+        // start first: the current save is only replaced once the new one has loaded
+        try { this.start(d.resort, s); } catch (e) {
+          console.error(e);
+          $('#hud').hidden = true; $('#menu').hidden = false;
+          box.innerHTML = '<p class="danger">This save could not be loaded. Your own progress is unchanged.</p><div class="btns"><button id="import-reload">Back to the menu</button></div>';
+          $('#import-reload').onclick = () => location.reload();
+          return;
+        }
+        Save.importData(d); box.hidden = true;
+      };
     };
   },
 
@@ -1997,7 +2007,7 @@ const App = {
   bindLiftPanel() {
     const L = () => this.panelLift;
     $('#lp-close').onclick = () => this.closeLiftPanel();
-    $('#lp-name').oninput = (e) => { if (L()) Net.rename(L(), e.target.value.slice(0, 24) || L().name); };
+    $('#lp-name').oninput = (e) => { if (L()) Net.rename(L(), e.target.value.slice(0, 24).replace(/</g, '‹') || L().name); };
     $('#lp-name').onchange = () => Save.write();
     $('#lp-speed').oninput = (e) => { L().opt.speed = e.target.value / 100; Net.syncLine(L()); this.refreshLiftPanel(); };
     $('#lp-density').oninput = (e) => { L().opt.density = e.target.value / 100; Net.syncLine(L()); this.refreshLiftPanel(); };
