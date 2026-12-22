@@ -180,3 +180,41 @@ test('hangers and cabins pass every pylon without touching it', () => {
   }
   assert.deepEqual([...hits], []);
 });
+
+test('Poma poles pass the pylons without touching them', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), ray = new THREE.Ray(), hit = new THREE.Vector3(), hits = new Set();
+  for (const type of ['poma', 'poma2']) {
+    let plan = null;
+    for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.2) plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 500, z: n.z + Math.sin(a) * 500 });
+    assert.ok(plan.ok, `no line for a ${type}`);
+    const l = Net.buildLift(plan); l.vis.updateMatrixWorld(true);
+    const posts = l.profileP.prof.slice(1, -1).map((p) => p.s), tris = [];
+    const sOf = (v) => (v.x - l.a.x) * l.dir.ux + (v.z - l.a.z) * l.dir.uz;
+    for (const m of l.vis.children) {
+      if (!m.isMesh || m.isInstancedMesh || m.geometry.index) continue;
+      const P = m.geometry.attributes.position;
+      for (let i = 0; i < P.count; i += 3) {
+        const tri = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k)), s = sOf(tri[0]);
+        if (posts.some((p) => Math.abs(p - s) < 4)) tris.push(tri);
+      }
+    }
+    assert.ok(tris.length > 100);
+    // the arm bows out to its own right-hand side past the wheels, then the pole hangs in line with the rope
+    for (const [name, rope, turn, slant] of [['up', l.ropeUp, 1, 0.8], ['up 2', l.ropeUp2, 1, 0.8], ['down', l.downPath, -1, 0], ['down 2', l.downPath2, -1, 0]]) if (rope)
+      for (const [out, down] of [[0.4, 0.6], [0.4, 1.1], [0.4, 1.6], [0, 2.2], [0, 2.7], [0, 3.2]]) {
+        const at = (d) => { const p = rope.at(d, {}), b = down * slant; return new THREE.Vector3(p.x + l.dir.uz * out * turn - l.dir.ux * b, p.y - down, p.z - l.dir.ux * out * turn - l.dir.uz * b); };
+        for (let d = 0; d + 1 < rope.length; d++) {
+          const p = at(d), s = sOf(p);
+          if (!posts.some((x) => Math.abs(x - s) < 5)) continue;
+          const q = at(d + 1), len = p.distanceTo(q);
+          ray.set(p, q.sub(p).normalize());
+          if (tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(p) <= len)) hits.add(`${type} ${name}: ${out} beside, ${down} below the rope`);
+        }
+      }
+    Net.remove(l);
+  }
+  assert.deepEqual([...hits], []);
+});

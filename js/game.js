@@ -68,6 +68,7 @@ const WEATHER = {
            next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
 };
 const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
+const DOWN = new THREE.Vector3(0, -1, 0);
 const PEOPLE = 3;                       // people drawn 3x real size (1.7 m -> about 5 m), so they show on the map
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
 
@@ -2840,18 +2841,30 @@ const Game = {
         Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
-        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? 0.8 : 0.56) * CS;   // where the rod comes out of the spring box
+        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? POMA_POLE : 0.56) * CS;   // where the rod comes out of the spring box
         const hang = (p, q, lenY) => {
           putCar(T.model, p.x, p.y, p.z, q);
           const top = p.y - box, len = Math.max(0.4, top - lenY);
           putCar('surfRod', p.x, top, p.z, q, len / CS);
           putCar(end, p.x, top - len, p.z, q);
         };
+        // a Poma pulls: the rider at d along the rope trails behind the clamp, the pole slanting down from it
+        // between their legs to the platter behind them (upright only where the rope starts and ends)
+        const pull = (rope, d) => {
+          const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * CS;
+          const x = p.x - (p.dx / h) * back, z = p.z - (p.dz / h) * back, y = Terrain.height(p.x, p.z) + 0.75 * CS;
+          const g = rope.at(d + Math.max(0, Math.min(0.8 * (p.y - y), d * 0.6, rope.length - d)), TMP);
+          const v = this._tv.set(x - g.x, y - g.y, z - g.z), len = Math.max(box + 0.4, v.length()); v.normalize();
+          const tx = g.x + v.x * box, ty = g.y + v.y * box, tz = g.z + v.z * box;
+          const q = this._qt.copy(l.quat).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(l.quat).invert())));
+          putCar(T.model, g.x, g.y, g.z, q);
+          putCar('surfRod', tx, ty, tz, q, (len - box) / CS);
+          putCar(end, x, y, z, l.quat);
+        };
         if (T.model === 'poma') {                    // only the platters in use are on the rope
           const k = Lr / (L || 1);
           for (const c of l.carriers) c.riders.forEach((s, j) => {
-            const p = (j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp).at(c.d * k, TMP);
-            hang(p, l.quat, Terrain.height(p.x, p.z) + 0.8 * CS);
+            pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, c.d * k);
           });
           for (const r of Lifts.pomaReturning(l)) { const p = (r.line && l.downPath2 ? l.downPath2 : l.downPath).at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); }
         } else for (let d = (l.dist % sp); d < Lr; d += sp) {

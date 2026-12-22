@@ -149,6 +149,7 @@ const LIFT_ALIASES = { chair: 'chair4' };   // saves from before the lift overha
 const POMA_RISE = 3;                         // a Poma's return rope runs this much higher on its pylons
 // a Poma pylon's wheels: radius, half the spacing along the rope, and how far each one deflects it
 const POMA_WHEEL = { R: 0.85, d: 1.15, e: 0.3 };
+const POMA_POLE = 1.33;                      // from a platter's clamp to the bottom of its spring housing (before the CS scale)
 const POMA_STATION_H = 7;                    // rope height at a Poma station (the photos' stations are low)
 const POMA_RELAX = 35;                       // near a station the rope may come down to it
 const CS = 2.5;                             // carriers drawn 2.5x real size so they read at map scale
@@ -1243,8 +1244,9 @@ const Lifts = {
       box(w + 0.02, 0.28, d + 0.02, 0, bot + 0.3, 0, 0x2c3a4e);                             // dark lower band
       box(w * 0.95, 0.12, d * 0.95, 0, bot - 0.1, 0, 0x3a3f46);                              // skirt
     } else if (model === 'poma') {
-      // after photos: a small clamp on the rope, a hooked arm curling round beside it, and a slim painted
-      // tube (the spring housing the rod reels out of). Its bottom is at -0.8 (the game hangs the rod there).
+      // after photos: a small clamp on the rope, an arm that bows out beside it (+x) far enough down to pass the
+      // pylons' wheels, and a slim painted tube (the spring housing the rod reels out of). Its bottom is at
+      // -POMA_POLE (the game hangs the rod there).
       const seg = (p1, p2, r, c) => {
         const d = new THREE.Vector3(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]), L = d.length();
         const g = new THREE.CylinderGeometry(r, r, L, 6);
@@ -1252,10 +1254,10 @@ const Lifts = {
         part(g, c, (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, (p1[2] + p2[2]) / 2);
       };
       box(0.06, 0.06, 0.2, 0, -0.01, 0, DARK);                                  // clamp
-      const hook = [[0, -0.03, 0], [0.08, -0.07, 0], [0.115, -0.17, 0], [0.085, -0.27, 0], [0, -0.31, 0]];
+      const hook = [[0, -0.03, 0], [0.1, -0.06, 0], [0.16, -0.15, 0], [0.16, -0.68, 0], [0.1, -0.8, 0], [0, -0.86, 0]];
       for (let k = 0; k + 1 < hook.length; k++) seg(hook[k], hook[k + 1], 0.018, METAL);
-      const tube = new THREE.CylinderGeometry(0.042, 0.042, 0.46, 8); part(tube, PAINT, 0, -0.55, 0);   // spring housing
-      for (const y of [-0.32, -0.79]) part(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 8), DARK, 0, y, 0);
+      const tube = new THREE.CylinderGeometry(0.042, 0.042, 0.46, 8); part(tube, PAINT, 0, -1.09, 0);   // spring housing
+      for (const y of [-0.86, -POMA_POLE + 0.01]) part(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 8), DARK, 0, y, 0);
     } else if (model === 'tbar') {
       // surface lifts come in three pieces: the spring box clamped to the rope (this), a rod that the
       // game stretches down to the rider (surfRod) and the T or platter at its end (tbarEnd / pomaEnd)
@@ -1349,7 +1351,7 @@ const Lifts = {
   _pomaDrive(parts, F, o, lines, H, T) {
     const zc = o * 2, zF = zc - o * 9;                          // bullwheel centre; the frame's line end
     for (const [cx, r, xu] of lines) {
-      const side = Math.sign(xu - cx) || -1, xc = xu + side * 1.1;    // columns just outboard of the uphill rope
+      const side = Math.sign(xu - cx) || -1, xc = xu + side * 2.2, xm = xu + side * 1.35;    // columns and magazine beside the uphill rope, clear of the riders
       // the drive at the back
       this._box(parts, 'concrete', F, 2.2, 1.2, 2.2, cx, -0.5, zc);
       this._box(parts, 'galv', F, 0.7, H - 0.5, 0.7, cx, (H - 0.5) / 2, zc);
@@ -1367,17 +1369,17 @@ const Lifts = {
       this._box(parts, 'galv', F, 0.4, 0.4, Math.abs(zF - zA) + 0.5, xu, hb, (zA + zF) / 2);
       this._strut(parts, 'galv', F, [xc, hb, zA], [cx, H + 0.4, zc], 0.25);                       // tied to the drive
       const yr = H - 0.7;
-      this._box(parts, 'dark', F, 0.16, 0.18, Math.abs(zF - zA) - 0.4, xu + side * 0.35, yr, (zA + zF) / 2);   // the rail
+      this._box(parts, 'dark', F, 0.16, 0.18, Math.abs(zF - zA) - 0.4, xm, yr, (zA + zF) / 2);   // the rail
       for (let k = 0, zz = zA - o * 0.6; o * (zz - zF) > 0.5; k++, zz -= o * 0.32) {               // stored poles
         const yb = 1.1 + 0.12 * (k % 3);
-        this._strut(parts, 'galv', F, [xu + side * 0.35, yr, zz], [xu + side * 0.35, yb, zz], 0.05);
-        const d = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12); d.rotateX(Math.PI / 2); d.translate(xu + side * 0.35, yb - 0.15, zz); parts.add('platter', d, F);
+        this._strut(parts, 'galv', F, [xm, yr, zz], [xm, yb, zz], 0.05);
+        const d = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12); d.rotateX(Math.PI / 2); d.translate(xm, yb - 0.15, zz); parts.add('platter', d, F);
       }
       // the guide wheel at the line end (the rope runs under it), and the launch rail down to the mat
       this._strut(parts, 'galv', F, [xu, hb, zF], [xu, H + 0.9, zF - o * 0.4], 0.2);
       this._spokedWheel(parts, F, [xu, H + 0.85, zF - o * 0.4], 0.85, 'x', undefined, -1);   // over the uphill rope
-      this._strut(parts, 'galv', F, [xu + side * 0.35, yr, zF], [xu + side * 0.35, 0.9, zF - o * 3.2], 0.2);
-      this._strut(parts, 'galv', F, [xu + side * 0.75, yr - 0.5, zF], [xu + side * 0.75, 0.6, zF - o * 2.6], 0.12);
+      this._strut(parts, 'galv', F, [xm, yr, zF], [xm, 0.9, zF - o * 3.2], 0.2);
+      this._strut(parts, 'galv', F, [xm + side * 0.4, yr - 0.5, zF], [xm + side * 0.4, 0.6, zF - o * 2.6], 0.12);
       // the other side of the bullwheel, where the platters come home: a post with an arm over the return
       // rope and a guide wheel on it, so the return rope too runs in level under a wheel to the bullwheel
       const xd = 2 * cx - xu, sd = Math.sign(xd - cx) || 1, xp = xd + sd * 1.1;
@@ -1434,9 +1436,9 @@ const Lifts = {
     const z0 = -o * from, z1 = -o * (from + 10);               // the first metres of the line, beyond the station
     for (const x of ups) {
       this._box(parts, drive ? 'rubber' : 'grate', F, 2.4, 0.12, 10, x, 0.05, (z0 + z1) / 2);
-      if (drive) {                                             // start gate: two posts and a striped bar
+      if (drive) {                                             // start gate: two posts, and a striped bar swung open along the track
         for (const sx of [-1, 1]) this._box(parts, 'dark', F, 0.15, 1.4, 0.15, x + sx * 1.4, 0.7, z0 - o * 1.5);
-        for (let k = 0; k < 6; k++) this._box(parts, k % 2 ? 'dark' : 'edge', F, 0.47, 0.14, 0.14, x - 1.17 + k * 0.47, 1.35, z0 - o * 1.5);
+        for (let k = 0; k < 6; k++) this._box(parts, k % 2 ? 'dark' : 'edge', F, 0.14, 0.14, 0.47, x + 1.4, 1.35, z0 - o * (1.73 + k * 0.47));
       }
     }
     for (const sx of [-1, 1]) {                                 // corridor fences
@@ -2388,7 +2390,7 @@ const Lifts = {
     this._box(parts, 'edge', F, 0.7, 0.85, 0.06, 0, yB - 1.6, -(rt + 0.05));                 // number plate
     this._cyl(parts, 'pad', F, rb + 0.3, rb + 0.3, 2.4, 0, 0, 0, 16);
     const hang = (rx, wheels, ry, dir) => {               // post from the beam beside the rope down to its wheel(s)
-      const sx = Math.sign(rx) || 1, px = rx + sx * 0.5;
+      const px = rx - dir * 0.5;                          // the side the platters' arms don't pass
       const mid = wheels.reduce((m, w) => ({ y: m.y + w.y / wheels.length, z: m.z + w.z / wheels.length }), { y: 0, z: 0 });
       this._box(parts, 'galv', F, 0.28, yB - mid.y, 0.28, px, (yB + mid.y) / 2, mid.z);
       if (wheels.length > 1) this._strut(parts, 'galv', F, [px, wheels[0].y, wheels[0].z], [px, wheels[1].y, wheels[1].z], 0.16);   // rocker
@@ -2396,13 +2398,11 @@ const Lifts = {
         this._spokedWheel(parts, F, [rx, w.y, w.z], R, 'x', undefined, dir * (w.y > ry ? -1 : 1));
         this._strut(parts, 'dark', F, [rx, w.y, w.z], [px, w.y, w.z], 0.12);
       }
-      // rope catcher: a frame round the wheels, open at the rope
+      // guard frame beside the wheels
       const z0 = Math.min(...wheels.map((w) => w.z)) - R - 0.35, z1 = Math.max(...wheels.map((w) => w.z)) + R + 0.35;
-      const yl = Math.min(...wheels.map((w) => w.y)) - R - 0.35, xo = rx - sx * 0.45;
+      const yl = Math.min(...wheels.map((w) => w.y)) - R - 0.35;
       for (const zz of [z0, z1]) this._tube(parts, 'galv', F, [px, yl, zz], [px, mid.y + 0.3, zz], 0.05);
       this._tube(parts, 'galv', F, [px, yl, z0], [px, yl, z1], 0.05);
-      for (const zz of [z0, z1]) this._tube(parts, 'galv', F, [px, yl, zz], [xo, yl, zz], 0.05);
-      for (const zz of [z0, z1]) this._tube(parts, 'galv', F, [xo, yl, zz], [xo, yl + 0.7, zz], 0.05);
     };
     for (const rx of ups) hang(rx, wU, yU, 1);            // both uphill lines run along +z
     if (wD) for (const rx of rets) hang(rx, wD, yD, -1);
@@ -2423,7 +2423,7 @@ const Lifts = {
   // Bracket from the mast out to the rope at (rx, ry), like the sketch: a top beam, a diagonal under it
   // and a vertical, then a post down outboard of the rope to the wheels (`wheels`, from pomaWheels, in
   // this frame): on a standard pylon two big spoked wheels on a rocker along the rope, the rope over the
-  // lower and under the upper; on a terrain pylon one wheel holding it down. U-shaped rope catchers
+  // lower and under the upper; on a terrain pylon one wheel holding it down. Hooked rope catchers
   // before and after, and (platform) a grated platform with a railing.
   _pomaBracket(parts, F, rx, ry, wheels, platform, dir = 1) {
     const sx = Math.sign(rx) || 1, R = POMA_WHEEL.R, px = rx + sx * 0.55;
@@ -2440,8 +2440,8 @@ const Lifts = {
     }
     const zc = wheels.length > 1 ? POMA_WHEEL.d + R + 0.5 : R + 0.9;
     for (const zz of [mid.z - zc, mid.z + zc]) {                                                   // rope catchers
-      const pts = [[rx - 0.35, ry + 0.25], [rx - 0.35, ry - 0.65], [rx + 0.35, ry - 0.65], [rx + 0.35, ry + 0.25]];
-      for (let k = 0; k < 3; k++) this._tube(parts, 'galv', F, [pts[k][0], pts[k][1], zz], [pts[k + 1][0], pts[k + 1][1], zz], 0.05);
+      const xo = rx + sx * 0.35, pts = [[xo, ry + 0.25], [xo, ry - 0.65], [rx + sx * 0.14, ry - 0.65]];   // open on the side the arms pass
+      for (let k = 0; k < 2; k++) this._tube(parts, 'galv', F, [pts[k][0], pts[k][1], zz], [pts[k + 1][0], pts[k + 1][1], zz], 0.05);
       this._strut(parts, 'galv', F, [px, ry + 0.25, zz], [rx + sx * 0.35, ry + 0.25, zz], 0.06);
       this._strut(parts, 'galv', F, [px, ry + 0.25, zz], [px, ry + 0.25, mid.z], 0.06);
     }
