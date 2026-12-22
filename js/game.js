@@ -68,7 +68,7 @@ const WEATHER = {
            next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
 };
 const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
-const DOWN = new THREE.Vector3(0, -1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0);
 const PEOPLE = 3;                       // people drawn 3x real size (1.7 m -> about 5 m), so they show on the map
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
 
@@ -1347,7 +1347,7 @@ const Net = {
     this.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); this.group.add(l.vis);
     return { ok: true, charge: p.charge };
   },
-  recolorLift(l, hex) { for (const x of this.lineOf(l)) x.opt.color = hex; },
+  recolorLift(l, hex) { for (const x of this.lineOf(l)) { x.opt.color = hex; if (x.paint) x.paint.color.set(hex); } },
   // carriers ride through the stations of a line, so all its sections run at one speed and spacing
   // (each section of an aerial tramway is its own tramway with its own cabins, so those stay separate)
   sharesSpeed(l) { return l.T.kind !== 'tram' && this.lineOf(l).length > 1; },
@@ -1842,7 +1842,8 @@ const Game = {
     const T = l.T, open = Lifts.running(l), v = Lifts.speed(l), L = l.upPath.length;
     if (!l.downQueue) { l.downQueue = []; l.downCarriers = []; }
     // a Poma's platters: the stock lives at the bottom of the line (a curve pylon launches none)
-    const poma = T.model === 'poma', pool = poma && !atCurve(l) ? l : null;
+    const poma = T.model === 'poma', fixed = Lifts.fixedPlatters(l), pool = poma && !fixed && !atCurve(l) ? l : null;
+    if (fixed && l.fleet) { l.fleet = l.mag = null; l.launch = []; }        // no magazine: a platter comes by every few seconds
     if (pool && !l.launch) l.launch = [];             // rope position at which each platter in use left
     if (pool) { const f = Lifts.pomaFleet(l); if (l.mag == null || l.mag > f) l.mag = f; l.fleet = f; }
     if (!open && !l.carriers.length && !l.downCarriers.length && !(pool && l.launch.length)) {   // stopped
@@ -1896,12 +1897,12 @@ const Game = {
     } else {
       const sp = v * Lifts.interval(l);
       l.dist += v * dt;
-      while (l.dist >= l.nextD) { const c = load(); if (c) c.d = l.dist - l.nextD; l.nextD += sp; }
+      while (l.dist >= l.nextD) { const c = load(); if (c) c.d = l.dist - l.nextD - v * dt; l.nextD += sp; }   // (every carrier moves on by v * dt below)
     }
     for (const c of l.carriers) c.d += v * dt;
     if (pool) {                                        // a platter is back once it has gone all the way round the loop
       const loop = Lifts.pomaLoop(l);
-      while (l.launch.length && l.dist - l.launch[0] >= loop.up + loop.down) { l.launch.shift(); l.mag = Math.min(l.fleet, l.mag + 1); }
+      while (l.launch.length && l.dist - l.launch[0] >= loop.up + loop.down + 2 * loop.turn) { l.launch.shift(); l.mag = Math.min(l.fleet, l.mag + 1); }
     }
     while (l.carriers.length && l.carriers[0].d >= L) {
       const bend = T.bends && Lifts.partnerAbove(l);           // round a curve pylon: still riding
@@ -2759,6 +2760,7 @@ const Game = {
       if (l.planned) continue;
       const T = l.T, L = l.upPath.length, { ux, uz, px, pz } = l.dir, v = Lifts.speed(l);
       col = Lifts.colorOf(l);
+      const body = Lifts.carModel(l);
       if (T.kind === 'tram') {
         // cabin A on the uphill track, cabin B mirrored on the other one; they leave the valley in turn
         // (A on even trips, B on odd ones), so A's phase in its round trip is one or two trips' worth
@@ -2781,7 +2783,7 @@ const Game = {
           const mid = J + (path.length - 2 * J) * (d / L);
           for (let k = 0; k < n; k++, c++) {
             const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, cars[c] || (cars[c] = {}));
-            p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
+            p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
             loads[side].push({ s: p.s, w, half: hc });
           }
         });
@@ -2827,7 +2829,14 @@ const Game = {
           const h = Math.hypot(p.dx, p.dz), along = Math.sign(p.dx * ux + p.dz * uz) || 1;
           p.y -= Lifts.deflect(l, p.side, p.s);
           p.dy -= along * h * sl;
-          putCar(T.model, p.x, p.y, p.z, p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q);
+          // its rollers ride on top of the saddles: lifted where a bend in the track would cut into it
+          let up = 0;
+          for (const u of [-1, -0.5, 0.5, 1]) {
+            const q = this.trackAt(p.path, p.d + u * hc, TMP);
+            up = Math.max(up, q.y - Lifts.deflect(l, p.side, (q.x - l.a.x) * ux + (q.z - l.a.z) * uz) - p.y - (p.dy / h) * u * hc);
+          }
+          p.y += up;
+          putCar(body, p.x, p.y, p.z, p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q);
           putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
         if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
@@ -2843,13 +2852,13 @@ const Game = {
         // it is reeled in, with the T / platter just under the box
         const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? POMA_POLE : 0.56) * CS;   // where the rod comes out of the spring box
         const hang = (p, q, lenY) => {
-          putCar(T.model, p.x, p.y, p.z, q);
+          putCar(body, p.x, p.y, p.z, q);
           const top = p.y - box, len = Math.max(0.4, top - lenY);
           putCar('surfRod', p.x, top, p.z, q, len / CS);
           putCar(end, p.x, top - len, p.z, q);
         };
-        // a Poma pulls: the rider at d along the rope trails behind the clamp, the pole slanting down from it
-        // between their legs to the platter behind them (upright only where the rope starts and ends)
+        // it pulls: the rider at d along the rope trails behind the clamp, the pole slanting down from it
+        // to the platter or T behind them (upright only where the rope starts and ends)
         const pull = (rope, d) => {
           const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * CS;
           const x = p.x - (p.dx / h) * back, z = p.z - (p.dz / h) * back, y = Terrain.height(p.x, p.z) + 0.75 * CS;
@@ -2857,21 +2866,31 @@ const Game = {
           const v = this._tv.set(x - g.x, y - g.y, z - g.z), len = Math.max(box + 0.4, v.length()); v.normalize();
           const tx = g.x + v.x * box, ty = g.y + v.y * box, tz = g.z + v.z * box;
           const q = this._qt.copy(l.quat).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(l.quat).invert())));
-          putCar(T.model, g.x, g.y, g.z, q);
+          putCar(body, g.x, g.y, g.z, q);
           putCar('surfRod', tx, ty, tz, q, (len - box) / CS);
           putCar(end, x, y, z, l.quat);
         };
         if (T.model === 'poma') {                    // only the platters in use are on the rope
           const k = Lr / (L || 1);
-          for (const c of l.carriers) c.riders.forEach((s, j) => {
+          if (Lifts.fixedPlatters(l)) { for (let d = (l.dist % sp); d < (L || 1); d += sp) for (let j = 0; j < T.seats; j++) pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, d * k); }
+          else for (const c of l.carriers) c.riders.forEach((s, j) => {
             pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, c.d * k);
           });
-          for (const r of Lifts.pomaReturning(l)) { const p = (r.line && l.downPath2 ? l.downPath2 : l.downPath).at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); }
+          for (const r of Lifts.pomaReturning(l)) {
+            const second = r.line && l.downPath2, down = second ? l.downPath2 : l.downPath, up = second ? l.ropeUp2 : l.ropeUp, over = r.d - down.length;
+            if (r.d >= 0 && over <= 0) { const p = down.at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); continue; }
+            // round a bullwheel, 2 m past the rope's end: from one rope (A) to the other (B)
+            const top = r.d < 0, e = top ? 1 : -1, t = top ? r.d + 4 + Math.PI * (T.dual ? T.ropes[1] / 2 : T.gauge) : over;
+            const A = (top ? up : down).at(top ? up.length : down.length, this._pa || (this._pa = {})), B = (top ? down : up).at(0, this._pb || (this._pb = {}));
+            const rx = (A.x - B.x) / 2, rz = (A.z - B.z) / 2, R = Math.hypot(rx, rz) || 1, th = clamp((t - 2) / R, 0, Math.PI);
+            const s = Math.min(t, 2) - Math.max(0, t - 2 - Math.PI * R) + R * Math.sin(th), c = Math.cos(th), sn = Math.sin(th);
+            const g = { x: (A.x + B.x) / 2 + rx * c + e * ux * s, y: A.y + (B.y - A.y) * (th / Math.PI), z: (A.z + B.z) / 2 + rz * c + e * uz * s };
+            hang(g, this._qs.setFromAxisAngle(UP, Math.atan2(e * ux * c - (rx / R) * sn, e * uz * c - (rz / R) * sn)), g.y - box - 1.2);
+          }
         } else for (let d = (l.dist % sp); d < Lr; d += sp) {
           for (const [ru, rd] of l.ropeUp2 ? [[l.ropeUp, l.downPath], [l.ropeUp2, l.downPath2]] : [[l.ropeUp, l.downPath]]) {
-            let p = ru.at(d, TMP);
-            hang(p, l.quat, Terrain.height(p.x, p.z) + 0.8 * CS);          // at the riders' hips
-            p = rd.at(d, TMP);
+            pull(ru, d);
+            const p = rd.at(d, TMP);
             hang(p, l.quatDown, p.y - box - 1.2);
           }
         }
@@ -2891,8 +2910,8 @@ const Game = {
         // itself lying along the ropes)
         const car = (p, d, side, q) => {
           const y = p.y + Lifts.ropeDip(l, side, sOf(p)), th = swingK ? swingK * Lifts.swingAt(l, side, d, v) : 0;
-          putCar(T.model, p.x, y, p.z, th ? this._qs.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, th)) : q);
-          if (T.model === 'funitel') putCar('funitelCar', p.x, y, p.z, this.tiltAlong(q, p, this._qt));
+          putCar(body, p.x, y, p.z, th ? this._qs.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, th)) : q);
+          if (T.model === 'funitel' || T.model === 'cabin3s') putCar(T.model + 'Car', p.x, y, p.z, this.tiltAlong(q, p, this._qt));
         };
         for (let d = (l.dist % sp); d < Lr; d += sp) if (on(d)) car(up.at(d, TMP), d, 0, l.quat);
         for (let d = (l.dist % sp); d < Ld; d += sp) if (on(Lr + d)) car(l.downPath.at(d, TMP), d, 1, l.quatDown);

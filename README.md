@@ -177,7 +177,14 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Leaving the station:** on chairlifts, gondolas and the funitel the rope leaves each station level with the ground, at the station's height, over two low exit pylons 24 m and 46 m out, and only then climbs to the line. A rope's sag grows with the square of its span, so short spans like these hang almost straight; full sag from about 150 m.
 
-   **Station style** (detachable chairs and gondolas, in the lift panel):
+   **Type** (in the lift panel): most lifts can be built as one of several real-life types. The choice applies to the whole line, is saved with it, costs nothing and can be changed at any time.
+   - **Poma, dual Poma:** *Classic detachable Poma* (platters wait in a magazine), *Tatrapoma H* (slim masts, a plain tube frame round the drive), *Modern fixed platters* (platters stay on the rope all the way round, a closed drive housing, no magazine to run out of).
+   - **T-bar:** *Doppelmayr* (round spring boxes, closed drive housing on a column), *Old lattice T-bar* (square boxes, the drive in an open lattice tower, a wooden hut), *Tatrapoma* (a plain tube frame). Lattice pylons are a separate choice under *Pylons*.
+   - **Detachable chairs, gondolas, funitel, 3S:** the four station styles below, or a maker's station cover: *Doppelmayr D-Line* (dark and angular with large glass sides), *Doppelmayr UNI-G* (rounded, with a clear curved roof), *Leitner / Poma* (a smooth silver shell), *Tatrapoma* (a clad box with a window band and a low roof).
+   - **3S:** also *Austrian glacier 3S* (dark cabins, D-Line stations) and *Zermatt 3S* (rounded silver cabins, Leitner stations).
+   - **Aerial tramway:** *Classic*, *Large Austrian*, *Klein Matterhorn*, *Lomnický štít* (a small cabin for 15, so far fewer people per hour).
+
+   **Station styles** (detachable chairs and gondolas):
    - **Modern canopy**, the default for gondolas: a long, rounded glass hood with a red outline over the station girder, on central columns, with a raised boarding deck and stairs.
    - **Station building** (after the Jasná funitel station; the funitel's default): a stone ground floor with windows and a door under a canopy, up to the deck; above it the hall, its lower half one long window band with mullions and transoms, its upper half clad in the lift's colour in panels. The end where the line leaves leans out over it on leaning corner posts under a lintel; a dark flat roof with a coloured fascia; a railed gallery along one side at deck level; and at the back a darker control block standing above the roof with its antennas.
    - **The line end** of a station building, glass wedge or classic hall is closed by a wall (leaning with the building where it leans) with a framed cutout over each track: as wide as the carriers (a funitel's pair of ropes) with room to spare, from the deck up past the rope and the grips. Mid-stations get one at each end. The modern canopy stays open.

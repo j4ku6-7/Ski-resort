@@ -218,3 +218,43 @@ test('Poma poles pass the pylons without touching them', () => {
   }
   assert.deepEqual([...hits], []);
 });
+
+test('every type of every lift can be built, chosen for a whole line, saved and loaded', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  for (const [type, D] of [['tbar', 400], ['poma', 400], ['poma2', 400], ['chair4', 600], ['funitel', 1300], ['gondola3s', 1300], ['tram', 1300]]) {
+    boot(copy(save));
+    Game.money = 1e9; Game.time = 10 * 3600;
+    const n = Net.nodes.find((x) => x.base);
+    let plan = null;
+    for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.1) plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D });
+    assert.ok(plan.ok, `no line for a ${type}`);
+    const l = Net.buildLift(plan), styles = Object.keys(Lifts.stylesOf(l.T));
+    assert.ok(styles.length >= 3, type);
+    for (const style of styles) {
+      Lifts.setStyle(l, style);
+      assert.equal(Lifts.stationStyle(l), style);
+      Game.stepLift(l, 1); Game.render();
+      assert.ok(Game.carMeshes[Lifts.carModel(l)], `${type}/${style} has a carrier`);
+    }
+    boot(copy(Game.serialize()));
+    assert.equal(Lifts.stationStyle(Net.lifts[0]), styles[styles.length - 1], `${type} after loading`);
+    Net.lifts[0].opt.station = 'constructor';           // not a type: back to the default
+    assert.ok(styles.includes(Lifts.stationStyle(Net.lifts[0])));
+  }
+});
+
+test('a modern Poma has platters all round the rope and never runs out of them', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5;
+  const n = Net.nodes.find((x) => x.base);
+  let plan = null;
+  for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.1) plan = Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 400, z: n.z + Math.sin(a) * 400 });
+  const l = Net.buildLift(plan); l.opt.open = true;
+  assert.equal(Lifts.pomaReturning(l).length, 0);       // nobody riding: all in the magazine
+  Lifts.setStyle(l, 'modern');
+  const sp = Lifts.speed(l) * Lifts.interval(l);
+  assert.ok(Math.abs(Lifts.pomaReturning(l).length - l.downPath.length / sp) < 8);
+  for (let i = 0; i < 300; i++) { while (l.queue.length < 3) l.queue.push({ state: 'queue', skill: 1, happy: 80 }); Game.stepLift(l, 1); }
+  assert.ok(l.ridesToday >= Math.floor((300 * Lifts.speed(l)) / sp) - 1, `${l.ridesToday} rides`);
+});

@@ -1906,16 +1906,16 @@ const App = {
     $('#lp-name').value = l.name;
     $('#lp-speed').value = Math.round(l.opt.speed * 100);
     $('#lp-density').value = Math.round(l.opt.density * 100);
-    $('#lp-density-row').hidden = T.kind === 'tram' || T.kind === 'belt';
+    $('#lp-density-row').hidden = T.kind === 'tram' || T.kind === 'belt' || Lifts.fixedPlatters(l);
     const shared = Net.sharesSpeed(l);
     $('#lp-shared').hidden = !shared;
     if (shared && T.bends) $('#lp-shared').hidden = true;
     else if (shared) $('#lp-shared').textContent = `The carriers ride through the stations, so all ${Net.lineOf(l).length} sections of this line run at the same speed and with the same carriers.`;
     $('#lp-open').checked = l.opt.open;
-    const st = $('#lp-style'), styled = T.kind === 'aerial' && T.station3d !== 'fixed';
+    const st = $('#lp-style'), styles = Object.entries(Lifts.stylesOf(T)), styled = styles.length > 0;
     $('#lp-style-row').hidden = !styled;
     if (styled) {
-      st.innerHTML = Object.entries(Lifts.STATION_STYLES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+      st.innerHTML = styles.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
       st.value = Lifts.stationStyle(l);
     }
     $('#lp-cabins-row').hidden = !T.group;
@@ -2035,9 +2035,8 @@ const App = {
     };
     $('#lp-up').onchange = () => this.refreshLiftPanel();
     $('#lp-style').onchange = (e) => {
-      const l = L();
-      for (const x of Net.lineOf(l)) { x.opt.station = e.target.value; Net.rebuildLift(x); }   // one look for the whole line
-      Save.write();
+      Lifts.setStyle(L(), e.target.value);
+      Save.write(); this.refreshLiftPanel();
     };
     $('#lp-cabins').onchange = (e) => {
       const l = L(), n = +e.target.value, was = Lifts.cabins(l), r = Net.setCabins(l, n);
