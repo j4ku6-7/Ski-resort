@@ -610,9 +610,68 @@ test('a modern Poma has platters all round the rope and never runs out of them',
   assert.ok(l.ridesToday >= Math.floor((300 * Lifts.speed(l)) / sp) - 1, `${l.ridesToday} rides`);
 });
 
+// which parts of a Poma's platters run through the lifts' steelwork where near(point) says to look, over n pictures; move(lift, k): the next one
+function struck(lifts, near, n, move) {
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = [], hits = new Set(), { poma, pomaEnd } = Game.carMeshes;
+  const take = (g, W) => {
+    const P = g.attributes.position;
+    for (let i = 0; i < P.count; i += 3) {
+      const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(W));
+      if (near(t[0])) tris.push(t);
+    }
+  };
+  for (const l of lifts) {
+    l.vis.updateMatrixWorld(true);
+    l.vis.traverse((m) => {                              // (the arms do run round the upright wheels' rims)
+      if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) take(m.geometry, m.matrixWorld);
+    });
+    for (const { key, mesh, items } of l.spin) if (key === 'flat' || key === 'disc') for (const it of items) take(mesh.geometry, it.base);
+  }
+  assert.ok(tris.length > 1000);
+  let passed = 0;
+  for (let i = 0; i < n; i++) {
+    for (const l of lifts) move(l, i);
+    Game.render();
+    for (const [im, part, x, y0, x1, y1] of [[poma, 'arm', 0.4, -0.4, 0.4, -1.7], [poma, 'elbow', 0.4, -1.7, 0, -2.15], [poma, 'pole', 0, -2.15, 0, -POMA_PERCH + 0.2], [pomaEnd, 'platter', 0, 0.2, 0, -0.6]]) for (let k = 0; k < im.count; k++) {
+      im.getMatrixAt(k, M);
+      const p = new THREE.Vector3(x, y0, 0).applyMatrix4(M), q = new THREE.Vector3(x1, y1, 0).applyMatrix4(M);
+      if (!near(p)) continue;
+      passed++;
+      const len = p.distanceTo(q); ray.set(p, q.sub(p).normalize());
+      if (!hits.has(part) && tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(p) <= len)) hits.add(part);
+    }
+  }
+  assert.ok(passed > 40, `${passed} platters passed`);
+  return hits;
+}
+
+test('a Poma drive station: the ropes run through without a kink, no platter touches it, and the magazine holds those not in use', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  const sides = new Set();
+  for (const [type, style, a, D] of [['poma', 'tatra', 6.2, 400], ['poma', 'steep', 2.6, 300], ['poma2', 'tatra', 4.2, 400], ['poma2', 'steep', 1.05, 500]]) {
+    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.speed = 1 / 300;
+    const what = `${type} ${style}`, n = Net.nodes.find((x) => x.base), l = Net.buildLift(Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D }));
+    Lifts.setStyle(l, style); l.opt.open = true;
+    const P = l.profileP, near = (p, d) => Math.hypot(p.x - l.a.x, p.z - l.a.z) < d, V = (p) => new THREE.Vector3(p.x, p.y, p.z);
+    sides.add(Lifts.pomaMouth(P, true).side);
+    for (const pts of [l.ropeUp.pts, l.downPath.pts].map((r) => r.map(V).filter((p) => near(p, 25)))) {
+      const d = pts.slice(1).map((p, i) => p.clone().sub(pts[i])).filter((v) => v.length() > 0.02);
+      assert.ok(Math.max(...d.map((v, i) => (i ? v.angleTo(d[i - 1]) : 0))) < 0.12, `${what}: a kink in the rope`);
+    }
+    const stored = () => { Game.render(); const M = new THREE.Matrix4(); let k = 0; for (let i = 0; i < Game.carMeshes.poma.count; i++) { Game.carMeshes.poma.getMatrixAt(i, M); const p = new THREE.Vector3().setFromMatrixPosition(M); if (l.stock.some((s) => p.distanceTo(V(s)) < 0.01)) k++; } return k; };
+    assert.equal(stored(), l.stock.length, `${what}: full before the first rider`);
+    l.mag = 3; assert.equal(stored(), 17, `${what}: 3 and the spare ones`);
+    const loop = Lifts.pomaLoop(l); l.dist = 1e5; l.fleet = 9999; l.launch = []; l.carriers = [];      // platters everywhere, with riders and on the way back
+    for (let q = 0; q < loop.up + loop.down + 2 * loop.turn; q += 1.7) l.launch.push(l.dist - q);
+    for (let d = 0; d < l.upPath.length; d += 1.9) l.carriers.push({ d, riders: l.T.dual ? [{ skill: 1 }, { skill: 1 }] : [{ skill: 1 }] });
+    assert.deepEqual([...struck([l], (p) => near(p, 20), 4, (x) => { x.dist += 0.43; for (const c of x.carriers) c.d = Math.min(x.upPath.length, c.d + 0.43); })], [], what);
+  }
+  assert.equal(sides.size, 2, 'the return rope held down at some, carried at others');
+});
+
 test('platters pass every type of Poma curve pylon without touching it, whichever way it turns', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
-  const ray = new THREE.Ray(), hit = new THREE.Vector3(), hits = new Set(), kinds = Object.keys(BENDS);
+  const hits = new Set(), kinds = Object.keys(BENDS);
   for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false]]) {      // where it gets steeper the small wheels hold the rope down, else they carry it
     boot(copy(save));
     Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.speed = 1 / 300;
@@ -641,36 +700,8 @@ test('platters pass every type of Poma curve pylon without touching it, whicheve
     }
     for (const kind of kinds) {
       Lifts.setBend(low, kind);
-      const tris = [], take = (g, W) => {
-        const P = g.attributes.position;
-        for (let i = 0; i < P.count; i += 3) {
-          const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(W));
-          if (near(t[0], 14)) tris.push(t);
-        }
-      };
-      for (const l of [low, high]) {
-        l.opt.open = true; l.vis.updateMatrixWorld(true);
-        l.vis.traverse((m) => {                          // (the arms do run round the upright wheels' rims)
-          if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) take(m.geometry, m.matrixWorld);
-        });
-        for (const { key, mesh, items } of l.spin) if (key === 'flat' || key === 'disc') for (const it of items) take(mesh.geometry, it.base);
-      }
-      assert.ok(tris.length > 1000);
-      const M = new THREE.Matrix4(), box = Game.carMeshes.poma, end = Game.carMeshes.pomaEnd;
-      let passed = 0;
-      for (let i = 0; i < 40; i++) {
-        for (const l of [low, high]) l.dist = 1000 + i * 0.3;
-        Game.render();
-        for (const [im, part, x, y0, y1] of [[box, 'arm', 0.4, -0.4, -1.7], [box, 'pole', 0, -1.5, -3], [end, 'platter', 0, 0.2, -0.6]]) for (let k = 0; k < im.count; k++) {
-          im.getMatrixAt(k, M);
-          const p = new THREE.Vector3(x, y0, 0).applyMatrix4(M), q = new THREE.Vector3(x, y1, 0).applyMatrix4(M);
-          if (!near(p, 12)) continue;
-          passed++;
-          const len = p.distanceTo(q); ray.set(p, q.sub(p).normalize());
-          if (tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(p) <= len)) hits.add(`${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}: ${part}`);
-        }
-      }
-      assert.ok(passed > 40, `${passed} platters passed`);
+      for (const l of [low, high]) l.opt.open = true;
+      for (const part of struck([low, high], (p) => near(p, 14), 40, (l, i) => { l.dist = 1000 + i * 0.3; })) hits.add(`${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}: ${part}`);
     }
     boot(copy(Game.serialize()));
     assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds[5], kinds[5]], 'after loading');

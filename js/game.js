@@ -1,6 +1,7 @@
 'use strict';
 // Lift/run network + skier simulation.
 
+const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.1);   // how a hanging platter lies
 const TIME_SCALE = 30;                 // world seconds per real second at 1x
 const TRAM_ACCEL = 0.8;                // m/s², a tramway's cabins starting and braking
 const DAY_START = 8.5 * 3600, LAST_ARRIVAL = 14.5 * 3600, DAY_END = 16.5 * 3600;
@@ -3094,13 +3095,13 @@ const Game = {
         Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
-        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? POMA_POLE : 0.56) * CS;   // where the rod comes out of the spring box
+        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : 'surfRod', box = (T.model === 'poma' ? POMA_POLE : 0.56) * CS;   // where the rod comes out of the spring box
         const round = (p, q) => (l.T.bends && l.line ? this._qw.setFromAxisAngle(UP, Math.atan2(p.dx, p.dz)) : q);      // it turns with the rope round a bend
         const hang = (p, q, lenY) => {
           putCar(body, p.x, p.y, p.z, q);
           const top = p.y - box, len = Math.max(0.4, top - lenY);
-          putCar('surfRod', p.x, top, p.z, q, len / CS);
-          putCar(end, p.x, top - len, p.z, q);
+          putCar(rod, p.x, top, p.z, q, len / CS);
+          putCar(end, p.x, top - len, p.z, T.model === 'poma' ? this._qp.copy(q).multiply(LYING) : q);      // the platter sits on a bent end
         };
         // it pulls: the rider at d along the rope trails behind the clamp, the pole slanting down from it
         // to the platter or T behind them (upright only where the rope starts and ends)
@@ -3112,10 +3113,13 @@ const Game = {
           const tx = g.x + v.x * box, ty = g.y + v.y * box, tz = g.z + v.z * box;
           const q = this._qt.copy(q0).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(q0).invert())));
           putCar(body, g.x, g.y, g.z, q);
-          putCar('surfRod', tx, ty, tz, q, (len - box) / CS);
+          putCar(rod, tx, ty, tz, q, (len - box) / CS);
           putCar(end, x, y, z, q0);
         };
-        if (T.model === 'poma') {                    // only the platters in use are on the rope
+        if (T.model === 'poma') {                    // only the platters in use are on the rope, the others hang in the magazine
+          const spare = 14;                              // a few always hang there, to swap for broken ones
+          for (let k = 0, n = Math.min(l.mag == null ? Infinity : spare + l.mag, l.stock.length); k < n; k++) hang(l.stock[k], l.quat, l.stock[k].low);
+          const low = (p) => Math.max(p.y - POMA_PERCH, Terrain.height(p.x, p.z) + 1);      // reeled in, clear of the snow
           const k = Lr / (L || 1);
           if (Lifts.fixedPlatters(l)) { for (let d = (l.dist % sp); d < (L || 1); d += sp) for (let j = 0; j < T.seats; j++) pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, d * k); }
           else for (const c of l.carriers) c.riders.forEach((s, j) => {
@@ -3123,14 +3127,15 @@ const Game = {
           });
           for (const r of Lifts.pomaReturning(l)) {
             const second = r.line && l.downPath2, down = second ? l.downPath2 : l.downPath, up = second ? l.ropeUp2 : l.ropeUp, over = r.d - down.length;
-            if (r.d >= 0 && over <= 0) { const p = down.at(r.d, TMP); hang(p, round(p, l.quatDown), p.y - box - 1.2); continue; }
+            if (r.d >= 0 && over <= 0) { const p = down.at(r.d, TMP); hang(p, round(p, l.quatDown), low(p)); continue; }
             // round a bullwheel, 2 m past the rope's end: from one rope (A) to the other (B)
             const top = r.d < 0, e = top ? 1 : -1, t = top ? r.d + 4 + Math.PI * (T.dual ? T.ropes[1] / 2 : T.gauge) : over;
             const A = (top ? up : down).at(top ? up.length : down.length, this._pa || (this._pa = {})), B = (top ? down : up).at(0, this._pb || (this._pb = {}));
             const rx = (A.x - B.x) / 2, rz = (A.z - B.z) / 2, R = Math.hypot(rx, rz) || 1, th = clamp((t - 2) / R, 0, Math.PI);
-            const s = Math.min(t, 2) - Math.max(0, t - 2 - Math.PI * R) + R * Math.sin(th), c = Math.cos(th), sn = Math.sin(th);
-            const g = { x: (A.x + B.x) / 2 + rx * c + e * ux * s, y: A.y + (B.y - A.y) * (th / Math.PI), z: (A.z + B.z) / 2 + rz * c + e * uz * s };
-            hang(g, this._qs.setFromAxisAngle(UP, Math.atan2(e * ux * c - (rx / R) * sn, e * uz * c - (rz / R) * sn)), g.y - box - 1.2);
+            const past = Math.max(0, t - 2 - Math.PI * R), s = Math.min(t, 2) - past + R * Math.sin(th), c = Math.cos(th), sn = Math.sin(th);
+            const w = c + (l.stock.length && !top ? (0.36 * past * past) / R : 0);              // (off the rope, onto the magazine's rail)
+            const g = { x: (A.x + B.x) / 2 + rx * w + e * ux * s, y: A.y + (B.y - A.y) * (th / Math.PI), z: (A.z + B.z) / 2 + rz * w + e * uz * s };
+            hang(g, this._qs.setFromAxisAngle(UP, Math.atan2(e * ux * c - (rx / R) * sn, e * uz * c - (rz / R) * sn)), low(g));
           }
         } else {                                       // T-bars: up with the riders, round the bullwheels and back down on the rope
           const W = Lifts.ways(l);

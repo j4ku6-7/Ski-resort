@@ -21,9 +21,9 @@ const FILES = {
   'js/looks.js': 'sha256-1CwIgAidJ5onc97+iVBoHaoQIAyQTeAOzTbHeI9/gAI=',
   'js/terrain.js': 'sha256-iTDof+crSOYp7nHrKuGKEpqU+GHgfmNmC68gzPGIhWA=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-jzlRdxYZ5GHepiov4svfwpUkhsbPMqVU6o+/4pz8RV0=',
+  'js/lifts.js': 'sha256-inM5OFcZqM8RRYRXMqDzwfjCjsJyTmsLN7Dk+QibVOk=',
   'js/piste.js': 'sha256-qbIO97/hEy4izshrpDw/nYEgLP6EsA8TwS0dWJmuRvQ=',
-  'js/game.js': 'sha256-Ax+tV0g1iCQwN+pq+irpIP+yN63p+ADmBfSHUfcZ4OQ=',
+  'js/game.js': 'sha256-9Yq/6slSQLWSUmglUWUXdYVh63edH8go4nU4TYI9Qxk=',
   'js/main.js': 'sha256-6OyjV6J9kr+Yebv5euj4QEMszjVS30qhp2IVpZ8Ffpw=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
