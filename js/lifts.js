@@ -3296,21 +3296,16 @@ const Lifts = {
     const side = T.gauge - this.carrierExtent(T).hw - 0.8, nx = Math.min(2.4, side * 0.55), nz = 2.2;
     const deep = this.hangOf(T) + this.carrierLead(T) * 0.6;
     const bx = Math.min(Math.max(4.5, HL * 0.2), nx + (side - nx) * Math.max(1, yN / deep)), bz = Math.max(3.8, HL * 0.15);
-    const legAt = (u, sx, sz) => [sx * (bx + (nx - bx) * u), yN * u, sz * (bz + (nz - bz) * u)];
-    const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
-    for (const [sx, sz] of C) {
-      this._tube(parts, K, FS, legAt(0, sx, sz), legAt(1, sx, sz), 0.42);
-      this._footing(parts, FS, 2.6, 2.6, sx * bx, sz * bz, 0.8);   // footings
-    }
-    const segs = Math.max(2, Math.round(yN / 8));
-    for (let k = 0; k < segs; k++) {
-      const u0 = k / segs, u1 = (k + 1) / segs;
-      for (let c = 0; c < 4; c++) {
-        const [ax, az] = C[c], [cx, cz] = C[(c + 1) % 4];
-        this._tube(parts, K, FS, legAt(u1, ax, az), legAt(u1, cx, cz), 0.2);           // ring
-        this._tube(parts, K, FS, legAt(u0, ax, az), legAt(u1, cx, cz), 0.16);          // X bracing
-        this._tube(parts, K, FS, legAt(u0, cx, cz), legAt(u1, ax, az), 0.16);
-      }
+    // each leg runs from its own footing, wherever the ground is there; the rings start level above the highest one
+    const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]], y0 = C.map(([sx, sz]) => this._footing(parts, FS, 2.6, 2.6, sx * bx, sz * bz, 0.8) - 0.1), yR = Math.max(0, ...y0);
+    const legAt = (y, c) => { const u = (y - y0[c]) / (yN - y0[c]); return [C[c][0] * (bx + (nx - bx) * u), y, C[c][1] * (bz + (nz - bz) * u)]; };
+    for (let c = 0; c < 4; c++) this._tube(parts, K, FS, legAt(y0[c], c), legAt(yN, c), 0.42);
+    const segs = Math.max(2, Math.round((yN - yR) / 8)), level = (k, c) => legAt(k ? yR + ((yN - yR) * k) / segs : y0[c], c);
+    for (let k = 0; k < segs; k++) for (let c = 0; c < 4; c++) {
+      const d = (c + 1) % 4;
+      this._tube(parts, K, FS, level(k + 1, c), level(k + 1, d), 0.2);                 // ring
+      this._tube(parts, K, FS, level(k, c), level(k + 1, d), 0.16);                    // X bracing
+      this._tube(parts, K, FS, level(k, d), level(k + 1, c), 0.16);
     }
     // head: a box truss from one track's outer girder to the other's
     // ends just past the outer saddle posts: the cabins' hangers swing round outside them
