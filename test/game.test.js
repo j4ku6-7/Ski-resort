@@ -16,7 +16,7 @@ for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalTh
 for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/avalanche.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
-globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {} };
+globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {}, chip: String };
 const { Game, Net, Save, Terrain, Labels, THREE } = vm.runInThisContext('({ Game, Net, Save, Terrain, Labels, THREE })');
 
 const FILE = read('ski-resort-ankogel-day17.json');
@@ -1280,6 +1280,9 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
     assert.ok(Avalanche.build(Avalanche.plan(at(), 'gazex'), 'gazex')); Game.shoot.auto = false; day(); assert.equal(job().at, Infinity); Game.time += 3600; step(); assert.ok(run.shut && Avalanche.slide(at()));
     assert.deepEqual(Avalanche.sectors().flat(), Avalanche.waiting()); assert.ok(Avalanche.calls() && Avalanche.waiting().includes(at()), 'the morning asks for it');
     assert.ok(Avalanche.fire(at())); step(); assert.equal(Avalanche.slide(at()), null, 'shot'); assert.ok(run.shut > Game.time);
+    // the preview covers the slope and the way its snow would take, and ends a little beside them
+    day(); Avalanche._shown = null; Avalanche.show(true); { const { position: p, mask: m } = Avalanche._map.geometry.attributes, l = Avalanche.slide(at()).lines[0], on = (x, z, k) => { for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - x, p.getZ(i) - z) < 7.1) return m.array[4 * i + k]; return 0; };
+      assert.ok(p.array.every(Number.isFinite) && m.array.every(Number.isFinite) && Avalanche._map.geometry.index.array.every((i) => i < p.count)); assert.ok(on(at().x, at().z, 2) > 0.5); assert.ok(on(l.way[3 * l.n], l.way[3 * l.n + 1], 1) > 0.5); assert.ok(on(at().x + 260, at().z, 2) < 0.5); } Avalanche.show(false); assert.equal(Avalanche._map, null);
     // kept open at your own risk: whoever is in its way gets buried
     day(); Game.unshut.add(s.id); Avalanche.today(); Avalanche.jobs = Avalanche.jobs.filter((j) => j.s === at()); Avalanche.close(); assert.ok(!run.shut, 'open below the loaded slope');
     let d = 0, near = 1e9; for (let u = 0; u < run.path.length; u += 5) { const p = run.path.at(u, {}), e = Math.hypot(p.x - end.x, p.z - end.z - 20); if (e < near) { near = e; d = u; } }

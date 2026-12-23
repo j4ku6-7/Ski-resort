@@ -642,27 +642,55 @@ const Avalanche = {
     this._labels = !on ? [] : this.slopes().filter(is).map((s) => Labels.add(UI.chip(this.danger(s)), 'level', { x: s.x, y: s.y + 25, z: s.z }));
     if (this._map) { this.scene.remove(this._map); this._map.geometry.dispose(); this._map.material.dispose(); this._map = null; }
     if (!on) return;
-    const { nx, cell: c, H } = Terrain, tint = new Map(), n = Math.round(SIDE / c), COL = { held: [0.1, 0.65, 0.25], blast: [0.1, 0.45, 0.95], open: [0.9, 0.12, 0.1] };
-    const trail = (f, a) => { for (const l of f ? f.lines : []) for (let i = 0; i <= l.n; i++) for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) { const k = Math.floor(l.way[3 * i + 1] / c + v) * nx + Math.floor(l.way[3 * i] / c + u); if (!tint.has(k)) tint.set(k, [1, 0.45, 0.05, a]); } };
-    const some = this.slopes().filter(is);
-    for (const s of new Set(only ? [...some, ...some.flatMap((x) => this.chain(x).map((c) => c.s))] : some)) trail(this.slide(s), 0.55);
-    for (const s of some) trail(s.most, chosen ? 0.2 : 0.12);
-    const fill = (q, t) => { for (let k = 0; k < n * n; k++) tint.set((Math.floor(q.k / this.wide) * n + Math.floor(k / n)) * nx + (q.k % this.wide) * n + (k % n), t); };
-    for (const s of this.slopes()) for (const q of s.squares) fill(q, [...COL[this.state(s)], !only ? 0.45 : is(s) ? 0.55 : 0.13]);
-    if (pick) {
-      const R = GUARDS[pick.type].reach;
-      if (!R) { for (const q of this.pick(pick.spots, pick.type).squares) fill(q, [1, 1, 1, 0.75]); }
-      else for (const p of pick.spots) for (const q of this.squares.values()) if (Math.hypot(q.x - p.x, q.z - p.z) < R) fill(q, [0.3, 0.85, 1, 0.7]);
-      if (R) for (const p of pick.spots) for (const u of [0, 1]) for (const v of [0, 1]) tint.set(Math.round(p.z / c - v) * nx + Math.round(p.x / c - u), [1, 1, 1, 0.9]);        // where it stands
+    const { nx, nz, cell: c, H } = Terrain, COL = { held: [0.1, 0.65, 0.25], blast: [0.1, 0.45, 0.95], open: [0.9, 0.12, 0.1] }, some = this.slopes().filter(is), R = pick && GUARDS[pick.type].reach;
+    // How much each corner of the grid belongs to: a way the snow could ever take, one it would take now, a slope (and its colour), what is picked. The picture ends
+    // where that falls to a half, so that the squares and lines it is worked out in don't show.
+    const N = nx * nz, slot = new Int32Array(N).fill(-1), of = [], V = [];              // for each corner touched: which it is, and those four and the colour (r, g, b, a)
+    const round = (x, z, r, f) => {
+      const i0 = Math.max(0, Math.ceil((x - r) / c)), i1 = Math.min(nx - 1, Math.floor((x + r) / c)), j1 = Math.min(nz - 1, Math.floor((z + r) / c));
+      for (let j = Math.max(0, Math.ceil((z - r) / c)); j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * nx + i; let o = slot[k];
+        if (o < 0) { o = slot[k] = V.length; of.push(k); V.push(0, 0, 0, 0, 0, 0, 0, 0); }
+        f(o, i * c - x, j * c - z);
+      }
+    };
+    const trail = (f, m) => { for (const { way, n } of f ? f.lines : []) for (let i = 0; ; i = Math.min(n, i + 3)) { round(way[3 * i], way[3 * i + 1], 44, (o, x, z) => { const w = 1 - (x * x + z * z) / 2000; if (w > V[o + m]) V[o + m] = w; }); if (i >= n) break; } };
+    const bell = (d) => { const u = Math.abs(d) / SIDE; return u < 0.5 ? 0.75 - u * u : u < 1.5 ? (1.5 - u) ** 2 / 2 : 0; };
+    const fill = (q, f) => round(q.x, q.z, 1.5 * SIDE, (o, x, z) => f(o, bell(x) * bell(z)));
+    for (const s of new Set(only ? [...some, ...some.flatMap((x) => this.chain(x).map((k) => k.s))] : some)) trail(this.slide(s), 1);
+    for (const s of some) trail(s.most, 0);
+    for (const s of this.slopes()) { const t = [...COL[this.state(s)], !only ? 0.45 : is(s) ? 0.55 : 0.13]; for (const q of s.squares) fill(q, (o, w) => { V[o + 2] += w; for (let k = 0; k < 4; k++) V[o + 4 + k] += w * t[k]; }); }
+    if (pick) for (const q of R ? [...this.squares.values()].filter((x) => pick.spots.some((p) => Math.hypot(x.x - p.x, x.z - p.z) < R)) : this.pick(pick.spots, pick.type).squares) fill(q, (o, w) => { V[o + 3] += w; });
+    if (R) for (const p of pick.spots) round(p.x, p.z, 15, (o, x, z) => { V[o + 3] = Math.max(V[o + 3], 3 - (x * x + z * z) / 60); });                 // where it stands
+    const num = new Int32Array(N).fill(-1), done = new Uint8Array(N), pos = [], mask = [], tone = [], idx = [], add = (k) => {
+      if (num[k] < 0) {
+        const o = slot[k], x = (k % nx) * c, z = Math.floor(k / nx) * c, w = o < 0 ? 1 : V[o + 2] || 1; num[k] = pos.length / 3; pos.push(x, Math.max(H[k], Terrain.height(x, z)) + 1.2, z);
+        for (let m = 0; m < 4; m++) { mask.push(o < 0 ? 0 : V[o + m]); tone.push(o < 0 ? 0 : V[o + 4 + m] / w); }
+      }
+      return num[k];
+    };
+    for (const q of of) {
+      const o = slot[q];
+      if (Math.max(V[o], V[o + 1], V[o + 2], V[o + 3]) > 0.4) for (const k of [q, q - 1, q - nx, q - nx - 1]) {
+        if (k < 0 || done[k] || k % nx === nx - 1 || k >= N - nx) continue;
+        done[k] = 1; const e = add(k), f = add(k + nx), g = add(k + 1), h = add(k + nx + 1); idx.push(e, f, g, g, f, h);
+      }
     }
-    const pos = [], col = [];
-    for (const [k, t] of tint) {
-      const i = k % nx, j = Math.floor(k / nx);
-      if (i < 0 || j < 0 || i >= nx - 1 || j >= Terrain.nz - 1) continue;
-      for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) { pos.push((i + a) * c, Math.max(H[(j + b) * nx + i + a], Terrain.height((i + a) * c, (j + b) * c)) + 1.2, (j + b) * c); col.push(...t); }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
-    this._map = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const g = new THREE.BufferGeometry(); g.setIndex(idx);
+    for (const [name, v, n] of [['position', pos, 3], ['mask', mask, 4], ['tone', tone, 4]]) g.setAttribute(name, new THREE.Float32BufferAttribute(v, n));
+    const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'attribute vec4 mask;\nattribute vec4 tone;\nvarying vec4 vMask;\nvarying vec4 vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMask = mask; vTone = tone;');
+      sh.fragmentShader = 'varying vec4 vMask;\nvarying vec4 vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+  vec4 w = max(fwidth(vMask), 1e-4), on = smoothstep(0.5 - w, 0.5 + w, vMask), rim = 1.0 - smoothstep(w, 2.5 * w, abs(vMask - 0.5));
+  vec4 paint = vec4(1.0, 0.45, 0.05, ${chosen ? 0.2 : 0.12} * on.x);
+  paint = mix(paint, vec4(1.0, 0.45, 0.05, min(1.0, 0.5 + 0.4 * rim.y)), max(on.y, rim.y * 0.9));
+  paint = mix(paint, vec4(vTone.rgb, vTone.a * (1.0 + 0.7 * rim.z)), max(on.z, rim.z * 0.9));
+  paint = mix(paint, vMask.w > 2.0 ? vec4(1.0, 1.0, 1.0, 0.95) : vec4(${R ? '0.3, 0.85, 1.0, 0.7' : '1.0, 1.0, 1.0, 0.75'}), on.w);
+  diffuseColor = paint;`);
+    };
+    m.customProgramCacheKey = () => `avalanche ${!!chosen} ${!!R}`;
+    this._map = new THREE.Mesh(g, m);
     this._map.renderOrder = 2; this.scene.add(this._map);
   },
 };
