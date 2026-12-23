@@ -309,7 +309,7 @@ test('a mid-station on a slope keeps its carriers out of the snow, and pylons fr
   const { Lifts } = vm.runInThisContext('({ Lifts })');
   const save = sample().save; save.lifts = []; save.runs = [];
   let high = 0;
-  for (const type of ['gondola', 'chair6', 'funitel', 'gondola3s']) {
+  for (const type of ['gondola', 'chair6', 'funitel', 'gondola3s', 'tram', 'tramGroup']) {
     boot(save); Game.money = 1e9;
     const base = Net.nodes.find((n) => n.base);
     for (let a = 0, n = 0; a < 6.28 && n < 5; a += 0.4) {
@@ -444,6 +444,31 @@ test('a cable car cabin stops level with its platform, on lines with pylons and 
     seen.add(type + !!l.towers); Net.remove(l);
   }
   assert.deepEqual([...seen].sort(), kinds.map(([type, towers]) => type + !!towers).sort());
+});
+
+test('at a tramway mid-station each section has its own berth, level with the platform', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  for (const type of ['tram', 'tramGroup']) {
+    boot(save); Game.money = 1e9; Game.time = 10 * 3600;
+    const n = Net.nodes.find((x) => x.base), at = (a) => ({ x: n.x + Math.cos(a) * 1300, z: n.z + Math.sin(a) * 1300 });
+    const plan = [...Array(63)].map((_, k) => at(k / 10)).filter((q) => Terrain.inside(q.x, q.z)).map((q) => Net.liftPlan(type, { x: n.x, z: n.z, node: n }, q)).find((q) => q.ok);
+    const low = Net.buildLift(plan), { node, upper } = Net.addMidStation(low, low.profileP.hl * 0.5), T = low.T, half = Lifts.tramHalf(T);
+    assert.ok(Lifts.wings(low)[1] && Lifts.wings(upper)[0] && !low.issues.length && !upper.issues.length);
+    for (const l of [low, upper]) {
+      l.opt.open = true;
+      const near = [[], []], level = Lifts.level(l, l === low ? 'b' : 'a') + Lifts.stationH(T);
+      for (let k = 0; k < 3000; k++) {
+        Game.stepLift(l, 0.5); Game.render();
+        for (const side of [0, 1]) near[side].push(l._cars.filter((c) => c.side === side).map((c) => [Math.hypot(c.x - node.x, c.z - node.z), c.y]));
+      }
+      for (const side of near) {
+        const stop = side.reduce((a, q) => (Math.min(...q.map((c) => c[0])) < Math.min(...a.map((c) => c[0])) ? q : a));   // the cabins of one track, as near to the station as they come
+        const mean = stop.reduce((a, c) => a + Math.sqrt(c[0] ** 2 - T.gauge ** 2), 0) / stop.length;
+        assert.ok(Math.abs(mean - Lifts.tramBerth(T, true)) < 0.5 && mean - half > T.gauge, `${type}: stops ${mean} m from the node`);
+        for (const c of stop) assert.ok(Math.abs(c[1] - level) < 0.05, `${type}: rope ${c[1] - level} m off at the platform`);
+      }
+    }
+  }
 });
 
 test('a single-cabin tramway has one cabin on one track and no pylons: up with one queue, down with the other', () => {

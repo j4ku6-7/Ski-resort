@@ -2838,7 +2838,7 @@ const Game = {
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather,
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       wheelLoad: 1,                                  // sheave counts follow the spans' load
-      halls: 1,                                      // mid-stations have halls of their real length
+      halls: 2,                                      // mid-stations have halls of their real length (2: tramways' too)
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
@@ -2889,7 +2889,7 @@ const Game = {
     this.rerated = [...new Set(was.filter(([r, diff]) => r.diff !== diff).map(([r]) => `${r.name} (${DIFF[r.diff].name.toLowerCase()})`))];
     for (const l of Net.lifts) if (l.line) Net.rebuildLift(l);   // stations need both sections to exist
     for (const l of Net.lifts) if (l.line && !Lifts.partnerBelow(l)) Net.syncLine(l);   // older saves: the bottom section sets the speed
-    this.fitted = d.halls ? [] : Net.fitMidStations().map((l) => l.name);   // older saves: mid-stations had shorter halls
+    this.fitted = d.halls > 1 ? [] : Net.fitMidStations(Net.lifts.filter((l) => !d.halls || l.T.kind === 'tram')).map((l) => l.name);   // older saves: mid-stations had shorter halls
     Net.lifts.forEach((l, i) => { if (l.line && d.lifts[i].opt.open && !l.planned && !l.issues.length) l.opt.open = true; });   // it may have failed while its other section was missing
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
@@ -3025,13 +3025,13 @@ const Game = {
           return t < ta ? 0.5 * A * t * t : t > tUp - ta ? L - 0.5 * A * (tUp - t) * (tUp - t) : 0.5 * A * ta * ta + vp * (t - ta);
         };
         const d = ph < tUp ? run(ph) : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - run(ph - tUp - T.dwell) : 0;
-        // a group tramway's cabins run one behind the other; the group docks out on the level track in
-        // front of each station (Lifts.tramDock), so its middle travels between the middles of the docks
-        const n = Lifts.cabins(l), gap = T.groupGap || 0, J = Lifts.tramDock(T) / 2;
+        // a group tramway's cabins run one behind the other; the group docks out on the level track in front
+        // of each station, as any cabins do at a mid-station: its middle travels between the middles of the berths
+        const n = Lifts.cabins(l), gap = T.groupGap || 0, J = [Lifts.tramBerth(T, Lifts.below(l)), Lifts.tramBerth(T, Lifts.above(l))];
         const w = Lifts.loadW(T, n) / n, hc = (T.group ? 1.05 : 2.6) * CS, cars = l._cars || (l._cars = []), loads = [[], []];
         let c = 0;
         [[l.upPath, l.quat], [l.downPath, l.quatDown]].slice(0, T.single ? 1 : 2).forEach(([path, q], side) => {   // side 0: the up track
-          const mid = J + (path.length - 2 * J) * (d / L);
+          const mid = J[side] + (path.length - J[0] - J[1]) * (d / L);
           for (let k = 0; k < n; k++, c++) {
             const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, cars[c] || (cars[c] = {}));
             p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
