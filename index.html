@@ -100,6 +100,7 @@
     <button data-tool="flatten" title="7 · raise, lower, level or smooth the ground, €0.50/m³"><span>⛰</span>Terraform</button>
     <button data-tool="food" title="6 · huts, restaurants and viewing platforms"><span>🍽</span>Food &amp; views</button>
     <button data-tool="groom" title="8 · your groomers, tonight's work and the snow on your pistes"><span>🚜</span>Grooming</button>
+    <button data-tool="avalanche" title="9 · slopes that can slide, barriers, exploders and the ski patrol"><span>❄</span>Avalanches</button>
     <button data-tool="bulldoze" title="5 · 50% refund"><span>✕</span>Remove</button>
     <button id="plan-mode" title="New lifts and runs become plans: free to place and change, built later from the Plans panel"><span>📐</span>Plan only</button>
     <div class="legend" id="slope-legend" hidden>
@@ -165,6 +166,17 @@
     <div id="gr-fleet"></div>
     <details><summary>Buy a groomer</summary><div id="gr-shop"></div></details>
     <details open><summary>Your pistes, most cut up first</summary><div id="gr-pistes"></div></details>
+  </div>
+
+  <div id="ava-panel" class="side-panel" hidden>
+    <b>Avalanches</b>
+    <div id="av-today"></div>
+    <div id="av-slope"></div>
+    <div id="av-rest">
+      <b class="pk-group">Ski patrol</b>
+      <div id="av-patrol"></div>
+      <details open><summary>Slopes that can slide</summary><div id="av-slopes"></div></details>
+    </div>
   </div>
 
   <div id="food-panel" class="side-panel" hidden>
@@ -310,6 +322,7 @@
 <script src="js/lifts.js"></script>
 <script src="js/piste.js"></script>
 <script src="js/groom.js"></script>
+<script src="js/avalanche.js"></script>
 <script src="js/game.js"></script>
 <script src="js/main.js"></script>
 </body>

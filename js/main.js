@@ -55,11 +55,16 @@ const UI = {
       <div class="row"><span>Stranded at dead ends</span><b>${fmt(st.stranded)}</b></div>
       <div class="row"><span>Reputation</span><b>${Math.round(Game.rep)}%</b></div>
       <div class="row"><span>Balance</span><b class="${Game.money < 0 ? 'neg' : ''}">${money(Game.money)}</b></div>` +
-      `<p class="rep-why"><b>Tonight:</b> ${UI.tonight()}</p>` +
+      `<p class="rep-why"><b>Tonight:</b> ${UI.tonight()}</p>` + UI.slides() +
       UI.repLosses(st) + UI.dangers().map((d) => `<p class="danger">${d}</p>`).join('');
     $('#summary-title').textContent = `Day ${Game.day} is over`;
     $('#watch-cats').hidden = !Groom.tonight().teams.some((t) => t.jobs.length);
     $('#summary').hidden = false;
+  },
+  // tomorrow's avalanche danger, if it is worth a word
+  slides() {
+    const n = Avalanche.level(Game.nextWeather ? Avalanche.after(Game.nextWeather) : Game.pack), open = Avalanche.slopes().filter((s) => Avalanche.state(s) === 'open').length;
+    return n < 3 || !Avalanche.slopes().length ? '' : `<p class="rep-why"><b>Avalanches:</b> the danger is ${DANGER[n].name} (${n} of 5) tomorrow. ${open ? `<span class="warn">⚠ ${open} slope${open > 1 ? 's have' : ' has'} no protection: what lies below stays closed until the ski patrol has been there.</span>` : 'Your slopes are protected.'}</p>`;
   },
   // the coming night's grooming in a few words, and what is missing to get it all done
   tonight() {
@@ -150,7 +155,6 @@ const UI = {
   },
 };
 
-const clock = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 // What moves guests' happiness, for the reputation panel. `tip` says what to do about a loss.
 const MOOD = {
   queue: { name: 'Waiting in lift queues', tip: 'Guests lose patience after 8 minutes in a queue. Give the busy lift more capacity (a faster line, more carriers or a bigger type), or build a second lift next to it.' },
@@ -158,6 +162,7 @@ const MOOD = {
   tbar: { name: 'Beginners on T-bars and button lifts', tip: 'Beginners struggle on surface lifts. Give them a magic carpet or a chairlift up to their blue runs.' },
   sidehill: { name: 'Pistes that lean sideways', tip: 'Beginners mind it most. Terraform these runs (in the run tool), or redraw them closer to the fall line.' },
   snow: { name: 'The snow on the pistes', tip: 'Every guest cuts the piste up a bit more. Get it groomed at night (🚜 Grooming), give the busy ones more width, or build another run beside them.' },
+  avalanche: { name: 'Sent away: avalanche danger', tip: 'Barriers or exploders above the stations keep these lifts running (❄ Avalanches):' },
   strand: { name: 'Dead ends, walking back', tip: 'Every run should end at a lift or a lodge. Guests got stuck after these:' },
   refund: { name: 'Nothing they could ski (refunded)', tip: 'Every kind of guest needs a run they can ski from a lift at the base: beginners need blue runs, intermediates blue or red.' },
   hungry: { name: "Couldn't get to food in time", tip: 'Build a mountain hut or a restaurant near your busy lifts and runs.' },
@@ -526,6 +531,7 @@ const App = {
     if (save && Game.rerated.length) UI.toast(`Runs are now coloured by how steep they really are, terraforming included. Changed: ${Game.rerated.join(', ')}.`);
     if (save && Game.raised.length) UI.toast(`The mountain is now mapped every 10 m instead of 20 m. Some hand-placed pylons on ${Game.raised.join(', ')} were raised a few metres, free of charge, so the carriers clear bumps the old map smoothed over.`);
     if (save && Game.gotCats) UI.toast(`Your pistes are now groomed by real groomers: you got ${Game.cats.length} for free, enough for all of them. See 🚜 Grooming.`);
+    if (save && Game.gotGuards) UI.toast(`Steep open slopes now let avalanches go after heavy snow. You got ${Game.gotGuards} exploders for free, which shoot yours down before the pistes open. See ❄ Avalanches.`);
     setInterval(() => Save.write(), 20000);
     addEventListener('beforeunload', () => Save.write(true));
     // the tab going to the background (or a phone locking) may be the last chance to upload
@@ -618,7 +624,7 @@ const App = {
       this.setTool('select'); Game.render(); this.nextCat();
     };
     $('#next-cat').onclick = () => this.nextCat();
-    this.bindGroomPanel();
+    this.bindGroomPanel(); this.bindAvaPanel();
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
     $('#to-menu').onclick = $('#update').onclick = async () => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname); };
@@ -662,7 +668,7 @@ const App = {
         if (e.key === '[' || e.key === ']') { this.stepPylon(e.key === ']' ? 1 : -1); e.preventDefault(); return; }
         if (e.key === 'Enter') { this.finishPylons(); return; }
       }
-      const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten', '8': 'groom' };
+      const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten', '8': 'groom', '9': 'avalanche' };
       if (keys[e.key]) this.setTool(keys[e.key]);
       else if (e.key === '[' || e.key === ']') {
         this.setBrush(e.key === ']' ? 1 : -1);
@@ -701,7 +707,7 @@ const App = {
   // A finger doesn't hover. Where a click would spend money a tap therefore only points, which shows the plan and its
   // price, and the button in the hint bar builds it. Everywhere else a tap is a click.
   tap(e) {
-    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze' && t !== 'groom';
+    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze' && t !== 'groom' && t !== 'avalanche';
     this.aim = null; this.mouse = { x: e.clientX, y: e.clientY };
     if (asks) this.aim = this.pickTerrain();
     this.updateHover();
@@ -741,6 +747,7 @@ const App = {
     $('#run-options').hidden = t !== 'run';
     $('#flat-options').hidden = t !== 'flatten';
     $('#groom-panel').hidden = t !== 'groom'; if (t === 'groom') this.refreshGroomPanel();
+    $('#ava-panel').hidden = t !== 'avalanche'; this.slope = null; this.refreshAvaPanel();
     $('#pylon-panel').hidden = t !== 'pylons';
     $('#profile-dock').hidden = t !== 'pylons';
     $('#hud').classList.toggle('pylons', t === 'pylons');
@@ -846,14 +853,14 @@ const App = {
     if (!e || !this.mouse || this.touch) return;
     if (e.kind === 'lift') {
       const w = Net.lineInfo(e), h = w.head;            // a bent Poma shows as the one lift it is
-      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${h.windHold ? ` <span class="neg">🌬️ stopped by the wind (${Math.round(h.wind || 0)} km/h, limit ${h.T.windMax})</span>` : ''}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
+      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${h.windHold ? ` <span class="neg">🌬️ stopped by the wind (${Math.round(h.wind || 0)} km/h, limit ${h.T.windMax})</span>` : ''}${h.shut ? ` <span class="neg">❄ stands still, ${Avalanche.till(h.shut)}</span>` : ''}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
         ${fmt(w.len)} m long · climbs ${fmt(w.vert)} m · ${w.towers} towers${w.bends ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : ''}<br>
         ${fmt(Lifts.capacity(h))} skiers/h · ride ${(w.ride / 60).toFixed(1)} min<br>
         queue ${h.queue.length}${h.queue.length ? ` · wait ~${Math.round(Lifts.waitTime(h) / 60)} min` : ''}` +
         (this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : '');
     } else {
       tt.innerHTML = `<b style="color:${e.diff === 2 ? '#fff' : DIFF[e.diff].css}">${e.name} · ${DIFF[e.diff].name}</b><br>
-        ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%${e.planned ? '' : `<br>snow: ${Groom.word(e)}`}${this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : ''}`;
+        ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%${e.planned ? '' : `<br>snow: ${Groom.word(e)}`}${e.shut ? `<br><span class="neg">❄ closed: avalanche danger, ${Avalanche.till(e.shut)}</span>` : ''}${this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : ''}`;
     }
     if (e.planned) tt.innerHTML += `<br><span class="plan-tag">📐 plan · about ${money(Net.planCost(e).total)} to build</span>`;
     if (this.tool === 'bulldoze') tt.innerHTML += e.planned ? '<br><span class="neg">Click to delete this plan</span>' : `<br><span class="neg">Click to remove · refund ${money((e.kind === 'lift' ? Net.lineInfo(e).cost : e.cost) / 2)}</span>`;
@@ -930,6 +937,7 @@ const App = {
         : 'Point at the lift line to add a pylon · drag pylons to move them · <b>+ / −</b> height (Shift = 5 m) · <b>Del</b> removes · <b>Enter</b> done';
     }
     else if (t === 'groom') hint = Game.night ? '<b>The groomers are out.</b> ☀ Next day ends the night.' : '<b>Grooming</b>: click a piste to see its snow, and to groom it or leave it bumpy';
+    else if (t === 'avalanche') hint = '<b>Avalanches</b>: click a coloured slope to protect it · <span style="color:#ff8a80">red</span> has no protection, <span style="color:#8ec5ff">blue</span> is shot down, <span style="color:#8fe3a2">green</span> is held';
     else if (t === 'cut') {
       const n = h ? Terrain.treesNear([h], this.brush).length : 0;
       hint = (this.touch ? `Drag over trees to fell them · <b>${money(TREE_COST)}</b> each` : `Click or drag to fell trees · ${n} under the brush · <b>${money(n * TREE_COST)}</b> · <span class="dim">[ ] brush size · right-drag to rotate</span>`) +
@@ -1052,6 +1060,9 @@ const App = {
       }
       this.applyPylons();
       return;
+    } else if (t === 'avalanche') {
+      const s = h && Avalanche.at(h.x, h.z);
+      if (s) { this.slope = s; this.refreshAvaPanel(); $('#ava-panel').scrollTop = 0; }
     } else if (t === 'groom') {
       const e = h && Net.edgeNear(h.x, h.z);
       if (e && e.kind === 'run') { this.setTool('select'); this.openRunPanel(e); }
@@ -1331,7 +1342,7 @@ const App = {
     if (!Net.runs.includes(r)) return this.closeRunPanel();                     // removed, split or joined up meanwhile
     const on = Game.skiers.filter((s) => s.edge === r).length, crowd = Game.runCrowd(r);
     $('#rp-name').innerHTML = `${r.name} · ${DIFF[r.diff].name}${r.planned ? ' · 📐 planned' : ''}`;
-    $('#rp-stats').innerHTML = row('Length / drop', `${fmt(r.len)} m / ${fmt(r.a.y - r.b.y)} m`) + row('Steepest', `${Math.round(r.maxG * 100)}%`) + row('Width', `${r.width} m`) +
+    $('#rp-stats').innerHTML = (r.shut ? `<p class="danger">❄ Closed for avalanche danger, ${Avalanche.till(r.shut)}. See ❄ Avalanches.</p>` : '') + row('Length / drop', `${fmt(r.len)} m / ${fmt(r.a.y - r.b.y)} m`) + row('Steepest', `${Math.round(r.maxG * 100)}%`) + row('Width', `${r.width} m`) +
       (r.cross > 0.3 ? row('Leans sideways', `<span class="neg">${Math.round(r.cross * 100)}%, skiers dislike it</span>`) : '') +
       (r.planned ? row('To build it', `about ${money(Net.planCost(r).total)}`) : row('Skiers on it', `${on}${crowd > 6 ? ' <span class="neg">· crowded, make it wider</span>' : ''}`) + row('Snow', Groom.word(r)) + row('Skied it today', fmt(r.skied || 0)));
     const tonight = Groom.tonight().done.get(r) || 0;
@@ -1385,6 +1396,55 @@ const App = {
     const all = Net.chains().filter((c) => !c[0].planned).map((c) => ({ r: c[0], wear: Math.max(...c.map((r) => r.wear)), done: plan.done.get(c[0]) || 0 })).sort((a, b) => Math.round((b.wear - a.wear) * 20) || a.r.id - b.r.id);
     put('#gr-pistes', all.map(({ r, wear, done }) => `<div class="row"><button class="see" data-see="${r.id}"><span style="color:${DIFF[r.diff].css}">●</span> ${r.name}<br><span class="dim small">${Groom.word({ wear })}${r.natural ? '' : done > 0.999 ? '' : ' · <span class="warn">not finished tonight</span>'}</span></button>` +
       `<input type="checkbox" data-leave="${r.id}" aria-label="Groom ${r.name} at night"${r.natural ? '' : ' checked'}></div>`).join('') || '<p class="dim small">No pistes yet.</p>');
+  },
+  // ---------- avalanches ----------
+  bindAvaPanel() {
+    $('#ava-panel').onclick = (e) => {
+      const b = e.target.closest('[data-slope], [data-guard], [data-off], [data-team]'), d = b && b.dataset, open = Avalanche.slopes().filter((s) => Avalanche.state(s) === 'open');
+      if (!b) return;
+      const after = () => { this.refreshAvaPanel(); this.updateHud(); Save.write(); };
+      if (d.team) { Game.patrol = clamp(Game.patrol + +d.team, 1, 9); Avalanche.today(); after(); }
+      else if (d.slope === 'back') { this.slope = null; after(); }
+      else if (d.slope === 'all') { this.slope = 'all'; after(); $('#ava-panel').scrollTop = 0; }
+      else if (d.slope) {
+        const s = Avalanche.slopes().find((x) => x.id === +d.slope), q = s && s.squares[0].way;
+        if (!s) return;
+        this.slope = s; after(); $('#ava-panel').scrollTop = 0;
+        this.flyTo({ x: s.x, y: s.y, z: s.z }, 420, q.length > 5 ? new THREE.Vector3(q[3] - q[0], 6, q[4] - q[1]) : null);
+      } else if (d.guard) {
+        const on = this.slope === 'all' ? open : [this.slope], T = GUARDS[d.guard], cost = on.reduce((a, s) => a + Avalanche.plan(s, d.guard).cost, 0);
+        if (cost > Game.money) return UI.toast(`Not enough money: it costs ${money(cost)}.`);
+        const build = () => { for (const s of on) Avalanche.build(s, d.guard); if (this.slope === 'all') this.slope = null; after(); };
+        if (on.length > 1) UI.ask(`${T.name} for ${on.length} slopes?`, `<p>Together they cost ${money(cost)}.</p>`, 'Build them', build); else build();
+      } else if (d.off) UI.ask(`Remove the ${GUARDS[d.off].name.replace(/^S(?=[nt])/, 's').replace(/^[TD](?=[ir])/, (c) => c.toLowerCase())}?`, `<p>You get ${money(this.slope.guards.filter((g) => g.type === d.off).reduce((a, g) => a + g.cost / 2, 0))} back, half of what you paid.</p>`, 'Remove', () => { Avalanche.remove(this.slope, d.off); after(); });
+    };
+  },
+  refreshAvaPanel() {
+    const on = !$('#ava-panel').hidden;
+    if (on && this.slope && this.slope !== 'all') this.slope = Avalanche.slopes().find((s) => s.id === this.slope.id) || null;
+    Avalanche.show(on, this.slope === 'all' ? null : this.slope);
+    if (!on) return;
+    const put = (id, html) => { const el = $(id); if (el._html !== html) el.innerHTML = el._html = html; }, all = Avalanche.slopes(), n = Avalanche.level(), s = this.slope;
+    const LOOK = { held: ['#1f9d43', 'held by barriers'], blast: ['#1f6feb', 'shot down before opening'], open: ['#e0241b', 'no protection'] }, open = all.filter((x) => Avalanche.state(x) === 'open');
+    const shut = [...Net.runs, ...Net.lifts].filter((e) => e.shut && (e.kind !== 'lift' || !Lifts.partnerBelow(e))), last = Math.max(0, ...shut.map((e) => e.shut)), jobs = new Map(Avalanche.jobs.map((j) => [j.s, j]));
+    const now = (x) => (jobs.has(x) ? `<span class="warn">${Math.round(Avalanche.load(x))} cm loose, ${jobs.get(x).at < DAY_END ? `down at ${clock(jobs.get(x).at)}` : 'not today'}</span>` : LOOK[Avalanche.state(x)][1]);
+    put('#av-today', `<div class="row"><span>Danger today</span><b><i class="danger-chip" style="background:${DANGER[n].css};color:${n > 1 && n < 4 ? '#1b2430' : '#fff'}">${n}</i> ${DANGER[n].name}</b></div>` +
+      (shut.length ? `<div class="row"><span>Closed now</span><b class="neg">${shut.length > 4 ? `${shut.length} pistes and lifts` : shut.map((e) => e.name).join(', ')}, ${shut.length > 1 && last < DAY_END ? `the last ${Avalanche.till(last)}` : Avalanche.till(last)}</b></div>` : ''));
+    const shop = (on2) => Object.entries(GUARDS).map(([k, T]) => {
+      const p = on2.map((x) => Avalanche.plan(x, k)), cost = p.reduce((a, x) => a + x.cost, 0), m = p.reduce((a, x) => a + x.n, 0);
+      return m ? `<button class="pick" data-guard="${k}"><span class="pk-ico">${T.holds ? '🟩' : T.reach ? '💥' : '🌬️'}</span><span class="pk-name">${T.name}</span><span class="pk-meta">${T.holds ? `${(m * SIDE * SIDE / 1e4).toFixed(1)} ha · hold ${T.holds} cm of new snow` : T.reach ? `${m} needed · ${money(T.shot)} a shot` : `${m} m`} · <b>${money(cost)}</b></span><span class="pk-desc">${T.desc}</span></button>` : '';
+    }).join('');
+    const own = (x) => Object.entries(GUARDS).map(([k, T]) => [k, T, x.guards.filter((g) => g.type === k)]).filter((g) => g[2].length).map(([k, T, g]) =>
+      `<div class="row"><span>${T.reach ? `${g.length} × ` : ''}${T.name}</span><button data-off="${k}">Remove</button></div>`).join('');
+    put('#av-slope', !s ? '' : s === 'all' ? `<b class="pk-group">All ${open.length} slopes without protection</b><button class="ghost-btn" data-slope="back">◂ Back</button>${shop(open)}`
+      : `<b class="pk-group">Slope ${s.name}</b><div class="row"><span>Size / steepness</span><b>${s.ha.toFixed(1)} ha / ${Math.round(s.deg)}°</b></div><div class="row"><span>Its snow reaches</span><b>${s.below.slice(0, 4).join(', ')}${s.below.length > 4 ? ` and ${s.below.length - 4} more` : ''}</b></div>
+        <div class="row"><span>Now</span><b style="color:${LOOK[Avalanche.state(s)][0]}">${now(s)}</b></div>${own(s)}<button class="ghost-btn" data-slope="back">◂ All slopes</button>${shop([s])}`);
+    $('#av-rest').hidden = !!s;
+    if (s) return;
+    put('#av-patrol', `<div class="row"><span>${Game.patrol} team${Game.patrol > 1 ? 's' : ''}<br><span class="dim small">${Game.patrol > 1 ? `${money((Game.patrol - 1) * TEAM)} a day` : `one is free, each more ${money(TEAM)} a day`}</span></span><span><button data-team="-1" aria-label="One team less"${Game.patrol < 2 ? ' disabled' : ''}>−</button> <button data-team="1" aria-label="One team more"${Game.patrol > 8 ? ' disabled' : ''}>+</button></span></div>
+      <p class="dim small">They bring down the slopes nobody else does, ${TEAM_TIME / 60} minutes each. Until then what lies below stays closed.</p>`);
+    put('#av-slopes', (open.length > 1 ? `<button class="pick" data-slope="all"><span class="pk-ico">❄</span><span class="pk-name">Protect all ${open.length} open slopes</span><span class="pk-meta">at once, with what you choose</span></button>` : '') +
+      ([...all].sort((a, b) => (Avalanche.state(a) === 'open' ? 0 : 1) - (Avalanche.state(b) === 'open' ? 0 : 1)).map((x) => `<div class="row"><button class="see" data-slope="${x.id}"><span style="color:${LOOK[Avalanche.state(x)][0]}">●</span> ${x.name[0].toUpperCase() + x.name.slice(1)}<br><span class="dim small">${x.ha.toFixed(1)} ha · ${Math.round(x.deg)}° · ${now(x)}</span></button></div>`).join('') || '<p class="dim small">None: no steep open slope lies above what you have built.</p>'));
   },
   // go along with the next team of groomers at work, until the map is moved
   nextCat() {
@@ -2424,7 +2484,7 @@ const App = {
     $('#lp-bend-note').textContent = BENDS[Lifts.bendStyle(l)].desc;
     $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
     const endOf = (e) => (e === 'a' ? l : w.tail);
-    $('#lp-inspect').innerHTML = (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: ${Math.round(l.wind || 0)} km/h at the top, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when the wind eases.</p>` : '') +
+    $('#lp-inspect').innerHTML = (l.shut ? `<p class="danger">❄ Stands still, ${Avalanche.till(l.shut)}: ${l.hit === Game.day ? 'an avalanche hit it' : 'avalanche danger at a station'}. See ❄ Avalanches.</p>` : '') + (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: ${Math.round(l.wind || 0)} km/h at the top, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when the wind eases.</p>` : '') +
       `<p class="dim small">Wind now ${Math.round(l.wind || Game.windAt(Math.max(l.a.y, w.tail.b.y)))} km/h at the top · runs up to ${l.T.windMax} km/h</p>` + (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
       ['a', 'b'].filter((e) => Net.isolatedEnd(endOf(e), e)).map((e) => `<p class="danger">⚠ The ${e === 'a' ? 'bottom' : 'top'} station isn't connected to any run, lodge or footpath, so skiers can't ${e === 'a' ? 'get to it' : 'leave it'}.</p>`).join('');
     $('#lp-path-a').hidden = !Net.isolatedEnd(l, 'a');
@@ -2814,7 +2874,7 @@ const App = {
     }
     if (this.panelLift) this.refreshLiftPanel();
     if (this.panelRun) this.refreshRunPanel();
-    this.refreshGroomPanel();
+    this.refreshGroomPanel(); this.refreshAvaPanel();
     if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();
   },

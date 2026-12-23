@@ -13,7 +13,7 @@ const browser = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
 };
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/game.js'])
+for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/avalanche.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
 globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {} };
@@ -1219,4 +1219,55 @@ test('automatic pylons are clearly pushed or pulled by the rope, and pass the in
     assert.ok(lines > 0, type);
   }
   assert.ok(leaning > 5, 'pylons on a slope lean');
+});
+
+test('steep open slopes slide after heavy snow, forest and barriers hold them, and nobody is sent below one', () => {
+  boot(sample().save);
+  const { Avalanche, GUARDS, LOOSE, DAY_START, DAY_END, Looks } = vm.runInThisContext('({ Avalanche, GUARDS, LOOSE, DAY_START, DAY_END, Looks })'), run = Net.runs.find((r) => !r.planned), c = Terrain.cell;
+  for (const k of [...Object.keys(GUARDS), 'shelter', 'closed', 'lump']) assert.ok(Looks.guard(k).attributes.position.array.every(Number.isFinite), k);
+  // a 40 degree face, 200 m wide, ending on the first piste
+  const top = run.dense[0], end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), alive = Terrain.trees.alive.slice();
+  const face = () => { for (let j = 0; j < Terrain.nz; j++) for (let i = 0; i < Terrain.nx; i++) { const x = i * c - end.x, z = j * c - end.z; if (Math.abs(x) < 100 && z > 0 && z < 300) Terrain.H[j * Terrain.nx + i] = end.y + z * 0.84; } Terrain.version++; };
+  face(); Terrain.trees.alive.fill(0); Terrain.trees.left--; Game.guards = []; Game.pack = 0; Game.swept.clear(); Avalanche.until.clear(); Avalanche.jobs = [];
+  const s = Avalanche.slopes().find((x) => x.runs.has(run) && Math.abs(x.x - end.x) < 100 && x.z > end.z);
+  assert.ok(s && Math.abs(s.deg - 40) < 3, 'the face is found'); assert.equal(Avalanche.state(s), 'open');
+  // forest on it holds the snow
+  const T = Terrain.trees, was = Array.from(T.pts.slice(0, 1800)); for (let i = 0; i < 600; i++) { T.pts[3 * i] = end.x - 100 + (i % 24) * 8.5; T.pts[3 * i + 1] = end.z + Math.floor(i / 24) * 12; T.alive[i] = 1; } T.left++;
+  assert.ok(!Avalanche.slopes().some((x) => x.squares.some((q) => q.k === s.id)), 'forest'); was.forEach((v, i) => { T.pts[i] = v; }); T.alive.fill(0); T.left -= 2;
+  // 60 cm of new snow: closed until the patrol has been there, then open again, with the snow gone
+  const at = () => Avalanche.slopes().find((x) => x.id === s.id), day = () => { Game.time = DAY_START; Game.pack = 60; Game.swept.clear(); Avalanche.until.clear(); Avalanche.today(); };
+  const real = Math.random; Math.random = () => 0.999;
+  try {
+    day(); assert.ok(Avalanche.load(at()) >= LOOSE); assert.ok(run.shut > Game.time);
+    for (const skill of [0, 1, 2]) { assert.ok(!Game.skis(run, run.a, skill)); assert.ok(!Game.travelEdges(skill).some((e) => e[0] === run.a && e[1] === run.b && !run.a.links.includes(run.b) && !Net.runs.some((r) => r !== run && r.a === run.a && r.b === run.b))); }
+    const job = Avalanche.jobs.find((j) => j.s === at()), first = Avalanche.jobs[0]; assert.ok(job.at < DAY_END);
+    Game.time += 600; Avalanche.today(); assert.equal(Avalanche.jobs[0].at, first.at, 'a patrol team carries on whatever gets built');
+    Game.time = job.at; Avalanche._c = 1e9; Avalanche.step(0); assert.equal(Avalanche.load(at()), 0); assert.ok(run.shut, 'still to be cleared');
+    const saved = copy(Game.serialize()); assert.ok(saved.swept.length && saved.cleared.length);
+    Avalanche.jobs = Avalanche.jobs.filter((j) => !j.s.runs.has(run)); Game.time = run.shut + 1; Avalanche.jobs = []; Avalanche.close(); assert.ok(!run.shut, 'open again');
+    // each kind of protection
+    for (const type of Object.keys(GUARDS)) {
+      Game.guards = []; Avalanche.fit(); const p = Avalanche.plan(at(), type), had = Game.money = 1e8;
+      assert.ok(Avalanche.build(at(), type)); assert.equal(Game.money, had - p.cost); assert.ok(at().guards.length, type); assert.equal(Avalanche.plan(at(), type).n, 0, type);
+      day(); const left = Avalanche.jobs.find((j) => j.s === at());
+      if (GUARDS[type].holds) { assert.ok(!left, type); Game.pack = GUARDS[type].holds * 1.5; Avalanche.today(); assert.ok(Avalanche.jobs.some((j) => j.s === at()), type + ' has its limit'); }
+      else if (GUARDS[type].reach) { assert.equal(Avalanche.state(at()), 'blast'); assert.ok(left.by.length && left.at < DAY_START + 1800, type); }
+      else assert.ok(Avalanche.on(at().squares[0]) < 60 * at().squares[0].lee * 0.6, type);
+      Avalanche.remove(at(), type); assert.equal(at().guards.length, 0); assert.ok(Math.abs(Game.money - (had - p.cost / 2)) < 1, type);
+    }
+  } finally { Math.random = real; Terrain.H.set(keep); Terrain.trees.alive.set(alive); Terrain.version++; }
+});
+
+test('a night of heavy snow brings slides down by themselves, and exploders and protection survive a reload', () => {
+  boot(sample().save);
+  const { Avalanche, DAY_END } = vm.runInThisContext('({ Avalanche, DAY_END })'), real = Math.random;
+  assert.equal(Avalanche.slopes().filter((s) => Avalanche.state(s) === 'open').length, 0, 'an older save starts protected');
+  if (!Avalanche.slopes().length) return;
+  Game.weather = { ...Game.weather, fresh: 90, wind: 20 }; toasts.length = 0;
+  Avalanche.night(); assert.ok(Avalanche.jobs.length && Avalanche.jobs.every((j) => j.by && j.at < DAY_END)); assert.ok(!toasts.some((t) => /came down/.test(t)));
+  const guards = copy(Game.guards), hit = Net.lifts.findIndex((l) => !l.planned && !l.line); Net.lifts[hit].hit = Game.day;
+  boot(copy(Game.serialize())); assert.deepEqual(copy(Game.guards), guards); assert.equal(Game.gotGuards, 0);
+  assert.equal(Net.lifts[hit].shut, DAY_END, 'a lift that was hit stands still after a reload too'); for (let i = 0; i < 50; i++) Game.step(3);      // and the game goes on
+  Game.guards = []; Avalanche.fit(); Game.pack = 0; Game.swept.clear(); toasts.length = 0; Math.random = () => 0;
+  try { Avalanche.night(); assert.ok(toasts.some((t) => /came down/.test(t))); assert.ok(Avalanche.slopes().every((s) => Avalanche.load(s) === 0)); } finally { Math.random = real; }
 });

@@ -2,10 +2,10 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-u2UHjCOskod1na33U/5WfM34KyW5BbDQd+c8o3+C6R4=',
+  'index.html': 'sha256-iLJ/dr/8q8INtrh0w9NvpFNl02zFQQdQ0LpzXvHbP64=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
-  'css/style.css': 'sha256-qpZnK9oyUuFWe9Dfskx/N7+sg5acQDwssjeT8UZPi5Q=',
+  'css/style.css': 'sha256-Ko6LO4/AMVUAQXTaV9btlyyoe5KQDsT0mmbHqXvixY0=',
   'vendor/three.min.js': 'sha256-80RGv4dbX7Dc2TgZ/+HZ4YLUZjTuhV9dkExsSsfNvJU=',
   'vendor/OrbitControls.js': 'sha256-tMblP5hThTWxH9ZlVifUf7WHezrZclaL/wpwJsS21cQ=',
   'vendor/BufferGeometryUtils.js': 'sha256-QGeBH44pjqucScmB8/O32zIt8hrVI7aywmSIFYzAyyQ=',
@@ -18,14 +18,15 @@ const FILES = {
   'data/titlis.js': 'sha256-nAGgoMqXgHRHrm1V8jeRMVDjr53w5cW+k7MoZgeHzUc=',
   'data/stanton.js': 'sha256-kPfGpYcEhJiAhQiJ/4Nz+ApFZhij0mY10F9W9Ec/T5A=',
   'data/lagrave.js': 'sha256-2v8OosCC8N3Q7mraX2OUil8ZnP7wR/27CUJk2rzeNbk=',
-  'js/looks.js': 'sha256-oMlDClK9JT50RHIjIz40aErLkWHevOIEUOZoHwZ9REs=',
+  'js/looks.js': 'sha256-8M18jjks7CXCCg6QqLn6snxT52MEdH3SY8wursww1lk=',
   'js/terrain.js': 'sha256-iTDof+crSOYp7nHrKuGKEpqU+GHgfmNmC68gzPGIhWA=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-qLF50E9QuT+fsYzxmCBmwLX/+m4I9I3gqVQSZ55YSgY=',
+  'js/lifts.js': 'sha256-lOjB50TPJJCCXn2754psvSDwHKRQXAV9dLHmND0B6OY=',
   'js/piste.js': 'sha256-SN7yTE5YdhV6K8MZJwosgeKfNTNr9iQZmYYM0PdTNsc=',
   'js/groom.js': 'sha256-a9F+BtTwg4cBvXVpqq/xssqXcSuUxrASNr+fFg5Rxno=',
-  'js/game.js': 'sha256-CGmrXIHLSpi3cH95d1MukJ7DoWFWXbDWTCIJMC5Y4W0=',
-  'js/main.js': 'sha256-g0nLoEm3Wwi+g8xD9kZm/f0555g+NKS4rqVszb4zZEc=',
+  'js/avalanche.js': 'sha256-7N4M7ax9MwXw6DBBNDO6vxqKAjMiWJjR4bCFzc8bUkM=',
+  'js/game.js': 'sha256-UoAwX9YcxMvaFa9sZ3ojULS/NiwfeIL0WlPOF31oB38=',
+  'js/main.js': 'sha256-vsUwn+1JrJVoY29y54gUj8v37NsLPMdV0P+gQGlzIaY=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');

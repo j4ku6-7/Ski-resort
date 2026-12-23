@@ -263,6 +263,58 @@ float surface(inout vec3 c) {
     pb600: { front: [[-0.95, 1.36, 2.5], [0.95, 1.36, 2.5], [-0.85, 2.98, 1.8], [0.85, 2.98, 1.8]], back: [[-0.9, 2.92, 0.25], [0.9, 2.92, 0.25]], beacon: [0, 3.1, 0.8] },
     leitwolf: { front: [[-0.95, 1.5, 2.55], [0.95, 1.5, 2.55], [-0.75, 3.02, 1.55], [0.75, 3.02, 1.55]], back: [[-0.7, 2.9, 0.1], [0.7, 2.9, 0.1]], beacon: [0.6, 3.16, 0.6] },
   },
+  // Avalanche protection, after photos. Barriers stand in the slope's own frame: x along it, y away from it, z down it. Exploders
+  // stand upright on a slope of about 40 degrees that falls away towards z.
+  guard(kind) {
+    const T = new Tint(), RUST = 0x7d4a30, WOOD = 0x86684a, GALV = 0xb4babf, two = (f) => { f(-1); f(1); };
+    if (kind === 'bridge') {                                 // beams across two girders that lean downhill, each on a long prop
+      const up = (y) => 0.1 * y;
+      for (let i = 0; i < 7; i++) T.box(4.5, 0.26, 0.12, 0, 0.45 + i * 0.6, up(0.45 + i * 0.6), i % 3 ? RUST : 0x8d5a3d, 'cloth');
+      two((d) => { T.limb([d * 1.4, -0.4, 0.05], [d * 1.4, 4.25, up(4.25) + 0.16], 0.13, 0.1, 0x6a3e29, 'cloth', 4); T.limb([d * 1.4, 2.9, up(2.9) + 0.15], [d * 1.4, -1, 3.7], 0.09, 0.09, 0x6a3e29, 'cloth', 4); });
+    } else if (kind === 'net') {                             // a leaning post, ropes from its head, a net down to the slope above it
+      const top = [0, 3.9, 0.5];
+      T.limb([0, -0.3, 0], top, 0.11, 0.09, 0x5f666c, 'galv', 6);
+      two((d) => { T.limb(top, [d * 1.2, -0.6, 4.8], 0.03, 0.03, 0x4a5056, 'metal', 3); T.limb(top, [d * 2.3, 3.5, 0.3], 0.03, 0.03, 0x4a5056, 'metal', 3); });
+      for (let i = 0; i <= 6; i++) { const x = -2.3 + i * 0.767; T.limb([x, 3.5 + 0.4 * (1 - Math.abs(x) / 2.3), 0.35], [x, -0.1, -2.4], 0.025, 0.025, 0x5a6066, 'metal', 3); }
+      for (let i = 1; i < 6; i++) T.limb([-2.3, i * 0.6, -2.4 + i * 0.46], [2.3, i * 0.6, -2.4 + i * 0.46], 0.025, 0.025, 0x5a6066, 'metal', 3);
+    } else if (kind === 'rake') {                            // upright logs on two cross logs, propped from below
+      for (let i = 0; i < 8; i++) T.limb([-2 + i * 0.57, -0.3, 0], [-2 + i * 0.57, 2.9 + 0.15 * (i % 3), 0.25], 0.1, 0.085, i % 2 ? WOOD : 0x735740, 'cloth', 5);
+      for (const y of [0.9, 2.1]) T.limb([-2.3, y, 0.09 * y + 0.18], [2.3, y, 0.09 * y + 0.18], 0.12, 0.12, 0x6b513a, 'cloth', 5);
+      two((d) => T.limb([d * 1.5, 2.2, 0.4], [d * 1.5, -0.8, 2.8], 0.11, 0.11, 0x6b513a, 'cloth', 5));
+    } else if (kind === 'gazex') {                           // a thick pipe rising out of the slope, its mouth bent down at the snow; the gas store uphill
+      const path = [[-4.6, -1], [0, 1.9], [1.8, 2.9], [2.7, 3.1], [3.4, 2.6], [3.7, 1.7]], r = 0.42;
+      path.slice(1).forEach(([z, y], i) => { T.limb([0, path[i][1], path[i][0]], [0, y, z], r, r, 0xa9b0b6, 'paint', 12); if (i < 4) T.ball(r, 0, y, z, 0xa9b0b6, 'paint', 1, 1, 1, 12); });
+      T.limb([0, 1.62, 3.72], [0, 1.72, 3.7], r * 0.8, r * 0.8, 0x15171a, 'rubber', 12); T.limb([0, 2.35, 0.82], [0, 2.47, 1.03], 0.6, 0.6, 0x8b9298, 'galv', 12);
+      T.limb([0, -5, 1.5], [0, 2.6, 1.5], 0.24, 0.24, 0x9aa1a7, 'galv', 8); T.limb([0, -0.8, -2.2], [0, 1.2, -1.1], 0.7, 0.55, 0x9c9c98, 'cloth', 8);
+    } else if (kind === 'shelter') {                         // its gas store, a little uphill
+      const y = 0.4, z = 0; T.add(new THREE.CylinderGeometry(1.25, 1.25, 2.3, 14), 0x6d7a72, 'paint', 0, y + 0.6, z); T.ball(1.25, 0, y + 1.75, z, 0x6d7a72, 'paint', 1, 0.55, 1, 14);
+      T.box(0.75, 1.5, 0.1, 0, y + 0.7, z + 1.22, 0x4c5750); T.box(3, 2, 3, 0, y - 1.5, z, 0x9c9c98, 'cloth');
+      for (let i = 0; i < 4; i++) T.add(new THREE.CylinderGeometry(0.16, 0.16, 1.4, 8), i % 2 ? 0xb5261f : 0x2c5f9e, 'paint', 1.6, y - 0.3 + 0.3, z - 0.6 + i * 0.36);
+      T.limb([-1.4, y - 1, z], [-1.4, y + 4.2, z], 0.05, 0.035, GALV, 'galv', 5); T.box(0.9, 0.6, 0.05, -1.4, y + 3.4, z + 0.1, 0x1b2b4a, 'glass');
+    } else if (kind === 'obellx') {                          // a bell on a short post, open below, its gas bottles round the neck
+      T.limb([0, -1.2, 0], [0, 3.6, 0.9], 0.17, 0.14, GALV, 'galv', 8); T.box(1.3, 2, 1.3, 0, -1.1, 0, 0x9c9c98, 'cloth'); T.limb([0, 3.4, 0.85], [0, 3.7, 1.9], 0.12, 0.1, GALV, 'galv', 6);
+      const at = (y0, y1, a, b, c, f = 'metal') => T.add(new THREE.CylinderGeometry(b, a, y1 - y0, 16, 1, false), c, f, 0, (y0 + y1) / 2, 2.1);
+      at(1.9, 3.3, 1.0, 0.55, 0xc9ced2); at(3.3, 4.1, 0.62, 0.5, 0x3a4046, 'dark'); at(4.1, 4.4, 0.5, 0.12, 0xc9ced2); at(1.82, 1.94, 1.06, 1.06, 0x3a4046, 'dark'); at(1.8, 1.83, 0.9, 0.9, 0x121416, 'rubber');
+      for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; T.add(new THREE.CylinderGeometry(0.13, 0.13, 0.85, 7), i % 2 ? 0xb5261f : 0xe4e7ea, 'paint', Math.cos(a) * 0.68, 3.72, 2.1 + Math.sin(a) * 0.68); }
+      T.limb([0, 4.3, 2.1], [0, 5.2, 2.1], 0.025, 0.02, 0x3a4046, 'metal', 4); T.add(new THREE.BoxGeometry(0.7, 0.04, 0.5).rotateX(0.6), 0x1b2b4a, 'glass', 0, 4.55, 1.75);
+    } else if (kind === 'tower') {                           // a slim mast leaning out over the slope, the magazine with its charges on top
+      const top = [0, 9.2, 2.5]; T.limb([0, -1.4, -0.4], top, 0.3, 0.17, 0xc3c8cc, 'galv', 12); T.box(1.8, 2.6, 1.8, 0, -1.2, 0, 0x9c9c98, 'cloth');
+      for (let i = 0; i < 16; i++) { const y = 0.8 + i * 0.5; T.box(0.42, 0.05, 0.05, 0, y, (y + 1.4) * 0.274 - 0.4 - 0.33, 0x8b9298, 'galv'); }
+      const six = (r0, r1, y0, y1, c, f = 'paint') => T.add(new THREE.CylinderGeometry(r1, r0, y1 - y0, 6), c, f, 0, (y0 + y1) / 2, 2.55);
+      six(0.95, 0.95, 9.2, 10.7, 0x69756c); six(0.98, 0.98, 9.55, 9.75, 0xe8c21a); six(1.1, 0.05, 10.7, 11.5, 0xeef1f3); six(0.8, 0.95, 9, 9.2, 0x2c3033, 'dark');
+      for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3 + 0.5; T.add(new THREE.CylinderGeometry(0.11, 0.11, 0.5, 7), 0xc8281e, 'paint', Math.cos(a) * 0.62, 8.75, 2.55 + Math.sin(a) * 0.62); }
+      two((d) => T.add(new THREE.BoxGeometry(0.06, 1, 0.9).rotateZ(d * -0.25), 0x1b2b4a, 'glass', d * 1.02, 10.2, 2.55));
+    } else if (kind === 'fence') {                           // boards with gaps between rusty posts
+      two((d) => { T.box(0.18, 4.6, 0.22, d * 1.75, 1.9, 0, RUST, 'cloth'); T.limb([d * 1.75, 3.2, 0], [d * 1.75, -0.4, 1.9], 0.07, 0.07, RUST, 'cloth', 4); });
+      for (let i = 0; i < 11; i++) T.box(4, 0.17, 0.05, 0, 0.75 + i * 0.325, -0.14, i % 4 === 1 ? 0x9a8468 : WOOD, 'cloth');
+    } else if (kind === 'closed') {                          // crossed poles and a rope with flags across a piste 30 m wide
+      two((d) => { T.limb([-0.7 * d, -0.2, 0.5], [0.7 * d, 1.5, 0.5], 0.045, 0.045, d > 0 ? 0xe08a12 : 0x15171a, 'paint', 5); T.limb([d * 7.4, -0.3, 0.5], [d * 7.4, 1.5, 0.5], 0.045, 0.045, 0xe08a12, 'paint', 5); });
+      T.limb([-7.4, 1.15, 0.5], [7.4, 1.15, 0.5], 0.03, 0.03, 0xe8c21a, 'cloth', 4);
+      for (let i = -6; i <= 6; i++) if (i) for (let q = 0; q < 4; q++) T.box(0.24, 0.17, 0.03, i * 1.05 + (q % 2 ? 0.12 : -0.12), 0.98 - (q >> 1) * 0.17, 0.5, (q % 2) ^ (q >> 1) ? 0x15171a : 0xf2cf1b, 'cloth');   // black and yellow checks: avalanche danger
+    } else { const g = new THREE.IcosahedronGeometry(1 / GUARD_SCALE, 0); g.computeVertexNormals(); T.add(g, 0xe6edf5, 'cloth'); }                                       // a lump of slid snow
+    return T.done();
+  },
+
   groomer(kind) {
     const T = new Tint(), DARK = 0x1d2024, ALU = 0xb2b8be, GLASS = 0x25343f, two = (f) => { f(-1); f(1); };
     const base = kind.replace(/w$/, ''), old = base === 'p15' || base === 'pb170', wolf = base === 'leitwolf', small = base === 'pb100';

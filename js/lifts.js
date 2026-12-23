@@ -413,7 +413,7 @@ const Lifts = {
   // people per carrier: per group of cabins on a group tramway
   seats(l) { return l.T.seats * this.cabins(l); },
   // open and not stopped by the wind
-  running(l) { return !!(l.opt.open && !l.windHold); },
+  running(l) { return !!(l.opt.open && !l.windHold && !l.shut); },
   capacity(l) { return this.running(l) ? (this.seats(l) / this.interval(l)) * 3600 : 0; },
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
   waitTime(l) { return this.running(l) ? Math.ceil(l.queue.length / this.seats(l)) * this.interval(l) : Infinity; },

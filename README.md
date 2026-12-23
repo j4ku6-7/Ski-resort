@@ -302,6 +302,14 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 - When a day is over, **Watch the groomers at work** lets you stay for the night: **Next groomer** goes along with the next team, **Next day** ends the night.
 - Resorts from before there were groomers get as many as their pistes need, free of charge.
 
+**Avalanches** (❄, key `9`): open slopes of about 35 to 50° let their snow go after heavy snowfall, and storms blow even more onto them. The game finds the slopes whose slides would reach your pistes, lifts or huts, and works out from the ground which way the snow runs. When 25 cm or more lie loose there, everything below stays closed until the slope has been brought down and the groomers have cleared the pistes. Forest holds the snow, so felling trees above a piste has its price.
+
+- **Ski patrol:** one team is free and brings down one slope after another by hand, 25 minutes each. Further teams cost €600 a day. Slopes that wait may slide by themselves; a big slide breaks lifts and huts in its way.
+- **Exploders** (Gazex, O'Bellx, Wyssen tower) shoot the slopes down in the first minutes of the day, so the pistes open soon after.
+- **Barriers** hold the snow, so nothing has to close: steel snow bridges up to 170 cm of new snow, snow nets 150 cm, timber rakes 60 cm. **Drift fences** above a slope keep almost half of the snow out of it: fewer dangerous days, not none.
+- On the map, red slopes have no protection, blue ones are shot down, green ones are held; orange is where the snow would run. Removing protection pays back half.
+- Resorts from before there were avalanches get the exploders they need, free of charge.
+
 **Looks:** people, trees, buildings, groomers, stations and carriers are built in code (`js/looks.js`, `js/lifts.js`), with shadows and snow on roofs. Pistes (`js/piste.js`) lie on the snow itself, groomed in lanes with fine ribs close up, edged in their colour and marked with poles, the right-hand ones topped in orange. Carriers and people further than about 200 m away are drawn as plainer models, which look the same from there. If the game stays slow (under about 22 frames a second), shadows switch themselves off.
 
 **Seeing the ground:** **◐ Relief** (key `R`, on by default) shades the terrain as if lit from the north-west, whatever way you look, tints shady slopes cool blue and gives the snow a fine grain, so slopes and hollows read even on white snow. **≋ Height lines** (key `H`) draws contours every 10 m, every 5 m close up, stronger every 50 m and bold every 250 m; the finer lines fade in as you zoom in.
