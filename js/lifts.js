@@ -295,7 +295,7 @@ const Lifts = {
     for (const x of Net.lineOf(l)) { x.opt.station = style; Net.rebuildLift(x); }   // one look for the whole line
   },
   // the station cover that goes with a style, and the carrier model
-  coverOf(l) { const s = this.stationStyle(l); return { austria: 'dline', zermatt: 'leitner' }[s] || s; },
+  coverOf(l) { const s = this.stationStyle(l); return { austria: 'building', zermatt: 'solar' }[s] || s; },
   carModel(l) {
     const m = l.T.model;
     return m === 'cabin3s' || m === 'tram' ? m + ({ austria: 'A', zermatt: 'Z', lomnica: 'L' }[this.stationStyle(l)] || '')
@@ -1138,6 +1138,7 @@ const Lifts = {
       hood: lam(0x33477f, 'plain', { transparent: true, opacity: 0.86, side: THREE.DoubleSide, rough: 0.08, metal: 0.3, env: 1.2 }), belt: lam(0x2a2d31, 'plain', { rough: 0.8 }), galv: metal(0xb3bac0), grate: metal(0x6f767d, { snow: 0.25 }), rust: metal(0x6e4a32, { metal: 0.2 }),
       glass: lam(0x8fb4cc, 'plain', { transparent: true, opacity: 0.32, depthWrite: false, rough: 0.04, metal: 0.3, env: 1.4 }),
       glassy: lam(0x6d93ad, 'plain', { transparent: true, opacity: 0.55, rough: 0.05, metal: 0.3, env: 1.4 }),
+      tint: lam(0x1a2230, 'plain', { transparent: true, opacity: 0.84, rough: 0.06, metal: 0.35, env: 1.5 }), solar: lam(0x0d1220, 'solar', { rough: 0.25, metal: 0.3, env: 0.9 }), timber: lam(0xc8995c, 'wood'), bronze: lam(0x4b3a33, 'ribbed', { metal: 0.3 }), shell: lam(0xdfe1e1, 'plain', { rough: 0.4, metal: 0.1 }), clad: lam(0x8b939a, 'ribbed', { metal: 0.35 }), block: lam(0xc4c7c6, 'concrete'), slab: lam(0xaaa59c, 'concrete', { snow: 0.8 }),
       cable: new THREE.LineBasicMaterial({ color: 0x15171a }),
       ropeMesh: metal(0x3a3e44, { rough: 0.6 }), trackRope: metal(0x6b5e52, { rough: 0.6 }), haulRope: metal(0x7d838b),
       pad: lam(0x1f5fbf, 'plain', { rough: 0.8 }), platter: lam(0xc0392b),
@@ -1169,6 +1170,31 @@ const Lifts = {
     const PAINT = 0xffffff, GLASS = 0x42586a, DARK = 0x2b2f35, METAL = 0x8a9099;
     const hang3s = (pts, r = 0.085, z = 0) =>          // one curved tube: down past the pylon and back in to the roof
       part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, z))), 28, r, 7, false), DARK, 0, 0, 0);
+    const GALV = 0xa9b1b9;                              // galvanised steel, bright as in daylight
+    // a 3S cabin's arm: one light box beam in an S, out past the pylon's saddles and back in to a wide foot on the roof
+    const arm3s = (top, c = GALV) => {
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-0.65, 0.2], [-0.84, 0.03], [-0.93, -0.5], [-0.93, -1.75], [-0.74, -2.35], [-0.2, top + 0.42], [0, top + 0.2], [0, top]].map(([x, y]) => new THREE.Vector3(x, y, 0))), 34, 0.15, 4, false).toNonIndexed();
+      g.computeVertexNormals(); part(g, c, 0, 0, 0);
+      box(0.34, 0.16, 0.34, -0.66, 0.2, 0, DARK);                                              // the pivot
+      box(0.7, 0.12, 1.5, 0, top + 0.06, 0, c); for (const z of [-0.7, 0.7]) box(1.5, 0.1, 0.16, 0, top + 0.05, z, c);
+    };
+    // a big tramway's hanger, after photos (Dachstein, Klein Matterhorn): a straight lattice mast beside the track ropes, narrow
+    // under the carriage, wide on the roof, with a neck bent over to the pivot. zT / zB: half its width at top and foot
+    const mast = (top, zT, zB, c, r, n = 6) => {
+      const x0 = -1.38, w = 0.13, yT = -0.55, at = (u) => [yT + (top - yT) * u, zT + (zB - zT) * u];
+      for (const sx of [-w, w]) for (const sz of [-1, 1]) seg3([x0 + sx, yT, sz * zT], [x0 + sx, top, sz * zB], r * 1.5, c);
+      for (let k = 0; k <= n; k++) {
+        const [y, z] = at(k / n);
+        for (const sz of [-1, 1]) box(2 * w, r * 1.6, r * 1.6, x0, y, sz * z, c);
+        for (const sx of [-w, w]) {
+          box(r * 1.6, r * 1.8, 2 * z, x0 + sx, y, 0, c);
+          if (k < n) { const [y2, z2] = at((k + 1) / n), f = k % 2 ? 1 : -1; seg3([x0 + sx, y, f * z], [x0 + sx, y2, -f * z2], r * 0.8, c); }
+        }
+      }
+      for (const sz of [-1, 1]) { seg3([-0.97, 0.3, sz * zT], [x0 + 0.02, 0.05, sz * zT], r * 2, c); seg3([x0 + 0.02, 0.05, sz * zT], [x0, yT, sz * zT], r * 2, c); }
+      for (const z of [-zB, zB]) box(2.9, 0.16, 0.2, -0.1, top + 0.02, z, c);                 // its feet run across the roof
+      for (const x of [x0, 1.2]) box(0.2, 0.14, 2 * zB, x, top + 0.02, 0, c);
+    };
     // a detachable grip: jaws on the rope, two springs, the running wheels that carry it through the stations
     const grip = (x = 0) => {
       box(0.12, 0.13, 0.42, x, -0.03, 0, METAL); box(0.18, 0.16, 0.2, x, -0.16, 0, DARK);
@@ -1185,7 +1211,7 @@ const Lifts = {
     // height), foot/head (how much narrower the floor and the roof are), sides/ends (window posts, share of
     // the half length), door (half width of the double doors in the sides; 0: none), low/post/roof/belt (colours).
     const body = (o) => {
-      const { w, h, d, top, r = 0.3, lo = 0.4, hi = 0.88, foot = 0.86, head = 0.86, sides = [], ends = [], door = 0.4, low = PAINT, post = PAINT, roofC = 0xd3d8dd, belt = null, waist = 0.34, glaze = GLASS } = o;
+      const { w, h, d, top, r = 0.3, lo = 0.4, hi = 0.88, foot = 0.86, head = 0.86, sides = [], ends = [], door = 0.4, low = PAINT, post = PAINT, roofC = 0xd3d8dd, belt = null, waist = 0.34, glaze = GLASS, frame = null, slim = 0 } = o;
       const hw = w / 2, hd = d / 2, G = 0.035, plan = [];                          // plan: [x, z, what the strip from here to the next point is]
       // one side from corner to corner: strips of glass between posts, a dark rubber seal along each edge
       const side = (half, posts, isSide) => {
@@ -1202,11 +1228,11 @@ const Lifts = {
         }
         return cut;
       };
-      const arc = (cx, cz, a) => { for (let k = 0; k < 5; k++) { const t = a + (k / 5) * (Math.PI / 2); plan.push([cx + Math.cos(t) * r, cz + Math.sin(t) * r, 'corner']); } };
+      const arc = (cx, cz, a) => { for (let k = 0; k < 5; k++) { const t = a + (k / 5) * (Math.PI / 2); plan.push([cx + Math.cos(t) * r, cz + Math.sin(t) * r, 'corner', k]); } };
       for (const [u, t] of side(hd, sides, true)) plan.push([hw, u, t]); arc(hw - r, hd - r, 0);
-      for (const [u, t] of side(hw, ends, false)) plan.push([-u, hd, t]); arc(-hw + r, hd - r, Math.PI / 2);
+      for (const [u, t] of side(hw, ends, false)) plan.push([-u, hd, t, 'end']); arc(-hw + r, hd - r, Math.PI / 2);
       for (const [u, t] of side(hd, sides, true)) plan.push([-hw, -u, t]); arc(-hw + r, -hd + r, Math.PI);
-      for (const [u, t] of side(hw, ends, false)) plan.push([u, -hd, t]); arc(hw - r, -hd + r, Math.PI * 1.5);
+      for (const [u, t] of side(hw, ends, false)) plan.push([u, -hd, t, 'end']); arc(hw - r, -hd + r, Math.PI * 1.5);
       const bulge = (u) => (u < waist ? foot + (1 - foot) * Math.sin(((u / waist) * Math.PI) / 2) : 1 - (1 - head) * (1 - Math.cos((((u - waist) / (1 - waist)) * Math.PI) / 2)));
       const g = G / h, sill = Math.min(waist * 0.7, lo - 0.09), rows = [[0, 'low'], [sill * 0.5, 'low'], [sill, 'low'], [lo - 0.07, belt ? 'belt' : 'low'], [lo - g, 'seal'], [lo, 'win'], [lo + (hi - lo) * 0.33, 'win'], [lo + (hi - lo) * 0.66, 'win'], [hi, 'seal'], [hi + g, 'head'], [0.955, 'edge'], [0.985, 'edge'], [1, 'edge']];
       const ring = rows.map(([u], k) => { const s = bulge(u) * [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.97, 0.9][k], y = top - h + u * h; return plan.map(([x, z]) => [x * s, y, z * (1 + (s - 1) * 0.6)]); });
@@ -1216,7 +1242,8 @@ const Lifts = {
       const ids = [];
       for (const rr0 of ring) for (const p of rr0) all.push(...p);
       for (let i = 0; i + 1 < ring.length; i++) for (let k = 0; k < n; k++) {
-        const c = paint(rows[i][1], plan[k][2]), a = i * n + k, b = i * n + ((k + 1) % n); ids.push(a, a + n, b, b, a + n, b + n);
+        // frame: a band in that colour round each end, on the corners (slim: not all of them) and along its floor and roof
+        const [, , strip, q] = plan[k], c = frame && (strip === 'corner' ? q >= slim && q <= 4 - slim : q === 'end' && (i === 0 || i > ring.length - 4)) ? frame : paint(rows[i][1], strip), a = i * n + k, b = i * n + ((k + 1) % n); ids.push(a, a + n, b, b, a + n, b + n);
         if (!buckets.has(c)) buckets.set(c, []); buckets.get(c).push(ids.length - 6);
       }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(all, 3)); geo.setIndex(ids); geo.computeVertexNormals();
@@ -1331,36 +1358,36 @@ const Lifts = {
     else if (model === 'cabin3s') {
       // hangs plumb from its carriage (cabin3sCar), the hanger on the outer side (-x) so it passes outside
       // the pylon's saddles and crossarm
-      const tx = 1.2 / CS;
-      hang3s([[-tx - 0.17, 0.2], [-0.76, 0.04], [-0.86, -0.55], [-0.86, -1.95], [-0.6, -2.65], [-0.2, -3.1], [0, -3.22]]);
-      box(0.5, 0.1, 0.5, 0, -3.22, 0, DARK);                                                   // roof mount
+      arm3s(-3.18);
       // panoramic cabin: rounded ends, glazing almost floor to roof between painted corner pillars
       body({ w: 2.75, h: 2.35, d: 3.6, top: -3.22, r: 0.55, lo: 0.3, hi: 0.86, sides: [-0.62, 0.62], ends: [0], door: 0.6, belt: 0x2c3a4e, foot: 0.86, head: 0.84, roofC: 0x2c3a4e });
       box(1.9, 0.08, 2.5, 0, -3.13, 0, 0x3a4350); for (const x of [-0.8, 0.8]) box(0.06, 0.1, 2.6, x, -3.08, 0, METAL);
       box(2.0, 0.12, 2.8, 0, -5.62, 0, 0x3a3f46);
     } else if (model === 'cabin3sA' || model === 'cabin3sZ') {
-      // A: Austrian glacier 3S: a dark angular frame with glass down to the seats and a stripe in the lift's
-      // colour. Z: Matterhorn glacier: rounded silver ends, one wrap-round window, a dark roof.
-      const tx = 1.2 / CS, w = 2.75, h = 2.35, d = 3.6, top = -3.22, bot = top - h, Z = model === 'cabin3sZ';
-      hang3s([[-tx - 0.17, 0.2], [-0.76, 0.04], [-0.86, -0.55], [-0.86, -1.95], [-0.6, -2.65], [-0.2, -3.1], [0, -3.22]]);
-      box(0.5, 0.1, 0.9, 0, top, 0, DARK);
-      const SIL = 0xc3c8ce, CARB = 0x33383f;
-      body(Z ? { w, h, d, top, r: 0.8, lo: 0.36, hi: 0.86, sides: [-0.42, 0.42], ends: [], door: 0.55, low: SIL, post: SIL, belt: PAINT, foot: 0.78, head: 0.8, roofC: DARK }
-        : { w, h, d, top, r: 0.32, lo: 0.2, hi: 0.88, sides: [-0.6, 0.6], ends: [0], door: 0.6, low: CARB, post: CARB, belt: PAINT, waist: 0.3, foot: 0.86, head: 0.86, roofC: 0x50565e });
-      box(w * 0.6, 0.08, d * 0.6, 0, top + 0.09, 0, Z ? DARK : 0x50565e); box(w * 0.7, 0.12, d * 0.7, 0, bot - 0.04, 0, 0x3a3f46);
+      // After photos of the Eisgrat (A) and Matterhorn glacier (Z) cabins: black glass all round, the two ends framed in
+      // the lift's colour (A: a broad frame; Z: a slim one, and a rail in that colour along the floor)
+      const w = 2.75, h = 2.35, d = 3.6, top = -3.22, bot = top - h, Z = model === 'cabin3sZ', INK = 0x15171b;
+      arm3s(top + 0.04);
+      body({ w, h, d, top, r: 0.34, lo: Z ? 0.2 : 0.14, hi: 0.92, sides: [-0.6, 0.6], ends: [], door: 0.62, low: INK, post: INK, belt: Z ? PAINT : null, waist: 0.3, foot: 0.86, head: 0.9, roofC: 0x2a2e34, frame: PAINT, slim: Z ? 1 : 0 });
+      box(w * 0.7, 0.12, d * 0.7, 0, bot - 0.04, 0, 0x3a3f46);
     } else if (model === 'tramA' || model === 'tramZ' || model === 'tramL') {
       // Other tramway cabins, floor at the same height. A: large Austrian cabin, glass almost from floor to
       // roof. Z: Klein Matterhorn: long, rounded ends, a window band between painted panels. L: Lomnický
-      // štít: a small cabin for 15 on a long hanger.
-      const L = model === 'tramL', A = model === 'tramA', w = L ? 2.6 : 3.8, d = L ? 3.5 : A ? 6.6 : 7.2, bot = -8.05, h = L ? 3.1 : A ? 3.2 : 2.9, top = bot + h;
-      const hx = L ? 0.06 : 0.11, sp = L ? 0.24 : 0.55;
-      for (const z of [-sp, sp]) hang3s([[-0.97, 0.3], [-1.2, 0.12], [-1.28, -0.7], [-1.28, -2.4], [-1.05, -3.2], [-0.45, top + 0.45], [0, top]], hx, z);
-      for (const y of [-1.2, -2.2]) box(0.12, 0.12, sp * 2, -1.28, y, 0, DARK);
-      box(L ? 0.8 : 1.2, 0.14, d * 0.6, 0, top + 0.05, 0, METAL);
+      // štít: a narrow, tall cabin for 15 on two straight bars, a railing round its roof.
+      const L = model === 'tramL', A = model === 'tramA', w = L ? 2.4 : 3.8, d = L ? 3.1 : A ? 6.6 : 7.2, bot = -8.05, h = L ? 3.2 : A ? 3.2 : 2.9, top = bot + h;
+      if (!L) mast(top, A ? 0.3 : 0.36, A ? 0.95 : 1.3, GALV, A ? 0.075 : 0.05, A ? 5 : 7);
+      else {
+        for (const z of [-0.5, 0.5]) {
+          seg3([-0.97, 0.3, z * 0.5], [-1.25, 0.08, z], 0.08, GALV); seg3([-1.25, 0.08, z], [-1.25, top, z], 0.075, GALV);
+          box(2.5, 0.12, 0.16, -0.05, top + 0.06, z, GALV);
+        }
+        for (const y of [-0.5, -2.4]) box(0.1, 0.12, 1, -1.25, y, 0, GALV);
+      }
       const n = L ? 1 : A ? 4 : 5, sides = []; for (let k = 1; k < n * 2; k++) { const u = -1 + k / n; if (Math.abs(u * d) / 2 > (L ? 0.5 : 0.95)) sides.push(u); }
-      body({ w, h, d, top, r: A ? 0.28 : L ? 0.45 : 0.75, lo: A ? 0.16 : 0.42, hi: 0.88, sides: L ? [-0.62, 0.62] : sides, ends: L ? [0] : [-0.4, 0, 0.4], door: L ? 0.55 : 0.85, post: A ? DARK : PAINT, belt: A ? null : 0xe8e8e4, waist: A ? 0.12 : 0.34, foot: A ? 0.92 : 0.86, head: 0.93, roofC: METAL });
+      body({ w, h, d, top, r: A ? 0.28 : L ? 0.45 : 0.75, lo: A ? 0.16 : 0.42, hi: 0.88, sides: L ? [-0.62, 0.62] : sides, ends: L ? [0] : [-0.4, 0, 0.4], door: L ? 0.55 : 0.85, post: L ? PAINT : DARK, belt: A ? null : 0xe8e8e4, waist: A ? 0.12 : 0.34, foot: A ? 0.92 : 0.86, head: 0.93, roofC: METAL });
       box(w * 0.8, 0.14, d * 0.84, 0, bot - 0.06, 0, 0x2b2f35);
-      if (!L) for (const sx of [-1, 1]) { box(0.05, 0.05, d * 0.8, sx * w * 0.42, top + 0.38, 0, METAL); for (const z of [-0.4, 0, 0.4]) box(0.05, 0.38, 0.05, sx * w * 0.42, top + 0.19, z * d, METAL); }
+      for (const sx of [-1, 1]) { box(0.05, 0.05, d * 0.8, sx * w * 0.42, top + 0.38, 0, METAL); for (const z of [-0.4, 0, 0.4]) box(0.05, 0.38, 0.05, sx * w * 0.42, top + 0.19, z * d, METAL); }
+      for (const sz of L ? [-1, 1] : []) box(w * 0.84, 0.05, 0.05, 0, top + 0.38, sz * d * 0.4, METAL);
     } else if (model === 'cabin3sCar') {
       // 8-wheel carriage rolling on top of the two track ropes (at x = ±1.2 m, y = 0) and tilting with them,
       // the grip reaching down between them to the haul rope (1.3 m lower)
@@ -1395,8 +1422,7 @@ const Lifts = {
       }
       box(0.16, 0.26, 1.5, -tx - 0.16, 0.32, 0, CAR);                                // hanger pivot, outside the ropes
     } else if (model === 'tram') {
-      // A big jig-back cabin, after real ones, hanging from its carriage's pivot (tramCar). Hanger: two
-      // curved tubes on the outer side. Cabin: wider at the top (the walls lean in to the floor), a deep
+      // A big jig-back cabin, after real ones, hanging from its carriage's pivot (tramCar). Cabin: wider at the top (the walls lean in to the floor), a deep
       // window band with mullions, sliding doors in the long sides, a railed roof platform, a dark skirt.
       const CAR = 0x50565e;
       const LOW = 1.4, first = parts.length, roof = -3.15, hw = 2.15, hd = 3.75, tt = 0.88;                           // roof level, half sizes at the top, taper
@@ -1410,9 +1436,7 @@ const Lifts = {
       for (const sz of [-1, 1]) box(hw * 1.7, 0.05, 0.05, 0, roof + 0.4, sz * hd * 0.85, METAL);
       box(1.2, 0.45, 0.8, 0.9, roof + 0.25, -2.4, CAR);
       for (let k = first; k < parts.length; k++) parts[k].translate(0, -LOW, 0);     // a long hanger: the roof passes under the pylons' heads on steep lines too
-      // the hanger: two tubes out beside the track ropes, down past the pylons' heads and back in to the roof
-      for (const z of [-0.55, 0.55]) hang3s([[-0.97, 0.3], [-1.2, 0.12], [-1.28, -0.7], [-1.28, -2.9], [-0.95, -3.7], [-0.4, -4.3], [0, roof - LOW]], 0.11, z);
-      for (const y of [-1.2, -2.2]) box(0.12, 0.12, 1.1, -1.28, y, 0, DARK);
+      mast(roof - LOW, 0.3, 1.05, DARK, 0.075, 5);                                    // Dachstein: a black mast
     } else if (model === 'tramRider') {
       // A tramway's rope rider: rollers on both track ropes (x = ±tx, y = 0) and a V hanging from them
       // that cradles the haul rope (tx lower, in the middle) on a little sheave
@@ -1988,7 +2012,7 @@ const Lifts = {
           // grips reach down on the inner side of the haul rope and pass under it
           const yr = yh + 0.15 + rw * 0.8, fx = xc + out * 0.38;   // grips are on the inner side
           if (!this._spin('sheave', FL, [xc, yr, sk], rw * 0.8, 'x', xc < 0 ? -1 : 1)) { const r2 = new THREE.CylinderGeometry(rw * 0.8, rw * 0.8, 0.24, 16); r2.rotateZ(Math.PI / 2); r2.translate(xc, yr, sk); parts.add('rubber', r2, FL); }
-          this._strut(parts, 'steel', FL, [fx, yr, sk], [xc, yr, sk], 0.12);                                      // axle
+          this._strut(parts, 'steel', FL, [fx, yr, sk], [xc + out * 0.1, yr, sk], 0.12);                          // axle, ending in the roller
           this._strut(parts, 'frame', FL, [fx, yr + 0.1, sk], [fx, yt, sk], 0.18);                         // fork from the bracket
           this._box(parts, 'edge', FL, 0.2, 0.28, 0.24, fx + out * 0.18, yr + 0.3, sk);                          // spring unit
         }
@@ -3270,7 +3294,7 @@ const Lifts = {
       this._tbarStation(parts, F, o, H, g, drive, this.stationStyle(l));
       return;
     }
-    if (T.kind === 'tram') return this.tramStation(this._recolored(parts, this.stationStyle(l)), F, T, o, drive);
+    if (T.kind === 'tram') return this.tramStation(this._recolored(parts, this.stationStyle(l), T), F, T, o, drive, this.stationStyle(l));
     if (T.station3d === 'fixed') {
       // fixed-grip: open bullwheel on a column, small canopy, wooden loading deck, operator hut
       this._floorSlab(parts, 'concrete', F, T, o, -g - 5, g + 5, -0.6, 0.6, -6, 10);
@@ -3297,7 +3321,7 @@ const Lifts = {
     const style = this.coverOf(l);
     if (T.saddles) this._mouthPier(parts, F, T, o, this._dy);
     if (style !== 'classic') {
-      this._shell(parts, F, T, style, o, -8, L - 8, { front: true, back: false });
+      this._shell(this._recolored(parts, this.stationStyle(l), T), F, T, style, o, -8, L - 8, { front: true, back: false });
       this._haulWheel(parts, F, T, o * c);
       this._core(parts, F, T, o, c, drive, ['building', 'wedge'].includes(style) ? this.deckY(T) - 0.8 : null);
       return;
@@ -3354,10 +3378,9 @@ const Lifts = {
     }
   },
 
-  // the parts list with a tramway style's own materials: Austria timber and dark steel, Klein Matterhorn bare
-  // concrete under sheet metal, Lomnický štít granite
-  _recolored(parts, style) {
-    const m = { austria: { accent: 'wood', concrete: 'frame' }, zermatt: { roof: 'galv', accent: 'concrete' }, lomnica: { concrete: 'stone', accent: 'marker' } }[style];
+  // the parts list with a tramway or 3S style's own materials
+  _recolored(parts, style, T) {
+    const m = T.model === 'cabin3s' ? { austria: { stone: 'concrete' } }[style] : { austria: { accent: 'galv' }, zermatt: { roof: 'slab', accent: 'concrete' }, lomnica: { concrete: 'stone', accent: 'block' } }[style];
     return m ? { add: (key, g, F) => parts.add(m[key] || key, g, F) } : parts;
   },
 
@@ -3465,47 +3488,69 @@ const Lifts = {
     parts.add(key, g, F);
   },
 
-  // The makers' station covers: half of the cross-section from the rim up to the ridge, [x (of the half
+  // The makers' station covers, after photos (D-Line: Dossau, UNI-G: Záhradky, Leitner: Gifthittli, Tatrapoma: Luková,
+  // solar: Matterhorn Glacier Ride). sec: half of the cross-section from the rim up to the ridge, [x (of the half
   // width), y (m above the rim), what the strip up to this point is made of]; nose: how long the ends
   // taper, tip: how much is left at the very end (closed off there), rake: metres an end leans out per
-  // metre of height, rim: the band round the bottom.
+  // metre of height, back: the same for a terminal's far end, rim: the band round the bottom, hoop: the frame
+  // round each end [material, width, depth], ends: other materials on the end faces, col: the columns.
   COVERS: {
-    dline: { sec: [[0.93, -1.5], [1, 0, 'dark'], [1, 0.7, 'accent'], [0.97, 3.7, 'glassy'], [0.8, 5.7, 'dark'], [0, 6.3, 'dark']], nose: 7, tip: 0.72, rake: 0.55, rim: 'dark', mullions: 'dark' },
-    unig: { sec: [[1, -0.9], [1.02, 0.3, 'wall'], [1, 1.5, 'accent'], [0.95, 3, 'glassy'], [0.83, 4.4, 'glassy'], [0.62, 5.5, 'glassy'], [0.34, 6.2, 'glassy'], [0, 6.4, 'glassy']], nose: 9, tip: 0.3, rake: 0, rim: 'wall', mullions: 'wall' },
-    leitner: { sec: [[0.9, -1.2], [1, -0.2, 'frame'], [1.04, 1, 'frame'], [1.0, 2.5, 'dark'], [0.9, 3.9, 'frame'], [0.68, 5, 'frame'], [0.38, 5.7, 'frame'], [0, 5.9, 'accent']], nose: 14, tip: 0.12, rake: 0.2, rim: 'accent' },
-    tatra: { sec: [[1, -1.2], [1, 0.4, 'wall'], [1, 1.2, 'accent'], [1, 2.9, 'glassy'], [1, 3.7, 'wall'], [1.05, 3.7, 'roof'], [0, 5.6, 'roof']], nose: 0, tip: 1, rake: 0, rim: 'steel', mullions: 'steel' },
+    dline: { sec: [[0.84, -1.7], [0.97, -0.5, 'galv'], [1, 0, 'dark'], [1, 0.5, 'dark'], [1, 0.8, 'accent'], [1.01, 2.6, 'tint'], [0.98, 4.4, 'tint'], [0.9, 5.5, 'tint'], [0.78, 5.9, 'dark'], [0, 6.1, 'dark']], nose: 0, tip: 1, rake: 0, rim: 'galv', mullions: 'dark', hoop: ['dark', 1, 0.9], ends: { accent: 'dark' }, col: 'concrete' },
+    unig: { sec: [[0.84, -1.8], [0.96, -0.8, 'shell'], [1.02, 0, 'shell'], [1.03, 1, 'shell'], [1.02, 1.4, 'accent'], [0.98, 3, 'tint'], [0.88, 4.4, 'tint'], [0.7, 5.5, 'tint'], [0.46, 6.1, 'tint'], [0.2, 6.35, 'tint'], [0, 6.4, 'tint']], nose: 2, tip: 0.94, rake: 0.35, back: { nose: 5, tip: 0.66, rake: -0.35 }, rim: 'shell', mullions: 'dark', hoop: ['shell', 0.9, 0.9], ends: { accent: 'shell' }, col: 'frame' },
+    leitner: { sec: [[0.86, -1.4], [0.96, -0.6, 'dark'], [1, 0, 'accent'], [1.01, 0.6, 'accent'], [0.98, 2, 'tint'], [0.9, 3.4, 'tint'], [0.76, 4.6, 'solar'], [0.56, 5.5, 'solar'], [0.3, 6.1, 'solar'], [0, 6.3, 'solar']], nose: 1.5, tip: 0.97, rake: 0, back: { nose: 4, tip: 0.86, rake: -0.3 }, rim: 'accent', mullions: 'dark', hoop: ['accent', 0.8, 0.5], ends: { solar: 'tint', accent: 'tint' }, col: 'dark' },
+    tatra: { sec: [[0.82, -1.7], [1, -0.3, 'shell'], [1.04, 0.8, 'shell'], [0.96, 3, 'bronze'], [0.72, 3.4, 'bronze'], [0.66, 4.5, 'glassy'], [0.5, 5.5, 'glassy'], [0.26, 6.2, 'glassy'], [0, 6.4, 'glassy']], nose: 5, tip: 0.6, rake: 0, chamfer: true, rim: 'shell', mullions: 'galv', ends: { bronze: 'accent' }, col: 'concrete' },
   },
-  _cover(parts, F, o, c, hA, hB, hw, base, joint) {
-    const nA = joint === 'front' ? 0 : c.nose, nB = joint === 'back' ? 0 : c.nose, tris = {}, full = [...c.sec, ...c.sec.slice(0, -1).reverse().map(([x, y], k) => [-x, y, c.sec[c.sec.length - 1 - k][2]])];
-    const ease = (u) => c.tip + (1 - c.tip) * Math.sqrt(Math.max(0, 1 - (1 - u) ** 2));
-    const at = (w) => (nA && w < hA + nA ? ease((w - hA) / nA) : nB && w > hB - nB ? ease((hB - w) / nB) : 1);
+  _cover(parts, F, o, c, hA, hB, hw, base, joint, far) {
+    const eA = joint === 'front' ? { nose: 0 } : c, eB = joint === 'back' ? { nose: 0 } : far && c.back ? c.back : c, nA = eA.nose, nB = eB.nose, tris = {};
+    const full = [...c.sec, ...c.sec.slice(0, -1).reverse().map(([x, y], k) => [-x, y, c.sec[c.sec.length - 1 - k][2]])];
+    const share = (e, u) => e.tip + (1 - e.tip) * (c.chamfer ? u : Math.sqrt(Math.max(0, 1 - (1 - u) ** 2)));
     const vert = (w, [x, y]) => {
-      const s = at(w), rk = c.rake * Math.max(0, y), lean = nA && w < hA + nA ? -rk * (1 - (w - hA) / nA) : nB && w > hB - nB ? rk * (1 - (hB - w) / nB) : 0;
-      return [hw * x * Math.sqrt(s), base + (y > 0 ? y * s : y), o * (w + lean)];
+      const a = nA > 0 && w < hA + nA, b = !a && nB > 0 && w > hB - nB, u = a ? (w - hA) / nA : b ? (hB - w) / nB : 1, e = a ? eA : eB;
+      const s = u < 1 ? share(e, u) : 1, lean = u < 1 ? e.rake * Math.max(0, y) * (1 - u) * (a ? -1 : 1) : 0;
+      return [hw * x * (c.hall && y <= 0 ? 1 : Math.sqrt(s)), base + (y > 0 ? y * s : y), o * (w + lean)];
     };
     const quad = (key, a, b, d, e) => (tris[key] || (tris[key] = [])).push(...a, ...b, ...d, ...a, ...d, ...e, ...a, ...d, ...b, ...a, ...e, ...d);   // both faces
-    const ws = [hA];
-    for (let k = 1; k <= 8; k++) if (nA) ws.push(hA + (nA * k) / 8);
-    for (let k = 0; k < 8; k++) if (nB) ws.push(hB - nB + (nB * k) / 8);
+    const ws = [hA], nk = c.chamfer ? 1 : 8;
+    for (let k = 1; k <= nk; k++) if (nA) ws.push(hA + (nA * k) / nk);
+    for (let k = 0; k < nk; k++) if (nB) ws.push(hB - nB + (nB * k) / nk);
     ws.push(hB);
     for (let k = 0; k + 1 < ws.length; k++) for (let q = 1; q < full.length; q++)
       quad(full[q][2], vert(ws[k], full[q - 1]), vert(ws[k + 1], full[q - 1]), vert(ws[k + 1], full[q]), vert(ws[k], full[q]));
-    // what the taper leaves open at the ends, above the ropes and carriages
-    const top = c.sec[c.sec.length - 1], cap = c.sec.findIndex((q) => q[1] >= 0);
-    for (const [w, open] of [[hA, joint !== 'front'], [hB, joint !== 'back']]) if (open)
+    // the end faces above the ropes and carriages (a hall's: only its far end, down to the deck), framed
+    const cap = c.hall ? 0 : c.sec.findIndex((q) => q[1] >= 0), loop = full.filter((q) => q[1] >= c.sec[cap][1]), yTop = c.sec[c.sec.length - 1][1], y0 = c.sec[cap][1];
+    for (const [w, open, dir] of [[hA, joint !== 'front' && !c.hall, -1], [hB, joint !== 'back' && (far || !c.hall), 1]]) if (open) {
       for (let q = cap + 1; q < c.sec.length; q++) {
-        const [x0, y0] = c.sec[q - 1], [x1, y1, key] = c.sec[q];
-        if (y1 > y0) quad(key, vert(w, [x0, y0]), vert(w, [-x0, y0]), vert(w, [-x1, y1]), vert(w, [x1, y1]));
+        const [xa, ya] = c.sec[q - 1], [xb, yb, key] = c.sec[q];
+        if (yb > ya) quad((c.ends && c.ends[key]) || key, vert(w, [xa, ya]), vert(w, [-xa, ya]), vert(w, [-xb, yb]), vert(w, [xb, yb]));
       }
+      if (!c.hoop) continue;
+      const [key, t, d] = c.hoop, ym = (y0 + yTop) / 2, off = (p, by) => [p[0], p[1], p[2] + o * dir * by];
+      const outer = loop.map(([x, y]) => vert(w, [x * 1.02, ym + (y - ym) * 1.03])), inner = loop.map(([x, y]) => vert(w, [Math.sign(x) * Math.max(0, Math.abs(x) - t / hw), ym + (y - ym) * (1 - (2 * t) / (yTop - y0))]));
+      for (let q = 0; q < loop.length; q++) {
+        const r = (q + 1) % loop.length;
+        quad(key, off(outer[q], d), off(outer[r], d), off(inner[r], d), off(inner[q], d));
+        quad(key, off(outer[q], -0.4), off(outer[r], -0.4), off(outer[r], d), off(outer[q], d));
+        quad(key, inner[q], inner[r], off(inner[r], d), off(inner[q], d));
+      }
+      for (let k = 1; k < 5; k++) { const x = -0.8 + (1.6 * k) / 5, yT = ym + (yTop - ym) * 0.7; this._strut(parts, 'dark', F, off(vert(w, [x, y0 + t]), 0.1), off(vert(w, [x, yT]), 0.1), 0.16); }   // the end window's mullions
+    }
     for (const key in tris) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tris[key], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((tris[key].length / 3) * 2), 2)); g.computeVertexNormals(); parts.add(key, g, F); }
     for (const sx of [-1, 1]) for (let k = 0; k + 1 < ws.length; k++) {
       const p = (w) => vert(w, [sx * c.sec[0][0], c.sec[0][1]]);
       this._strut(parts, c.rim, F, p(ws[k]), p(ws[k + 1]), 0.35);
     }
-    if (c.mullions) for (let w = hA + nA + 1; w < hB - nB; w += 3) for (let q = 1; q < full.length; q++)
-      if (full[q][2] === 'glassy') this._strut(parts, c.mullions, F, vert(w, full[q - 1]), vert(w, full[q]), 0.18);
+    if (c.hall) for (const w of [joint !== 'front' && hA, joint !== 'back' && !far && hB]) if (w !== false) for (let q = 1; q < full.length; q++) this._strut(parts, 'dark', F, vert(w, full[q - 1]), vert(w, full[q]), 0.6);   // the open end's edge
+    for (let w = hA + nA + 0.5; w <= hB - nB; w += c.pitch || 2.4) for (let q = 1; q < full.length; q++)
+      if (['glassy', 'tint'].includes(full[q][2])) this._strut(parts, c.mullions, F, vert(w, full[q - 1]), vert(w, full[q]), 0.18);
   },
 
+  // Matterhorn Glacier Ride's halls: a folded black shell of solar panels over a glazed strip at the deck, timber inside,
+  // the end towards the line open under an overhanging roof. Its section is in metres from the rope.
+  _solarHall(T, hw, fy) {
+    const d = fy - this.stationH(T);
+    return { hall: true, lined: 3, sec: [[hw + 0.4, d - 1.2], [hw + 0.9, d + 0.6, 'dark'], [hw + 2.4, d + 9, 'glassy'], [hw + 2.7, d + 10, 'dark'], [hw - 3, 7.5, 'solar'], [hw * 0.4, 11, 'solar'], [0, 11.6, 'solar']],
+      nose: 9, tip: 0.8, rake: 0.5, back: { nose: 5, tip: 0.7, rake: -0.2 }, chamfer: true, rim: 'dark', mullions: 'timber', pitch: 3, col: 'concrete' };
+  },
   // Modern station shells around the rail between outward distances wA..wB (z = o * w).
   // opts.front / opts.back: that end is where the line enters (left open).
   _shell(parts, F, T, style, o, wA, wB, opts = {}) {
@@ -3533,7 +3578,7 @@ const Lifts = {
       this._strut(parts, 'galv', F, [sx * (hw - 0.3), fy + 1.1, o * d0], [sx * (hw - 0.3), fy + 1.1, o * d1], 0.12);
     }
 
-    const cover = this.COVERS[style], bx = Math.max(xo + 0.9, g + this.carBox(T.model).hw + 0.6);      // (bx: the operator's booth, clear of wide chairs)
+    const cover = this.COVERS[style] || (style === 'solar' && this._solarHall(T, hw, fy)), bx = Math.max(xo + 0.9, g + this.carBox(T.model).hw + 0.6);      // (bx: the operator's booth, clear of wide chairs)
     if (style === 'hood' || cover) {
       // piers under the deck, a stair up to it, the main girder on central columns
       for (const sx of [-1, 1]) for (const w of [d0 + 2, (d0 + d1) / 2, d1 - 2]) box('concrete', sx * (hw - 2.5), sx * (hw - 0.8), low, fy - 0.8, w - 0.9, w + 0.9);
@@ -3541,8 +3586,7 @@ const Lifts = {
       if (opts.joint !== 'front') for (let k = 0; k < steps; k++) box('concrete', sx * (hw + 0.2), sx * (hw + 3.4), low, rise * (k + 1), d0 + 0.9 * k, d0 + 0.9 * (k + 1));
       if (opts.joint !== 'front') this._strut(parts, 'galv', F, [sx * (hw + 3.3), 1.1, o * d0], [sx * (hw + 3.3), fy + 1.1, o * (d0 + 0.9 * steps)], 0.12);
       const c = opts.back ? opts.wheel : this.turnAt(T), gy0 = H + (T.model === 'funitel' ? 3.1 : T.saddles ? 2.3 : 1.6), gy1 = gy0 + 3;
-      box('frame', -(g - 3), g - 3, gy0, gy1, wA + 3, wB - 4);
-      for (const w of [opts.joint === 'front' ? wB - 8 : wA + 8, c]) box('frame', -1.3, 1.3, low, w === c ? H + this.wheelDY(T) - 2.4 : gy0, w - 1.3, w + 1.3);
+      for (const w of [opts.joint === 'front' ? wB - 8 : wA + 8, c]) box((cover && cover.col) || 'frame', -1.3, 1.3, low, w === c ? H + this.wheelDY(T) - 2.4 : gy0, w - 1.3, w + 1.3);
       box('frame', -(g - 1), g - 1, gy0, gy1 + 0.6, c - 6, Math.min(c + 6, wB - 4));          // bullwheel housing
       for (const sx of [-1, 1]) for (let w = opts.back ? wA + 5 : 2; w < (opts.back ? wB - 4 : Math.min(wB, c) - 1); w += 5) this._strut(parts, 'steel', F, [sx * (g - 3.2), gy0 + 0.2, o * w], [sx * (g - 0.5), H + (T.saddles ? 1.5 : 0.9), o * w], 0.24);   // it carries the tyre beams
       // the hood: half a stretched capsule over the rail, glass with a red outline and roof rib
@@ -3553,9 +3597,14 @@ const Lifts = {
       if (opts.joint !== 'front' && this._dy) while (wh < -1 && this._dy(wh - 1) > 0.6) wh += 0.5;
       const hA = opts.joint === 'front' ? -mit : wh, hB = opts.joint === 'back' ? mit : wB + 1;
       const nA = opts.joint === 'front' ? 0 : 8, nB = opts.joint === 'back' ? 0 : 8, bA = hA + nA, bB = hB - nB;
+      box('frame', -(g - 3), g - 3, gy0, gy1, Math.max(wA + 3, hA + (opts.joint === 'front' ? 0 : 2)), wB - 4);          // the main girder, inside the cover
       const sAt = (w) => (w < bA ? Math.sqrt(Math.max(0, 1 - ((bA - w) / nA) ** 2)) : w > bB ? Math.sqrt(Math.max(0, 1 - ((w - bB) / nB) ** 2)) : 1);
       if (cover) {
-        this._cover(parts, F, o, cover, hA, hB, hwH, base + (T.saddles ? 0.8 : 0), opts.joint);
+        if (cover.hall) {                                                          // its shell, and a timber lining inside it
+          for (const [c2, by] of [[cover, 0], [{ ...cover, sec: cover.sec.map(([x, y, key]) => [x, y, key === 'solar' ? 'timber' : key]).slice(cover.lined) }, 0.5]]) this._cover(parts, F, o, c2, hA + by, hB - by, 1 - by / hw, H - by, opts.joint, !opts.back);
+          for (const sx of [-1, 1]) for (let w = hA + 6; w < hB; w += 6) for (let q = 2; q < cover.sec.length; q++) { const [xa, ya] = cover.sec[q - 1], [xb, yb] = cover.sec[q]; this._strut(parts, 'timber', F, [sx * (xa - 0.7), H + ya - 0.7, o * w], [sx * Math.max(0, xb - 0.7), H + yb - 0.7, o * w], 0.5); }   // glulam frames
+        } else
+        this._cover(parts, F, o, cover, hA, hB, hwH, base + (T.saddles ? 0.8 : 0), opts.joint, !opts.back);
         for (const sx of [-1, 1]) for (const w of [bA + 4, (bA + bB) / 2, bB - 4]) this._strut(parts, 'steel', F, [sx * (g - 3), gy1, o * w], [sx * (hwH - 1), base + 0.3, o * w], 0.45);
         if (opts.joint === 'front') return;
         box('glassy', bx, bx + 2.5, fy, fy + 3.2, d0 + 6, d0 + 10.5);              // operator's booth on the deck
@@ -3747,12 +3796,26 @@ const Lifts = {
   // has its own berth in its own wing. The track rope runs on level this far out from every station
   // (the dock, long enough for the biggest group) before its span begins; the group stops centred on it.
   tramDock(T) { return T.group ? this.groupSpan(T, Math.max(...T.group)) + 8.5 : 0; },
-  tramStation(parts, F, T, o, valley) {
+  // One bay of a tramway hall's wall, after photos of the real ones: glass between steel columns (classic), ribbed sheet metal
+  // (austria: Dachstein), bare concrete (zermatt: Trockener Steg), granite with white windows, boarded inside (lomnica:
+  // Skalnaté pleso). put(key, t0, t1, y0, y1, u0, u1): a box, t out from the wall's face, u along it.
+  _tramBay(put, style, k, y0, y1, u0, u1) {
+    const c = (u0 + u1) / 2, key = { austria: 'clad', zermatt: 'concrete', lomnica: 'stone' }[style];
+    if (!key) { put('glass', -0.4, 0, y0, y1 - 0.4, u0, u1); return; }
+    put(key, -0.6, 0, y0, y1 - 0.2, u0, u1);
+    if (style === 'lomnica') {
+      put('timber', -0.8, -0.6, y0, y1 - 0.2, u0, u1);
+      for (let y = y0 + 1.6; y + 4.5 < y1; y += 5.5) { put('shell', -0.86, 0.1, y - 0.3, y + 3.1, c - 1.8, c + 1.8); for (const u of [c - 0.8, c + 0.8]) put('tint', -0.9, 0.14, y, y + 2.8, u - 0.7, u + 0.7); }
+    } else if (style === 'austria') { put('dark', -0.66, 0.06, y0 + 1.8, y0 + 5, u0 + 0.5, u1 - 0.5); put('tint', -0.7, 0.1, y0 + 2, y0 + 4.8, u0 + 0.7, u1 - 0.7); }
+    else if (k % 3 === 1) put('tint', -0.66, 0.05, y0 + 2.4, y0 + 4, u0 + 0.6, u1 - 0.6);
+  },
+  tramStation(parts, F, T, o, valley, style) {
     const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = this.tramCabinW(T), D = this.tramDock(T), ext = Math.max(0, D + 3 - 14);
     const box = (key, x0, x1, y0, y1, w0, w1) =>
       this._box(parts, key, F, Math.abs(x1 - x0), y1 - y0, Math.abs(w1 - w0), (x0 + x1) / 2, (y0 + y1) / 2, o * (w0 + w1) / 2);
     const W0 = -14 - ext, W1 = 43, BAY = 14, R0 = -17 - ext, R1 = W1 + 1.5;      // a group tramway's dock lengthens the front
-    const roofAt = (w) => H + 9 - 6 * (w - R0) / (R1 - R0);   // roof rises towards the line, like the rope
+    const [rh, drop] = { zermatt: [13, 14], lomnica: [9, 1.5] }[style] || [9, 6], shut = style && style !== 'classic', portal = style === 'lomnica' ? 'block' : 'concrete';
+    const roofAt = (w) => H + rh - drop * (w - R0) / (R1 - R0);   // roof rises towards the line, like the rope
     // podium: foundation + ground floor, then the upper floor behind the cabin bays. On a slope the
     // foundation becomes a concrete substructure reaching down to the lowest ground under the building.
     let low = -8;
@@ -3781,20 +3844,38 @@ const Lifts = {
     for (const sx of [-1, 1]) {
       for (let w = -5 - ext; w < W1; w += 6) {
         const w2 = Math.min(W1, w + 6);
-        box('glass', sx * (hw - 0.4), sx * hw, fy, roofAt(w2) - 0.4, w, w2);
-        box('steel', sx * (hw - 0.8), sx * (hw + 0.2), fy, roofAt(w), w - 0.35, w + 0.35);
+        this._tramBay((key, a, b, y0, y1, u0, u1) => box(key, sx * (hw + a), sx * (hw + b), y0, y1, u0, u1), style, Math.round((w + 5 + ext) / 6), fy, roofAt(shut ? w : w2), w, w2);
+        if (shut) box('steel', sx * (hw - 1.6), sx * (hw - 0.8), fy, roofAt(w) - 0.6, w - 0.35, w + 0.35); else box('steel', sx * (hw - 0.8), sx * (hw + 0.2), fy, roofAt(w), w - 0.35, w + 0.35);
       }
       const foot = Math.min(low, ...[R0 + 0.5, W0].map((w) => this._floor(F, sx * hw, o * w) - 2));   // down to the ground on a slope
-      box('concrete', sx * (hw - 2.2), sx * hw, foot, roofAt(R0 + 1), R0 + 0.5, W0 + 2);   // portal pillars
+      box(portal, sx * (hw - 2.2), sx * hw, foot, roofAt(R0 + 1), R0 + 0.5, W0 + 2);   // portal pillars
+      if (shut) this._tramBay((key, a, b, y0, y1, u0, u1) => box(key, sx * (hw + a), sx * (hw + b), y0, y1, u0, u1), style, 0, fy, roofAt(W0 + 2), W0 + 2, -5 - ext);
+      if (style === 'austria') {                                                // Dachstein's white control rooms beside the portal, on brackets
+        box('shell', sx * hw, sx * (hw + 4.5), fy + 1, fy + 8, R0 + 0.8, R0 + 7.5); box('tint', sx * (hw + 0.8), sx * (hw + 3.7), fy + 4, fy + 6.4, R0 + 0.7, R0 + 7.6); box('tint', sx * (hw + 0.8), sx * (hw + 4.56), fy + 4, fy + 6.4, R0 + 2, R0 + 6.3);
+        for (const w of [R0 + 2, R0 + 6.3]) this._strut(parts, 'dark', F, [sx * (hw + 4), fy + 1, o * w], [sx * hw, fy - 3.4, o * w], 0.4);
+      }
     }
     box('concrete', -hw, hw, fy, fy + 2, W1 - 1.2, W1);                    // back wall: glazed above a parapet
-    box('glass', -hw + 1, hw - 1, fy + 2, roofAt(W1) - 0.4, W1 - 0.8, W1 - 0.4);
-    for (let x = -hw + 6; x < hw - 2; x += 6) box('steel', x - 0.35, x + 0.35, fy + 2, roofAt(W1), W1 - 1, W1 - 0.2);
+    if (shut) { const n = Math.round((2 * hw) / 6), b = (2 * hw) / n; for (let k = 0; k < n; k++) this._tramBay((key, a, c, y0, y1, u0, u1) => box(key, u0, u1, y0, y1, W1 + a, W1 + c), style, k, fy, roofAt(W1), -hw + k * b, -hw + (k + 1) * b); }
+    else {
+      box('glass', -hw + 1, hw - 1, fy + 2, roofAt(W1) - 0.4, W1 - 0.8, W1 - 0.4);
+      for (let x = -hw + 6; x < hw - 2; x += 6) box('steel', x - 0.35, x + 0.35, fy + 2, roofAt(W1), W1 - 1, W1 - 0.2);
+    }
     const len = R1 - R0, rise = roofAt(R0) - roofAt(R1), th = Math.atan2(rise, len), slant = Math.hypot(len, rise);
     const ym = (roofAt(R0) + roofAt(R1)) / 2, zm = o * (R0 + R1) / 2;
     this._box(parts, 'roof', F, 2 * hw + 3, 1.2, slant, 0, ym + 0.6, zm, o * th);
     this._box(parts, 'accent', F, 2 * hw + 3.6, 1.4, slant + 0.6, 0, ym - 0.4, zm, o * th);
-    box('concrete', -hw, hw, roofAt(R0) - 4.2, roofAt(R0) - 0.4, R0 + 0.5, R0 + 3.5);   // portal lintel
+    box(portal, -hw, hw, roofAt(R0) - 4.2, roofAt(R0) - 0.4, R0 + 0.5, R0 + 3.5);   // portal lintel
+    if (shut) this._box(parts, { lomnica: 'timber', zermatt: 'concrete' }[style] || 'clad', F, 2 * hw - 1.4, 0.2, slant - 4, 0, ym - 1.25, zm, o * th);   // the ceiling
+    if (style === 'lomnica') {                                                 // Skalnaté pleso: the observatory's dark tower over the back, and a red roof beside it
+      const y = roofAt(R1) + 1, x0 = -hw + 1, x1 = x0 + 13;
+      box('bronze', x0, x1, y - 2, y + 17, W1 - 14, W1 - 1); box('block', x0 - 0.3, x1 + 0.3, y + 17, y + 17.8, W1 - 14.3, W1 - 0.7);
+      for (let k = 0; k < 5; k++) for (const [a, b] of [[x1 - 3.4, x1 - 1.4], [x0 + 1.4, x0 + 3.4]]) { box('shell', a - 0.2, b + 0.2, y + 1.4 + k * 3.1, y + 3.4 + k * 3.1, W1 - 14.1, W1 - 0.9); box('tint', a, b, y + 1.6 + k * 3.1, y + 3.2 + k * 3.1, W1 - 14.15, W1 - 0.85); }
+      const dome = new THREE.SphereGeometry(4.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2); dome.translate((x0 + x1) / 2, y + 17.8, o * (W1 - 7.5)); parts.add('galv', dome, F);
+      box('stone', x1 + 3, hw - 2, y - 1, y + 3.4, W1 - 14, W1 - 2);
+      this._prism(parts, 'marker', F, o, x1 + 2.2, hw - 1.2, [[W1 - 15, y + 3.4], [W1 - 1, y + 3.4], [W1 - 5, y + 7.4], [W1 - 11, y + 7.4]]);
+      for (let x = x1 + 4.4; x + 2 < hw - 2.5; x += 3.6) { box('shell', x - 0.2, x + 2.2, y + 0.6, y + 2.8, W1 - 14.1, W1 - 1.9); box('tint', x, x + 2, y + 0.8, y + 2.6, W1 - 14.15, W1 - 1.85); }
+    }
     box('accent', -hw * 0.55, hw * 0.55, roofAt(R0) - 3.6, roofAt(R0) - 1.2, R0 + 0.1, R0 + 0.5);   // name board
     // track ropes: in over the saddles, then down to their tension weights or anchors
     const trusses = [-12, -4, 4]; for (let w = -20; w > W0 + 1; w -= 8) trusses.push(w);
@@ -3996,7 +4077,7 @@ const Lifts = {
     const R = this.junctionReach(T);
     // wing of the lower section: z from -out (its entrance) to +past; upper wing: -past to +out
     const wings = [{ F: F1, z0: -R.out, z1: R.past, entry: -1 }, { F: F2, z0: -R.past, z1: R.out, entry: 1 }];
-    if (T.kind === 'tram') return this._tramJunction(this._recolored(parts, this.stationStyle(up)), T, wings, node);
+    if (T.kind === 'tram') return this._tramJunction(this._recolored(parts, this.stationStyle(up), T), T, wings, node, this.stationStyle(up));
 
     const style = this.coverOf(up), bend = this.bendAngle(low, up) * Math.PI / 180, zj = this.jointZ(low, up);
     // each wing is cut off at the plane through the node square to the bend's bisector, where the other meets it
@@ -4025,7 +4106,7 @@ const Lifts = {
 
   // tram mid-station as two wings: podium, platforms at cabin floor, glass hall; a portal on each
   // wing's entrance; each section's track ropes over saddles onto bollards near the node
-  _tramJunction(parts, T, wings, node) {
+  _tramJunction(parts, T, wings, node, style) {
     const H = this.stationH(T), g = T.gauge, fy = this.tramFloor(T), hw = g + 14, cw = this.tramCabinW(T), top = H + 7, D = this.tramDock(T);
     const xi = g - cw, xo = g + cw;
     wings.forEach((wg, n) => {
@@ -4046,8 +4127,8 @@ const Lifts = {
         box('edge', sx * xo, sx * (xo + 0.6), fy, fy + 0.08, z0, z1);
         box('glass', sx * hw, sx * (hw + 0.4), 1.5, fy - 6, z0 + 4, z1 - 4);
         for (let z = z0 + 5; z <= z1 - 3; z += 6) {
-          box('glass', sx * (hw - 0.4), sx * hw, fy, top - 0.4, z - 3, z + 3);
-          box('steel', sx * (hw - 0.8), sx * (hw + 0.2), fy, top, z - 0.35, z + 0.35);
+          this._tramBay((key, a, b, y0, y1, u0, u1) => box(key, sx * (hw + a), sx * (hw + b), y0, y1, u0, u1), style, Math.round((z - z0) / 6), fy, top, Math.max(z0, z - 3), Math.min(z1, z + 3));
+          if (style !== 'classic') box('steel', sx * (hw - 1.6), sx * (hw - 0.8), fy, top, z - 0.35, z + 0.35); else box('steel', sx * (hw - 0.8), sx * (hw + 0.2), fy, top, z - 0.35, z + 0.35);
         }
         box('concrete', sx * (hw - 2.2), sx * hw, low, top, ze - 1.5, ze + 1.5);              // portal pillars
       }

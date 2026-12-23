@@ -77,13 +77,13 @@ void main() {
   },
 
   // ---------- materials ----------
-  // kind: plain | wood | log | shingle | stone | plaster | concrete | galv | ribbed; snow: how much of it lies on parts that face up
+  // kind: plain | wood | log | shingle | stone | plaster | concrete | galv | ribbed | solar; snow: how much of it lies on parts that face up
   surf(color, kind = 'plain', o = {}) {
     const { snow = 0, rough, metal = 0, env = 0.5, ...rest } = o;
     const R = rough != null ? rough : { galv: 0.5, ribbed: 0.5, plain: 0.6 }[kind] || 0.9;
     const m = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: R, metalness: metal, envMapIntensity: env }, rest));
     m.userData.shared = true;
-    const K = ['plain', 'wood', 'log', 'shingle', 'stone', 'plaster', 'concrete', 'galv', 'ribbed'].indexOf(kind);
+    const K = ['plain', 'wood', 'log', 'shingle', 'stone', 'plaster', 'concrete', 'galv', 'ribbed', 'solar'].indexOf(kind);
     if (!K && !snow) return m;
     m.onBeforeCompile = (sh) => {
       sh.vertexShader = 'varying vec3 vSP;\nvarying vec3 vSN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSP = position; vSN = normal;');
@@ -132,6 +132,10 @@ float surface(inout vec3 c) {
 #elif KIND == 8
   float f = fract(p.x / 0.5); k = clamp(1.4 - px / 0.2, 0.0, 1.0);
   c *= mix(0.94, 0.74 + 0.36 * smoothstep(0.0, 0.25, abs(f - 0.5)), k);
+#elif KIND == 9
+  vec2 q = p / vec2(2.6, 4.3), e = (0.5 - abs(fract(q) - 0.5)) * vec2(2.6, 4.3), l = (0.5 - abs(fract(p / 0.43) - 0.5)) * 0.43; k = clamp(1.4 - px / 0.4, 0.0, 1.0);
+  c *= 0.85 + 0.3 * sH(floor(q)) + 0.5 * clamp(1.3 - px / 0.05, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.03, min(l.x, l.y)));
+  c = mix(c, vec3(0.45, 0.48, 0.52), k * 0.8 * (1.0 - smoothstep(0.03, 0.09, min(e.x, e.y))));
 #endif
   float s = 0.0;
   if (SNOW > 0.0) {
