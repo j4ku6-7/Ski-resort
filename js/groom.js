@@ -16,6 +16,7 @@ const SHIFT = 7 * 3600, CAT_HOUR = 220;      // how long groomers work each nigh
 const CAT_GAP = 5 * 60, CAT_TEAM = 3;        // driving on to the next piste (s); how many work side by side, one behind the other
 const CAT_PASS = 11.5, CAT_LAG = 26, CAT_TAIL = 9;        // the strip one lays smooth, the distance to the one in front, from its middle to its tiller (m)
 const WEAR = 0.00012, WEAR_FAIR = 0.35;      // how much one guest cuts up a red piste of the usual width; snow nobody likes or minds
+const PUSH = 3000, CAT_ROAD = 6;             // m³ of avalanche snow a groomer levels in an hour, for each hectare an hour it grooms (an estimate); how fast it drives (m/s)
 const CAT_SCALE = 2.3;                       // drawn larger than life, like people and carriers
 const SNOW_WORK = 40, SNOW_WEAR = 60;        // cm of new snow that take twice the work, and that ruin a piste left alone
 
@@ -31,12 +32,12 @@ const Groom = {
 
   // up to three groomers side by side; those with a winch work alone
   teams() {
-    const of = (w) => Game.cats.filter((c) => !!CATS[c.type].winch === w), pack = of(false).sort((a, b) => CATS[b.type].ha - CATS[a.type].ha), out = of(true).map((c) => [c]);
+    const of = (w) => Game.cats.filter((c) => !c.late && !!CATS[c.type].winch === w), pack = of(false).sort((a, b) => CATS[b.type].ha - CATS[a.type].ha), out = of(true).map((c) => [c]);
     for (let i = 0; i < pack.length; i += CAT_TEAM) out.push(pack.slice(i, i + CAT_TEAM));
     return out.map((cats) => ({ cats, winch: !!CATS[cats[0].type].winch, rate: cats.reduce((a, c) => a + CATS[c.type].ha, 0) * 1e4 / 3600, at: 0, jobs: [] }));
   },
   // the pistes to groom, each with its stretches from the top down
-  pistes() { return Net.chains().filter((c) => !c[0].planned && !c[0].natural); },
+  pistes() { return Net.chains().filter((c) => !c[0].planned && !c[0].natural && !c.some((r) => r.heap)); },
   // The night's work with `snow` cm of new snow: which team does which piste, from when to when (s after closing time), and how
   // much of it is done (0 to 1) when the shift ends. Black pistes first, as few can do them, then the busiest.
   plan(snow) {
@@ -56,7 +57,7 @@ const Groom = {
   },
   // Tonight's plan: by day with as much snow as is expected, after closing time with what falls.
   tonight() {
-    const key = [Net.version, Game.day, Game.cats.map((c) => c.type), Net.runs.filter((r) => r.natural).map((r) => r.id), Game.nextWeather ? 'night' : Math.floor(Game.time / 600)].join();
+    const key = [Net.version, Game.day, Game.cats.map((c) => c.type + !!c.late), Net.runs.filter((r) => r.natural).map((r) => r.id), Game.nextWeather ? 'night' : Math.floor(Game.time / 600)].join();
     if (this._key !== key) { this._key = key; this._plan = this.plan(Game.nextWeather ? Game.nextWeather.fresh : this.forecast()); }
     return this._plan;
   },
@@ -64,7 +65,7 @@ const Groom = {
   forecast() { const w = Game.weather, n = WEATHER[w.kind].night; return (n[0] + n[1]) / 2 + (w.tomorrow === 'snow' || w.tomorrow === 'storm' ? 6 : 0); },
   // the pistes groomed to the end tonight, and those that are not: with the reason they are left
   short(plan = this.tonight()) {
-    const left = plan.pistes.filter((p) => plan.done.get(p[0]) < 0.999), winch = plan.teams.some((t) => t.winch);
+    const left = plan.pistes.filter((p) => plan.done.get(p[0]) < 0.999), winch = Game.cats.some((c) => CATS[c.type].winch);
     return { left, steep: winch ? [] : left.filter((p) => p[0].diff === 2) };
   },
   // morning: what was groomed is smooth, what was not lies under the new snow
@@ -74,8 +75,8 @@ const Groom = {
       r.wear = Math.min(1, r.wear + plan.snow / SNOW_WEAR) * left; r.cover = Math.min(1, plan.snow / 25) * left; r.skied = 0;
     }
   },
-  buy(type) { Game.spend(CATS[type].cost); Game.cats.push({ type }); },
-  sell(type) { Game.money += CATS[type].cost * 0.5; Game.cats.splice(Game.cats.findIndex((c) => c.type === type), 1); },
+  buy(type) { Game.spend(CATS[type].cost); Game.cats.push({ type }); this.share(); },
+  sell(type) { Game.money += CATS[type].cost * 0.5; const of = Game.cats.filter((c) => c.type === type); Game.cats.splice(Game.cats.indexOf(of.find((c) => !c.trip) || of[0]), 1); this.share(); },
   // groom this whole piste from now on, or leave it to the bumps
   leave(r, natural) { for (const x of Net.chains().find((c) => c.includes(r)) || [r]) x.natural = natural; },
   // older saves: their pistes were groomed without groomers, so they get as many as that takes
@@ -86,6 +87,69 @@ const Groom = {
       if (!left.some((p) => type === 'pb600' || p[0].diff === 2)) break;
       Game.cats.push({ type });
     }
+  },
+
+  // ---------- avalanche snow ----------
+  // A piste it lies on (r.heap: how much there was, is left, where, and whether groomers were sent) stays closed until groomers have cleared it.
+  // They go on by day and by night until it is done; what is not by closing time is missing from the night's round.
+  buried() { return Net.runs.filter((r) => r.heap); },
+  push(c) { return (CATS[c.type].ha * PUSH) / 3600; },
+  send(runs, on = true) { for (const r of runs) if (r.heap) r.heap.sent = on; this.share(); },
+  // Who goes where: each piste they were sent to gets one groomer first, then more go where most is left, as long as there is a quarter of an hour's work for each.
+  share() {
+    const crew = new Map(this.buried().filter((r) => r.heap.sent).map((r) => [r, 0])), free = Game.cats.filter((c) => !crew.has(c.dig));
+    for (const c of Game.cats) if (crew.has(c.dig)) crew.set(c.dig, crew.get(c.dig) + this.push(c));
+    let k = 0;
+    for (const c of free) {
+      const p = this.push(c), need = ([r, n]) => (n ? r.heap.left / (n + p) : 1e9 + r.heap.left), [r] = [...crew].filter((x) => need(x) > 900).sort((a, b) => need(b) - need(a))[0] || [];
+      if (r) { crew.set(r, crew.get(r) + p); this.go(c, r, k++); } else if (c.dig) this.go(c, null, k++);
+    }
+  },
+  go(c, r, k) {                                                                      // (k-th in the column)
+    const i = Game.cats.indexOf(c), yard = () => this.yard()[i] || Net.nodes.find((n) => n.base) || Net.nodes[0], T = c.trip, from = !T ? yard() : T.d < T.path.length ? { ...T.path.at(Math.max(0, T.d), {}) } : T.to;
+    const to = r ? { run: r, d: this.front(r)[2] } : yard();
+    c.dig = r; c.trip = { path: this.trip(from, to), d: -k * CAT_LAG, to };
+  },
+  front(r) { const { at, left, all } = r.heap; return at[Math.min(at.length - 1, Math.floor((1 - left / all) * at.length))]; },      // [x, z, how far down the piste]: they work from the top down
+  // the shortest way from one place to another, a place being a point or { run, d }: so far down that piste
+  trip(p, q) {
+    const near = (o) => Net.nodes.reduce((a, n) => (Math.hypot(n.x - o.x, n.z - o.z) < Math.hypot(a.x - o.x, a.z - o.z) ? n : a));
+    const part = (r, d, up) => { const P = r.path, pts = P.pts.filter((_, i) => (up ? P.cum[i] < d : P.cum[i] > d)); return [{ ...P.at(d, {}) }, ...(up ? pts.reverse() : pts)]; };
+    const ends = (o) => (o.run ? [[o.run.a, part(o.run, o.d, true)], [o.run.b, part(o.run, o.d, false)]] : [[near(o), [o]]]); let best = null;
+    for (const [n, a] of ends(p)) for (const [m, b] of ends(q)) { const r = this.road(n, m), w = r && this.line([...a, ...r.pts, ...b.reverse()]); if (w && (!best || w.length < best.length)) best = w; }
+    return best || this.line([ends(p)[0][1][0], ends(q)[0][1][0]]);                  // (no piste leads there: across country)
+  },
+  line(way) { return new Path(way.map((o) => ({ x: o.x, z: o.z, y: o.deck ? o.y : Terrain.height(o.x, o.z), deck: o.deck })).filter((o, i, P) => !i || Math.hypot(o.x - P[i - 1].x, o.z - P[i - 1].z) > 0.5)); },
+  // dt seconds of driving and clearing; returns the pistes that got clear
+  dig(dt) {
+    if (this._dv !== Net.version) { this._dv = Net.version; this.share(); }           // (one may have been removed or cut in two)
+    const done = [];
+    for (const c of Game.cats) {
+      const T = c.trip, h = c.dig && c.dig.heap;
+      if (!T) continue;
+      this.dug = (this.dug || 0) + dt;
+      if (T.d < T.path.length) T.d += CAT_ROAD * dt;
+      else if (!c.dig) c.trip = null;                                                // back in the yard
+      else if (h && (h.left -= this.push(c) * dt) <= 0) { done.push(c.dig); c.dig.heap = null; }
+    }
+    if (done.length) { Avalanche.close(); this.share(); }
+    return done;
+  },
+  // the same for a longer time at once
+  work(time) { const done = []; for (let t = 0; t < time; t += 60) done.push(...this.dig(Math.min(60, time - t))); this.tell(done); },
+  tell(done) { if (done.length) UI.toast(`🚜 ${Avalanche.names(done.map((r) => r.name))} ${done.length > 1 ? 'are' : 'is'} clear of avalanche snow.`); },
+  // when piste r will be clear, with the groomers that are there or on their way (null: nobody is), and when all are that groomers were sent to
+  clear(r) {
+    let left = r.heap.left, rate = 0, t = 0;
+    for (const [a, p] of Game.cats.filter((c) => c.dig === r).map((c) => [Math.max(0, (c.trip.path.length - c.trip.d) / CAT_ROAD), this.push(c)]).sort((x, y) => x[0] - y[0])) {
+      if (rate * (a - t) >= left) break;
+      left -= rate * (a - t); t = a; rate += p;
+    }
+    return rate ? Game.time + t + left / rate : null;
+  },
+  allClear() {
+    const R = this.buried().filter((r) => r.heap.sent), at = R.map((r) => this.clear(r)), all = Game.time + 1800 + (1.1 * R.reduce((a, r) => a + r.heap.left, 0)) / Game.cats.reduce((a, c) => a + this.push(c), 0);
+    return at.includes(null) ? all : Math.min(all, Math.max(...at));                 // (half an hour for the roads between them: measured on two large resorts)
   },
 
   // ---------- on the mountain ----------
@@ -128,7 +192,7 @@ const Groom = {
     if (!left.has(A)) return null;
     for (let n = A; n !== B;) { const [m, , pts] = adj.get(n).reduce((a, e) => ((left.has(e[0]) ? left.get(e[0]) : Infinity) + e[1] < left.get(a[0]) + a[1] ? e : a), adj.get(n).find((e) => left.has(e[0]))); way.push(...pts); n = m; }
     way.push(q);
-    return new Path(way.map((o) => ({ x: o.x, z: o.z, y: o.deck ? o.y : Terrain.height(o.x, o.z), deck: o.deck })).filter((o, i, P) => !i || Math.hypot(o.x - P[i - 1].x, o.z - P[i - 1].z) > 0.5));
+    return this.line(way);
   },
   strips(width) { return Math.max(1, Math.round(width / CAT_PASS)); },
   // the lines for tonight's plan: every piste in strips, up one and down the next, and the roads between them
@@ -184,7 +248,7 @@ const Groom = {
 
   // ---------- drawing ----------
   dark: 0,                                       // how dark it is (0 to 1): only for those who stay to watch the groomers
-  reset(scene) { this.scene = scene; this._mesh = {}; this._night = this._yk = this._key = this._laid = null; this.dark = 0; },
+  reset(scene) { this.scene = scene; this._mesh = {}; this._night = this._yk = this._key = this._laid = this._dv = null; this.dark = this.dug = 0; },
   model(kind) {
     if (this._mesh[kind]) return this._mesh[kind];
     const make = (g) => { const m = new THREE.InstancedMesh(g.scale(CAT_SCALE, CAT_SCALE, CAT_SCALE), this._mat || (this._mat = Looks.tinted()), 60); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; };
@@ -195,8 +259,11 @@ const Groom = {
     if (s != null && this._laid !== plan) this.lay(plan);
     this.paint(s);
     for (const k in this._mesh) { const { car, boom } = this._mesh[k]; car.count = 0; if (boom) boom.count = 0; }
-    if (s == null) Game.cats.forEach((c, i) => { c.pose = null; if (yard[i]) this.place(c, yard[i], yard[i].yaw, 0); });
-    else for (const t of plan.teams) t.cats.forEach((c, i) => {
+    Game.cats.forEach((c, i) => {
+      if (s != null && !c.late) return;
+      if (c.trip) { this.digger(c, gdt); if (this.dark) lit.push(c); } else { c.pose = null; if (yard[i]) this.place(c, yard[i], yard[i].yaw, 0); }
+    });
+    if (s != null) for (const t of plan.teams) t.cats.forEach((c, i) => {
       const p = this.spot(t, i, s, this._o || (this._o = {})), home = yard[Game.cats.indexOf(c)];
       c.busy = !!(p && p.job);
       if (p) { this.place(c, p, Math.atan2(p.dx, p.dz), gdt, p.deck ? p.y : null); if (p.job && CATS[c.type].winch) c.cable = { job: p.job, d: p.d, off: p.off, up: p.up }; else c.cable = null; lit.push(c); }
@@ -206,6 +273,15 @@ const Groom = {
     for (const k in this._mesh) for (const m of Object.values(this._mesh[k])) if (m && m.count) m.instanceMatrix.needsUpdate = true;
     if (this._mat) this._mat.envMapIntensity = 1 + 5 * this.dark;         // (their own lamps show them)
     this.lights(lit);
+  },
+  // One that was sent to avalanche snow: on its way there or back, or pushing it down the piste beside the others, backing up and pushing again.
+  digger(c, gdt) {
+    const { path, d } = c.trip, o = this._o || (this._o = {}); c.cable = null;
+    if (d < path.length || !c.dig || !c.dig.heap) { path.at(d, o); return this.place(c, o, Math.atan2(o.dx, o.dz), gdt, o.deck ? o.y : null); }
+    const all = Game.cats.filter((x) => x.dig === c.dig && x.trip.d >= x.trip.path.length), k = all.indexOf(c), n = Math.min(this.strips(c.dig.width), all.length), row = Math.floor(k / n), u = (Game.time / 14 + k * 0.4) % 2;
+    c.dig.path.at(this.front(c.dig)[2] - 20 + 40 * (u < 1 ? u : 2 - u) - row * 2 * CAT_LAG, o);
+    const l = Math.hypot(o.dx, o.dz) || 1, off = ((k % n) - (n - 1) / 2) * CAT_PASS;
+    this.place(c, { x: o.x - (o.dz / l) * off, z: o.z + (o.dx / l) * off }, Math.atan2(o.dx, o.dz), gdt);
   },
   // Put groomer c on the ground at p, facing yaw. It turns and changes strips at its own pace, not at once.
   place(c, p, yaw, gdt, deck = null) {

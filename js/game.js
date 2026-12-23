@@ -611,6 +611,8 @@ const Net = {
     const m = this.addRunEdge({ a: r1.a, b: r2.b, dense, drop: r1.a.y - r2.b.y, cost: (r1.cost || 0) + (r2.cost || 0), points: thinLine(dense),
       diff: Math.max(r1.diff, r2.diff), maxG: Math.max(r1.maxG || 0, r2.maxG || 0), gradeDeg: r1.gradeDeg || r2.gradeDeg, cross: Math.max(r1.cross || 0, r2.cross || 0),
       piste: r1.piste, planned: r1.planned, width: r1.width });
+    const [h, g] = [r1.heap, r2.heap && { ...r2.heap, at: r2.heap.at.map(([x, z, d]) => [x, z, d + L1]) }];      // avalanche snow on either half stays
+    if (h || g) m.heap = h && g ? { all: h.all + g.all, left: h.left + g.left, sent: h.sent || g.sent, at: [...h.at, ...g.at] } : h || g;
     for (const sk of Game.skiers) {                  // skiers on either half carry on along the whole run
       if (sk.edge === r1) sk.edge = m;
       else if (sk.edge === r2) { sk.edge = m; sk.d += L1; }
@@ -1871,6 +1873,10 @@ const Net = {
       if (s.edge !== r) continue;
       if (s.d < cutAt) s.edge = r1; else { s.edge = r2; s.d -= cutAt; }
     }
+    if (r.heap) for (const [x, from, to] of [[r1, 0, cutAt], [r2, cutAt, Infinity]]) {
+      const h = r.heap, at = h.at.filter((p) => p[2] >= from && p[2] < to).map((p) => [p[0], p[1], p[2] - from]), k = at.length / h.at.length;
+      if (k) x.heap = { all: h.all * k, left: h.left * k, sent: h.sent, at };
+    }
     this.version++;
     return J;
   },
@@ -1925,7 +1931,7 @@ const Game = {
     this.weather = this.newWeather(null);
     this.skiers = []; this.speed = 1; this.paused = false; this.dayOver = false; this.arrivalAcc = this.later = 0;
     this.debtDays = 0; this.over = null; this.starts = []; this.earthworks = []; this.prevStats = null;
-    this.cats = [{ type: 'p15' }]; this.nextWeather = null; this.night = false; this.pack = 10; this.swept = new Map(); this.guards = []; this.patrol = 1;       // the resort's groomers; tomorrow's weather once it's known; watching them work; loose snow on the slopes (cm), what already came down where, barriers and exploders, patrol teams
+    this.cats = [{ type: 'p15' }]; this.nextWeather = null; this.night = false; this.pack = 10; this.swept = new Map(); this.guards = []; this.patrol = 1; this.free = {}; this.morning = false; this.shoot = { auto: false, at: 40 }; this.first = []; this.unshut = new Set();       // the resort's groomers; tomorrow's weather once it's known; watching them work; loose snow on the slopes (cm), what already came down where, barriers and exploders, patrol teams
     this.newDayStats();
     Net.reset(scene);
     for (const p of map.places) if (p.kind === 'base') Net.addNode(p.x, p.z, { base: true, name: p.name });
@@ -2061,7 +2067,7 @@ const Game = {
   update(dtReal) {
     if (this.paused || this.dayOver || this.over) return;
     let dt = dtReal * TIME_SCALE * this.speed;
-    if (this.night) { this.time = Math.min(this.time + dt, DAY_END + SHIFT); return; }
+    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); Groom.tell(Groom.dig(dt)); return; }
     while (dt > 0 && !this.dayOver) { const h = Math.min(dt, 2); this.step(h); dt -= h; }
   },
 
@@ -2076,7 +2082,7 @@ const Game = {
       this.windClock = 0; this.checkWind();
       if (this.open && this.time < LAST_ARRIVAL) for (let n = Math.ceil(this.later / 10); n > 0 && this.skiers.length < MAX_SKIERS; n--) { this.later--; this.spawn(); }
     }
-    Avalanche.step(dt);
+    Avalanche.step(dt); Groom.tell(Groom.dig(dt));
     for (const l of Net.lifts) this.stepLift(l, dt);
     for (const l of Net.lifts) for (const up = roundBend(l); up && l.carriers.length && l.carriers[0].d >= l.upPath.length;) {    // nobody gets off at a curve pylon
       const c = l.carriers.shift(); c.d -= l.upPath.length; up.carriers.push(c); up.ridesToday += c.riders.length;
@@ -2318,7 +2324,7 @@ const Game = {
     k[what] = (k[what] || 0) + 1;
   },
   seats(n) { return n.village ? VILLAGE_SEATS : n.base ? LODGE_SEATS : n.food ? FOOD_TYPES[n.food.type].seats : 0; },
-  hasFood(n) { return !!(n.base || (n.food && FOOD_TYPES[n.food.type].seats)); },
+  hasFood(n) { return !!(n.base || (n.food && !n.shut && FOOD_TYPES[n.food.type].seats)); },
 
   // ---------- views ----------
   // How good the view is from a place (0..1, see Terrain.view), and how much of it shows today.
@@ -2331,7 +2337,7 @@ const Game = {
   priceFactor(n) { return 1 + VIEW_PRICE * this.scenic(n); },
   // how much further guests will go to eat with a view today, in seconds (none in a whiteout)
   viewPull(n) { return VIEW_PULL * this.scenic(n) * this.visibility(); },
-  decks() { return Net.nodes.filter((n) => n.food && FOOD_TYPES[n.food.type].deck); },
+  decks() { return Net.nodes.filter((n) => n.food && !n.shut && FOOD_TYPES[n.food.type].deck); },
   // the places guests can go for a view: the map's viewpoints and the platforms built, with how good each is
   viewSpots() {
     return [...this.views.map((v) => ({ v, goal: 'view:' + v.i, name: v.name, q: this.viewOf(v) })),
@@ -2901,7 +2907,7 @@ const Game = {
 
   endDay() {
     for (const s of this.skiers) if (s.state !== 'gone') this.leave(s);
-    this.skiers = [];
+    this.skiers = []; for (const c of this.cats) { c.late = !!c.dig; if (!c.dig) c.trip = null; }        // (these go on clearing avalanche snow)
     for (const l of Net.lifts) { l.queue.length = 0; l.carriers.length = 0; l.downQueue = []; l.downCarriers = []; l.ridesYesterday = l.ridesToday; l.ridesToday = 0; l.downsYesterday = l.downsToday || 0; l.downsToday = 0; }
     for (const n of Net.nodes) { n.eating = 0; if (n.food) { n.food.yesterday = n.food.today || 0; n.food.today = 0; n.food.visitsYesterday = n.food.visits || 0; n.food.visits = 0; } }
     this.nextWeather = this.newWeather(this.weather);              // (the snow falls while the groomers are out)
@@ -2927,12 +2933,12 @@ const Game = {
 
   serialize() {
     return {
-      v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver || this.night ? DAY_END : this.time,
+      v: 1, key: this.map.key, cell: Terrain.cell, money: this.money, day: this.day, time: this.dayOver || this.night ? DAY_END : Math.max(DAY_START, this.time),
       guests: SKILL.map((_, k) => this.skiers.filter((s) => s.skill === k && s.state !== 'gone')     // on the mountain now: [count, happiness, runs done, runs wanted]
         .reduce((a, s) => [a[0] + 1, a[1] + s.happy, a[2] + s.done, a[3] + s.want], [0, 0, 0, 0])),
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather, nextWeather: this.nextWeather || undefined, cats: this.cats.map((c) => ({ type: c.type })),
       pack: this.pack, swept: [...this.swept].map(([k, v]) => [k, Math.round(v)]), guards: this.guards, patrol: this.patrol,
-      cleared: [...Avalanche.until], hit: Net.lifts.map((l, i) => (l.hit === this.day ? i : -1)).filter((i) => i >= 0),
+      free: this.free, shoot: this.shoot, first: this.first, unshut: [...this.unshut], heaps: Net.runs.map((r, i) => r.heap && [i, Math.ceil(r.heap.all), Math.ceil(r.heap.left), +r.heap.sent, r.heap.at]).filter(Boolean), hit: Net.lifts.map((l, i) => (l.hit === this.day ? i : -1)).filter((i) => i >= 0),
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       wheelLoad: 1,                                  // sheave counts follow the spans' load
       halls: 2,                                      // mid-stations have halls of their real length (2: tramways' too)
@@ -2969,7 +2975,7 @@ const Game = {
       if (Number.isFinite(l.cost)) built.cost = l.cost;           // older saves: priced as new
     }
     const was = [];                                 // the colours the runs were saved with
-    for (const r of d.runs) {
+    for (const [i, r] of d.runs.entries()) {
       const pts = r.points.map((p) => ({ ...p }));
       pts[0].node = byId.get(r.a); pts[pts.length - 1].node = byId.get(r.b);
       // built runs: the terrain is already graded, recompute on the real surface; graded plans: target profile
@@ -2982,6 +2988,8 @@ const Game = {
         if (Number.isFinite(r.cost)) built.cost = r.cost;
         Object.assign(built, { wear: clamp(+r.wear || 0, 0, 1), cover: clamp(+r.cover || 0, 0, 1), skied: +r.skied || 0, natural: !!r.natural });
         if (r.diff != null && !r.planned) was.push([built, r.diff]);
+        const [, all, left, sent, at] = (d.heaps || []).find((h) => h[0] === i) || [];
+        if (left > 0 && at.length) built.heap = { all, left, sent: !!sent, at };      // (the groomers start from the yard again)
       }
     }
     this.rerated = [...new Set(was.filter(([r, diff]) => r.diff !== diff).map(([r]) => `${r.name} (${DIFF[r.diff].name.toLowerCase()})`))];
@@ -3003,9 +3011,11 @@ const Game = {
     this.weather = d.weather && WEATHER[d.weather.kind] ? d.weather : this.newWeather(null);
     this.nextWeather = d.nextWeather && WEATHER[d.nextWeather.kind] ? d.nextWeather : null;
     this.gotCats = !d.cats; if (d.cats) this.cats = d.cats.filter((c) => CATS[c.type]); else Groom.fleet();
-    this.pack = d.pack != null ? +d.pack : 10; this.swept = new Map(d.swept || []); this.guards = (d.guards || []).filter((g) => GUARDS[g.type]); this.patrol = clamp(+d.patrol || 1, 1, 9);
-    Avalanche.until = new Map(d.cleared || []); for (const i of d.hit || []) if (Net.lifts[i]) Net.lifts[i].hit = this.day;
-    this.gotGuards = d.guards ? 0 : Avalanche.gift(); Avalanche.today();
+    this.pack = d.pack != null ? +d.pack : 10; this.swept = new Map(d.swept || []); this.guards = (d.guards || []).filter((g) => GUARDS[g.type]).map((g) => (g.cost || g.free ? g : { ...g, free: g.squares ? g.squares.length : 1 }));      // (older versions put up free ones themselves)
+    this.patrol = clamp(+d.patrol || 1, 1, 9);
+    this.shoot = { auto: !!(d.shoot && d.shoot.auto), at: clamp(d.shoot && +d.shoot.at || 40, 30, 80) }; this.first = d.first || []; this.unshut = new Set(d.unshut);
+    for (const i of d.hit || []) if (Net.lifts[i]) Net.lifts[i].hit = this.day;
+    this.free = d.free || (d.shoot ? {} : Avalanche.gift()); this.gotGuards = d.shoot ? 0 : Object.values(this.free).reduce((a, n) => a + n, 0); Avalanche.today();
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
     if (!d.stats || d.stats.repStart == null) this.stats.repStart = this.rep;   // older saves
     this.prevStats = d.prev || null;
@@ -3018,7 +3028,7 @@ const Game = {
 
   nextDay() {
     this.nextWeather = this.nextWeather || this.newWeather(this.weather);
-    Groom.morning(Groom.tonight());
+    Groom.morning(Groom.tonight()); Groom.dug = 0; Groom.work(SHIFT - (this.night ? this.time - DAY_END : 0)); for (const c of this.cats) c.late = false;
     this.day++; this.time = DAY_START; this.dayOver = this.night = false; this.arrivalAcc = this.later = 0;
     this.weather = this.nextWeather; this.nextWeather = null;
     for (const l of Net.lifts) l.windHold = false;

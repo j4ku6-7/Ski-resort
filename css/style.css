@@ -311,12 +311,33 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 #ava-panel .row button:disabled { opacity: .4; }
 #ava-panel .pk-group { display: block; }
 .danger-chip { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6px; font-style: normal; text-align: center; }
+.danger-bar { display: flex; gap: 3px; align-items: flex-end; height: 34px; margin: 10px 0 4px; }
+.danger-bar i { flex: 1; height: 20px; border-radius: 5px; font: 600 12px/20px inherit; font-style: normal; text-align: center; color: rgba(0,0,0,.45); opacity: .45; }
+.danger-bar i.on { height: 32px; line-height: 32px; font-size: 17px; font-weight: 700; color: #fff; opacity: 1; box-shadow: 0 0 0 2px #1b2430; }
+.danger-bar i.on:is(:nth-child(2), :nth-child(3)) { color: #1b2430; }
+.label.level { padding: 0; background: none; box-shadow: none; }
+.label.level .danger-chip { box-shadow: 0 0 0 1.5px #fff; }
+#ava-panel .nowrap { white-space: nowrap; }
+.side-panel .act:not([hidden]) { display: block; width: 100%; margin: 8px 0; padding: 11px; border: 0; border-radius: 9px; background: #1b2430; color: #fff; font-weight: 600; }
 .label.run.shut { background: #6b7280; box-shadow: 0 0 0 2px #f2cf1b; }
 #groom-panel .row input { width: 20px; height: 20px; accent-color: #1f6feb; }
 #rp-groom-row:has(input:disabled) { opacity: .5; }
 #watch-cats { margin-top: 14px; padding: 10px; }
 #fp-conn .ghost-btn { margin-top: 6px; width: 100%; }
 .danger-btn { color: #c0392b; }
+
+/* ---------- the morning: slopes are shot before the resort opens ---------- */
+.dawn #hud > :not(#dawn, #toasts), .dawn .label:not(.level) { display: none !important; }
+#dawn { position: fixed; inset: 0; z-index: 3; pointer-events: none; color: #fff; }
+#dawn-top, #dawn-card { position: absolute; left: 0; right: 0; background: #0b0f16; text-align: center; }
+#dawn-top { top: 0; margin: 0; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; font-size: 14px; }
+#dawn-card { bottom: 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); pointer-events: auto; }
+#dawn-text { max-width: 720px; min-height: 3em; margin: 0 auto 10px; font-size: 14px; line-height: 1.45; }
+#dawn-text .neg { color: #ff8a8a; }
+#dawn-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; min-height: 104px; margin: 0 auto; }
+#dawn-btns button { flex: 1 1 auto; height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: #2a3444; color: #fff; font-size: 14px; font-weight: 600; }
+#dawn-btns .fire { flex: 1 1 100%; height: 52px; background: #d3261c; font-size: 17px; font-weight: 800; }
+#dawn-btns .dig { background: #1f6feb; }
 
 /* ---------- keyboard focus, narrow windows ---------- */
 :focus-visible { outline: 3px solid #58a6ff; outline-offset: 1px; }
@@ -332,15 +353,18 @@ html, body { overscroll-behavior: none; }
   #more { display: block; }
   #topbar { display: flex; flex-wrap: wrap; align-items: center; }
   #topbar:not(.open) :is(.more, #resort-name) { display: none; }
-  .tb-stats { gap: 4px 16px; padding: 4px 12px 7px; border: 0; font-size: 12.5px; }
+  .tb-stats { gap: 4px min(10px, 2vw); padding: 4px 12px 7px; border: 0; font-size: min(12.5px, 3vw); }
+  .stat i { font-size: min(11.5px, 2.6vw); }
+  .stat .wide { display: none; }
   #hintbar { bottom: 10px; padding: 8px 12px; gap: 8px; font-size: 13px; }
   #hintbar button { padding: 10px 16px; font-size: 14px; }
   #toasts { top: calc(var(--top) + 52px); bottom: auto; }
+  .dawn #toasts { top: 56px; }
   #pylon-panel > p.dim { display: none; }
   /* the pylon editor: its panel above, the side view below, and the mountain between them */
   .pylons #hintbar, .pd-head .wide { display: none; }
   .pylons #pylon-panel { max-height: 32vh; }
   #profile-dock { bottom: 10px; height: 160px; }
 }
-@media (max-height: 520px) { .side-panel { max-height: calc(100vh - var(--top) - 10px); } :root { --right: 320px; } #toasts { top: var(--top); } #profile-dock { height: 120px; } .pylons #pylon-panel { max-height: calc(100vh - var(--top) - 10px); } }
+@media (max-height: 520px) { #dawn-btns { min-height: 0; max-width: none; } #dawn-btns .fire { flex: 1 1 auto; height: 44px; } #dawn-text { min-height: 0; } .side-panel { max-height: calc(100vh - var(--top) - 10px); } :root { --right: 320px; } #toasts { top: var(--top); } #profile-dock { height: 120px; } .pylons #pylon-panel { max-height: calc(100vh - var(--top) - 10px); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

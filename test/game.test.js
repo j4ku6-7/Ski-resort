@@ -1223,51 +1223,126 @@ test('automatic pylons are clearly pushed or pulled by the rope, and pass the in
 
 test('steep open slopes slide after heavy snow, forest and barriers hold them, and nobody is sent below one', () => {
   boot(sample().save);
-  const { Avalanche, GUARDS, LOOSE, DAY_START, DAY_END, Looks } = vm.runInThisContext('({ Avalanche, GUARDS, LOOSE, DAY_START, DAY_END, Looks })'), run = Net.runs.find((r) => !r.planned), c = Terrain.cell;
+  const { Avalanche, Groom, GUARDS, DAY_START, DAY_END, Looks } = vm.runInThisContext('({ Avalanche, Groom, GUARDS, DAY_START, DAY_END, Looks })'), run = Net.runs.find((r) => !r.planned), c = Terrain.cell;
   for (const k of [...Object.keys(GUARDS), 'shelter', 'closed', 'lump']) assert.ok(Looks.guard(k).attributes.position.array.every(Number.isFinite), k);
   // a 40 degree face, 200 m wide, ending on the first piste
   const top = run.dense[0], end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), alive = Terrain.trees.alive.slice();
   const face = () => { for (let j = 0; j < Terrain.nz; j++) for (let i = 0; i < Terrain.nx; i++) { const x = i * c - end.x, z = j * c - end.z; if (Math.abs(x) < 100 && z > 0 && z < 300) Terrain.H[j * Terrain.nx + i] = end.y + z * 0.84; } Terrain.version++; };
-  face(); Terrain.trees.alive.fill(0); Terrain.trees.left--; Game.guards = []; Game.pack = 0; Game.swept.clear(); Avalanche.until.clear(); Avalanche.jobs = [];
+  face(); Terrain.trees.alive.fill(0); Terrain.trees.left--; Game.guards = []; Game.pack = 0; Game.swept.clear(); Avalanche.jobs = [];
   const s = Avalanche.slopes().find((x) => x.runs.has(run) && Math.abs(x.x - end.x) < 100 && x.z > end.z);
   assert.ok(s && Math.abs(s.deg - 40) < 3, 'the face is found'); assert.equal(Avalanche.state(s), 'open');
   // forest on it holds the snow
   const T = Terrain.trees, was = Array.from(T.pts.slice(0, 1800)); for (let i = 0; i < 600; i++) { T.pts[3 * i] = end.x - 100 + (i % 24) * 8.5; T.pts[3 * i + 1] = end.z + Math.floor(i / 24) * 12; T.alive[i] = 1; } T.left++;
   assert.ok(!Avalanche.slopes().some((x) => x.squares.some((q) => q.k === s.id)), 'forest'); was.forEach((v, i) => { T.pts[i] = v; }); T.alive.fill(0); T.left -= 2;
-  // 60 cm of new snow: closed until the patrol has been there, then open again, with the snow gone
-  const at = () => Avalanche.slopes().find((x) => x.id === s.id), day = () => { Game.time = DAY_START; Game.pack = 60; Game.swept.clear(); Avalanche.until.clear(); Avalanche.today(); };
-  const real = Math.random; Math.random = () => 0.999;
+  const at = () => Avalanche.slopes().find((x) => x.id === s.id), day = (cm = 60) => { Game.time = DAY_START; Game.pack = cm; Game.swept.clear(); for (const r of Net.runs) r.heap = null; Avalanche.today(); }, job = () => Avalanche.jobs.find((j) => j.s === at());
+  // the more new snow, the more comes, the faster and further, and the harder it hits; and never faster than a free fall
+  let last = null; assert.equal(Avalanche.slide(at(), () => 15), null, 'too little snow to slide');
+  for (const cm of [30, 50, 80, 120]) {
+    const f = Avalanche.slide(at(), () => cm), l = f.lines[0]; assert.ok(Math.abs(f.m3 - 2500 * f.lines.length * cm / 100) < 1);
+    for (const { way, v, n } of f.lines) for (let k = 1; k <= n; k++) assert.ok(v[k] ** 2 <= 4 + 2 * 9.81 * (Terrain.height(way[0], way[1]) - Terrain.height(way[3 * k], way[3 * k + 1]) + 30), 'faster than falling');
+    assert.ok([...Avalanche.lies(f).values()].reduce((a, h) => a + h.m3, 0) <= f.m3 + 1, 'more snow than came down');
+    if (last) { assert.ok(f.m3 > last.m3 && f.fast > last.fast && f.far >= last.far && f.lines.every((q, i) => q.n >= last.lines[i].n), cm); assert.ok((f.hits.get(run) || 0) >= (last.hits.get(run) || 0) && Avalanche.repairs(f) >= Avalanche.repairs(last), cm); }
+    last = f;
+  }
+  const from = Avalanche.from(at()); assert.ok(from >= 25 && from < 120); day(from - 5); assert.ok(!job(), 'too little to reach anything: nothing closes'); day(from); assert.ok(job());
+  // 60 cm of new snow: closed until the patrol has been there, and then until groomers were sent to clear what came down
+  const real = Math.random, step = () => { Avalanche._c = 1e9; Avalanche.step(0); }; Math.random = () => 0.999;
   try {
-    day(); assert.ok(Avalanche.load(at()) >= LOOSE); assert.ok(run.shut > Game.time);
+    day(); assert.ok(Avalanche.slide(at())); assert.ok(run.shut > Game.time);
     for (const skill of [0, 1, 2]) { assert.ok(!Game.skis(run, run.a, skill)); assert.ok(!Game.travelEdges(skill).some((e) => e[0] === run.a && e[1] === run.b && !run.a.links.includes(run.b) && !Net.runs.some((r) => r !== run && r.a === run.a && r.b === run.b))); }
-    const job = Avalanche.jobs.find((j) => j.s === at()), first = Avalanche.jobs[0]; assert.ok(job.at < DAY_END);
+    Game.first = [s.id]; Avalanche.today(); const first = Avalanche.jobs[0]; assert.equal(first.s, at(), 'the patrol goes first where you want it'); assert.ok(first.at < DAY_END);
     Game.time += 600; Avalanche.today(); assert.equal(Avalanche.jobs[0].at, first.at, 'a patrol team carries on whatever gets built');
-    Game.time = job.at; Avalanche._c = 1e9; Avalanche.step(0); assert.equal(Avalanche.load(at()), 0); assert.ok(run.shut, 'still to be cleared');
-    const saved = copy(Game.serialize()); assert.ok(saved.swept.length && saved.cleared.length);
-    Avalanche.jobs = Avalanche.jobs.filter((j) => !j.s.runs.has(run)); Game.time = run.shut + 1; Avalanche.jobs = []; Avalanche.close(); assert.ok(!run.shut, 'open again');
+    toasts.length = 0; Game.time = first.at; step(); assert.equal(Avalanche.slide(at()), null); assert.ok(run.heap && run.heap.left > 100 && run.shut, 'the snow lies on the piste'); assert.ok(toasts.some((x) => /send groomers/.test(x)));
+    Avalanche.jobs = []; Game.cats = [{ type: 'p15' }, { type: 'pb600' }]; const all = run.heap.all, wait = (h) => { for (let i = 0; i < h * 60; i++) { Groom.dig(60); Game.time += 60; } Avalanche.close(); };
+    wait(5); assert.equal(run.heap.left, all); assert.ok(run.shut, 'nobody was sent: it stays closed'); assert.match(Avalanche.why(run), /until you send groomers/);
+    Game.time = DAY_START; Groom.dug = 0; Groom.send([run]); assert.ok(Game.cats.some((x) => x.dig === run)); const due = Groom.clear(run);
+    Groom.dig(60); assert.equal(run.heap.left, all, 'they have to drive there first');
+    assert.ok(Groom.push({ type: 'pb600' }) > 1.5 * Groom.push({ type: 'p15' }), 'a big machine clears more');
+    const saved = copy(Game.serialize()); assert.ok(saved.swept.length); assert.equal(saved.heaps.length, Groom.buried().length); assert.deepEqual(saved.heaps.filter((h) => h[3]).map((h) => h[0]), [Net.runs.indexOf(run)], 'only sent to this one'); assert.deepEqual(saved.first, [s.id]); Game.first = [];
+    while (run.heap && Game.time < DAY_END) { Groom.dig(60); Game.time += 60; } assert.ok(Math.abs(Game.time - due) < 300, `clear when they said: ${Game.time - due}`); assert.ok(!run.shut, 'open again'); assert.ok(Avalanche.cost() > 50, 'their hours cost money');
+    wait(2); assert.ok(Game.cats.every((x) => !x.trip && !x.dig), 'back in the yard');
     // each kind of protection
+    Game.shoot.auto = true;
     for (const type of Object.keys(GUARDS)) {
       Game.guards = []; Avalanche.fit(); const p = Avalanche.plan(at(), type), had = Game.money = 1e8;
-      assert.ok(Avalanche.build(at(), type)); assert.equal(Game.money, had - p.cost); assert.ok(at().guards.length, type); assert.equal(Avalanche.plan(at(), type).n, 0, type);
-      day(); const left = Avalanche.jobs.find((j) => j.s === at());
-      if (GUARDS[type].holds) { assert.ok(!left, type); Game.pack = GUARDS[type].holds * 1.5; Avalanche.today(); assert.ok(Avalanche.jobs.some((j) => j.s === at()), type + ' has its limit'); }
+      assert.ok(Avalanche.build(p, type)); assert.equal(Game.money, had - p.cost); assert.ok(at().guards.length, type); assert.equal(Avalanche.plan(at(), type).n, 0, type);
+      day(); const left = job();
+      if (GUARDS[type].holds) { assert.ok(!left, type); day((GUARDS[type].holds + 60) / at().squares[0].lee); assert.ok(job(), type + ' has its limit'); assert.ok(Avalanche.slide(at()).cm < 70, 'only what lies above the barriers comes'); }
       else if (GUARDS[type].reach) { assert.equal(Avalanche.state(at()), 'blast'); assert.ok(left.by.length && left.at < DAY_START + 1800, type); }
       else assert.ok(Avalanche.on(at().squares[0]) < 60 * at().squares[0].lee * 0.6, type);
-      Avalanche.remove(at(), type); assert.equal(at().guards.length, 0); assert.ok(Math.abs(Game.money - (had - p.cost / 2)) < 1, type);
+      for (const g of [...at().guards]) Avalanche.remove(g); assert.equal(at().guards.length, 0); assert.ok(Math.abs(Game.money - (had - p.cost / 2)) < 1, type);
     }
+    // placed by hand: only where you put it
+    const top3 = [...at().squares].sort((p, q) => q.y - p.y).slice(0, 3), net = Avalanche.pick(top3, 'net'); assert.equal(net.n, 3); assert.equal(net.cost, 3 * GUARDS.net.cost);
+    Game.free = { net: 2 }; assert.equal(Avalanche.pick(top3, 'net').cost, GUARDS.net.cost, 'free pieces first'); assert.ok(Avalanche.build(Avalanche.pick(top3, 'net'), 'net')); assert.equal(Game.free.net, 0);
+    assert.equal(at().squares.filter((q) => q.hold).length, 3); assert.equal(Avalanche.pick(top3, 'net').n, 0, 'nothing twice'); { const cash = Game.money; Avalanche.remove(at().guards[0]); assert.equal(Game.money, cash + GUARDS.net.cost / 2); assert.equal(Game.free.net, 2, 'free ones come back'); Game.free = {}; }
+    // shot by hand: nothing happens until you say so, and then at once
+    assert.ok(Avalanche.build(Avalanche.plan(at(), 'gazex'), 'gazex')); Game.shoot.auto = false; day(); assert.equal(job().at, Infinity); Game.time += 3600; step(); assert.ok(run.shut && Avalanche.slide(at()));
+    assert.deepEqual(Avalanche.sectors().flat(), Avalanche.waiting()); assert.ok(Avalanche.calls() && Avalanche.waiting().includes(at()), 'the morning asks for it');
+    assert.ok(Avalanche.fire(at())); step(); assert.equal(Avalanche.slide(at()), null, 'shot'); assert.ok(run.shut > Game.time);
+    // kept open at your own risk: whoever is in its way gets buried
+    day(); Game.unshut.add(s.id); Avalanche.today(); Avalanche.jobs = Avalanche.jobs.filter((j) => j.s === at()); Avalanche.close(); assert.ok(!run.shut, 'open below the loaded slope');
+    let d = 0, near = 1e9; for (let u = 0; u < run.path.length; u += 5) { const p = run.path.at(u, {}), e = Math.hypot(p.x - end.x, p.z - end.z - 20); if (e < near) { near = e; d = u; } }
+    const guest = { state: 'ski', edge: run, d, skill: 1, happy: 80, done: 1, want: 4 }; Game.skiers = [guest]; Game.rep = 60; Game.stats.buried = 0; const cash = Game.money; toasts.length = 0; Math.random = () => 0; step();
+    assert.equal(guest.state, 'gone'); assert.ok(Game.rep < 50 && Game.money <= cash - 25000); assert.ok(toasts.some((x) => /Penalty/.test(x))); assert.equal(Game.stats.buried, 1); assert.equal(Avalanche.slide(at()), null);
   } finally { Math.random = real; Terrain.H.set(keep); Terrain.trees.alive.set(alive); Terrain.version++; }
+});
+
+test('an avalanche sets off the slope below it, a big one also slopes further away, and whoever is buried costs you', () => {
+  boot(sample().save);
+  const { Avalanche, DAY_START, DAY_END } = vm.runInThisContext('({ Avalanche, DAY_START, DAY_END })'), run = Net.runs.find((r) => !r.planned), c = Terrain.cell, end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), real = Math.random;
+  const steep = (x0, z0, long, y0) => (x, z) => (x > x0 && x < x0 + 200 && z > z0 && z < z0 + long ? y0 + (z - z0) * 0.84 : null), shelf = (x, z) => (Math.abs(x) < 100 && z >= 300 && z < 400 ? 252 : null);
+  const put = (...faces) => { Terrain.H.set(keep); for (let j = 0; j < Terrain.nz; j++) for (let i = 0; i < Terrain.nx; i++) for (const f of faces) { const y = f(i * c - end.x, j * c - end.z); if (y != null) Terrain.H[j * Terrain.nx + i] = end.y + y; } Terrain.version++; };
+  const at = (x, z) => Avalanche.slopes().reduce((p, q) => (Math.hypot(q.x - end.x - x, q.z - end.z - z) < Math.hypot(p.x - end.x - x, p.z - end.z - z) ? q : p)), snow = (cm) => { Game.pack = cm; Avalanche.went++; }, off = (a, b) => Avalanche.chain(a).find((k) => k.s === b);
+  Terrain.trees.alive.fill(0); Terrain.trees.left--; Game.guards = []; Game.swept.clear(); Avalanche.jobs = []; Math.random = () => 0.999;
+  try {
+    // one above the other: once its snow gets that far, the lower one goes too, a little later
+    put(steep(-100, 0, 300, 0), shelf, steep(-100, 400, 250, 252)); const low = at(0, 150), high = at(0, 525); assert.ok(high.y > low.y + 200);
+    snow(35); assert.ok(Avalanche.slide(high) && !off(high, low), 'the snow stops above'); snow(60); assert.ok(off(high, low).at > 0); assert.ok(!off(low, high) || off(low, high).at > 0);
+    for (const q of low.squares) Game.swept.set(q.k, 25); snow(60); assert.ok(off(high, low), 'also one too thin to shake loose, as the snow runs over it'); Game.swept.clear();
+    // side by side, 300 m apart: only a big one shakes the other loose, and only while snow lies there
+    put(steep(-100, 0, 300, 0), steep(-400, 0, 300, 0)); const one = at(0, 150), two = at(-300, 150); assert.ok(one !== two);
+    snow(45); assert.ok(Avalanche.slide(two) && !off(one, two), 'too small to shake the other'); snow(60); const later = off(one, two); assert.ok(later.at > 0);
+    assert.ok(Avalanche.chain(one).every((k, i, all) => k.s !== one && (!i || k.at >= all[i - 1].at)), 'one after the other');
+    for (const q of two.squares) Game.swept.set(q.k, 1e3); snow(60); assert.ok(!off(one, two), 'already down'); Game.swept.clear(); snow(60);
+    // guests below either of them, and in a hut that breaks, are dug out at your cost
+    const hits = Avalanche.slide(two).hits, hut = { food: { type: 'hut' }, seats: [], tables: [], eating: 0, links: [] }, near = [...hits.keys()].find((on) => !on.e); const far = Avalanche.slide(two).lines.reduce((p, q) => (q.n > p.n ? q : p)); far.q.meets.push({ k: far.n >> 1, on: { e: hut, cost: 1000 } }); Avalanche.went++;
+    const eats = { state: 'eat', place: hut, happy: 80, done: 1, want: 2, skill: 1 }, rides = { state: 'lift', edge: near, happy: 80 }, line = { path: { at: () => ({ x: far.way[3 * far.n], z: far.way[3 * far.n + 1] }) } }, rider = { state: 'free', line, d: 0, happy: 80, done: 1, want: 2, skill: 3 };
+    assert.deepEqual(Avalanche.inWay(Avalanche.slide(two)).length, 0); Game.skiers = [eats, rides, rider]; assert.deepEqual(Avalanche.inWay(Avalanche.slide(two)), [eats, rider], 'off the pistes too'); Game.skiers = [eats, rides];
+    Game.time = DAY_START + 3600; Game.rep = 60; Game.stats.buried = Game.stats.slides = 0; const cash = Game.money; toasts.length = 0; const down = Avalanche.release(one, 'self');
+    assert.ok(down.length > 1 && !Avalanche.slide(one) && !Avalanche.slide(two), 'both are down'); assert.equal(eats.state, 'gone'); assert.equal(rides.state, 'lift'); assert.equal(Game.stats.buried, 1); assert.ok(Game.money <= cash - 25000 && Game.stats.slides >= 25000); assert.ok(Game.rep <= 48 && Game.rep > 44); assert.ok(toasts.some((m) => /Penalty/.test(m)));
+  } finally { Math.random = real; Terrain.H.set(keep); Terrain.version++; }
 });
 
 test('a night of heavy snow brings slides down by themselves, and exploders and protection survive a reload', () => {
   boot(sample().save);
-  const { Avalanche, DAY_END } = vm.runInThisContext('({ Avalanche, DAY_END })'), real = Math.random;
-  assert.equal(Avalanche.slopes().filter((s) => Avalanche.state(s) === 'open').length, 0, 'an older save starts protected');
-  if (!Avalanche.slopes().length) return;
-  Game.weather = { ...Game.weather, fresh: 90, wind: 20 }; toasts.length = 0;
-  Avalanche.night(); assert.ok(Avalanche.jobs.length && Avalanche.jobs.every((j) => j.by && j.at < DAY_END)); assert.ok(!toasts.some((t) => /came down/.test(t)));
-  const guards = copy(Game.guards), hit = Net.lifts.findIndex((l) => !l.planned && !l.line); Net.lifts[hit].hit = Game.day;
-  boot(copy(Game.serialize())); assert.deepEqual(copy(Game.guards), guards); assert.equal(Game.gotGuards, 0);
-  assert.equal(Net.lifts[hit].shut, DAY_END, 'a lift that was hit stands still after a reload too'); for (let i = 0; i < 50; i++) Game.step(3);      // and the game goes on
-  Game.guards = []; Avalanche.fit(); Game.pack = 0; Game.swept.clear(); toasts.length = 0; Math.random = () => 0;
-  try { Avalanche.night(); assert.ok(toasts.some((t) => /came down/.test(t))); assert.ok(Avalanche.slopes().every((s) => Avalanche.load(s) === 0)); } finally { Math.random = real; }
+  const { Avalanche, Groom, DAY_START, DAY_END } = vm.runInThisContext('({ Avalanche, Groom, DAY_START, DAY_END })'), real = Math.random;
+  assert.ok(Game.gotGuards > 0 && !Game.guards.length, 'an older save gets pieces to place by hand'); assert.equal(Object.values(Game.free).reduce((a, n) => a + n), Game.gotGuards);
+  const cash = Game.money; Game.money = 1e9; for (const s of Avalanche.slopes()) if (Avalanche.state(s) === 'open') assert.ok(Avalanche.build(Avalanche.plan(s, 'tower'), 'tower')); Game.money = cash;
+  { const old = Game.serialize(); old.guards = [{ type: 'gazex', x: 1, z: 1, cost: 0 }]; old.free = {}; boot(copy(old)); Avalanche.remove(Game.guards[0]); assert.equal(Game.free.gazex, 1, 'one that an older version put up can be placed anew'); }
+  boot(sample().save); Game.money = 1e9; for (const s of Avalanche.slopes()) if (Avalanche.state(s) === 'open') Avalanche.build(Avalanche.plan(s, 'tower'), 'tower'); Game.money = cash;
+  // left to themselves, exploders shoot several times in such a night, so that never more than 40 cm come at once
+  Game.shoot.auto = true;
+  const ready = () => { Game.pack = 0; Game.swept.clear(); for (const r of Net.runs) r.heap = null; Game.weather = { ...Game.weather, fresh: 90, wind: 20 }; toasts.length = 0; Avalanche.night(); };
+  Math.random = () => 0.999; ready(); assert.ok(Avalanche.shots > 0); assert.ok(Avalanche.jobs.every((j) => j.by && j.at < DAY_END)); assert.ok(!toasts.some((t) => /came down/.test(t)));
+  assert.ok(Avalanche.slopes().every((s) => { const f = Avalanche.slide(s); return !Avalanche.harms(f) || f.cm < 40; }));
+  Game.shoot = { auto: false, at: 60 }; ready(); Math.random = real; assert.equal(Avalanche.shots, 0); assert.ok(Avalanche.jobs.length && Avalanche.jobs.every((j) => j.at === Infinity)); assert.ok(Avalanche.calls());
+  const sectors = Avalanche.sectors(); assert.ok(sectors.length && sectors.every((g) => g.length)); assert.equal(sectors.flat().length, Avalanche.waiting().length); assert.equal(new Set(sectors.flat()).size, Avalanche.waiting().length);
+  for (const s of Avalanche.waiting()) if (Avalanche.slide(s)) assert.ok(Avalanche.release(s, 'blast', Avalanche.guns(s)).length); assert.ok(Avalanche.shots > 0 && !Avalanche.waiting().length);
+  // what lies on the pistes is shared out: every piste one groomer first, and what they don't finish by day goes on at night, while the others groom
+  Avalanche.close(); const heaps = Groom.buried(); assert.ok(heaps.length); Game.cats = ['pb600', 'pb600', 'pb100', 'pb600w'].map((type) => ({ type })); Groom.send(heaps);
+  assert.equal(new Set(Game.cats.map((c) => c.dig).filter(Boolean)).size, Math.min(4, heaps.length)); const big = heaps.reduce((a, r) => (r.heap.all > a.heap.all ? r : a)); assert.ok(Game.cats.some((c) => c.dig === big));
+  Groom.send(heaps, false); assert.ok(Game.cats.every((c) => !c.dig && c.trip), 'called back'); Groom.send([big]); big.heap.all = 1e6; big.heap.left = 8e5; Groom.dig(60); assert.ok(Game.cats.every((c) => c.dig === big), 'all of them to the big one');
+  // cut in two, each part keeps what lies on it
+  const cut = Math.floor(big.dense.length / 2), left = big.heap.left, J = Net.splitRun(big, cut), parts = Net.runs.filter((r) => (r.a === J || r.b === J) && r.heap); assert.ok(parts.length && Math.abs(parts.reduce((a, r) => a + r.heap.left, 0) - left) < 1); Groom.dig(1); assert.ok(Game.cats.every((c) => Net.runs.includes(c.dig)));
+  const lies = () => Net.runs.reduce((a, r) => a + (r.heap ? r.heap.left : 0), 0), sum = lies(); assert.ok(Net.mergeAt(J)); assert.ok(Math.abs(lies() - sum) < 1, 'joined again: it still lies there'); Groom.dig(1); assert.ok(Game.cats.every((c) => Net.runs.includes(c.dig)));
+  Game.unshut.add(Avalanche.slopes()[0].id);
+  const guards = copy(Game.guards), hit = Net.lifts.findIndex((l) => !l.planned && !l.line), open = [...Game.unshut], lie = Net.runs.map((r) => r.heap && Math.ceil(r.heap.left)); Net.lifts[hit].hit = Game.day;
+  Game.time = DAY_START; boot(copy(Game.serialize())); assert.deepEqual(copy(Game.guards), guards); assert.equal(Game.gotGuards, 0); assert.deepEqual(copy(Game.shoot), { auto: false, at: 60 }); assert.deepEqual([...Game.unshut], open);
+  assert.deepEqual(Net.runs.map((r) => r.heap && r.heap.left), lie.map((x) => x || undefined)); assert.equal(Net.lifts[hit].shut, DAY_END, 'a lift that was hit stands still after a reload too');
+  for (let i = 0; i < 50; i++) Game.step(3); assert.ok(Game.cats.some((c) => c.dig), 'the groomers are on their way again');      // and the game goes on
+  Game.endDay(); assert.ok(Game.cats.some((c) => c.late)); const out = Groom.tonight().teams.flatMap((t) => t.cats); assert.ok(out.every((c) => !c.late)); const before = Net.runs.reduce((a, r) => a + (r.heap ? r.heap.left : 0), 0);
+  Game.nextWeather = { ...Game.weather, fresh: 0, wind: 0 }; Game.pack = 0; Game.nextDay(); assert.ok(Net.runs.reduce((a, r) => a + (r.heap ? r.heap.left : 0), 0) < before - 5e4); assert.ok(Game.cats.every((c) => !c.late));
+  Game.guards = []; Avalanche.fit(); Game.pack = 0; Game.swept.clear(); toasts.length = 0; Game.weather = { ...Game.weather, fresh: 90, wind: 20 }; Math.random = () => 0;
+  try { Avalanche.night(); assert.ok(toasts.some((t) => /came down/.test(t))); assert.ok(Avalanche.slopes().every((s) => !Avalanche.harms(Avalanche.slide(s)))); } finally { Math.random = real; }
 });

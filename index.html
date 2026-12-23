@@ -86,6 +86,7 @@
       <span class="stat more"><i>On slopes</i><b id="guests"></b></span>
       <span class="stat"><i>Happiness</i><b id="happy"></b></span>
       <button id="rep-stat" class="stat stat-btn" title="Why is the reputation this high or low?"><i>Reputation ⓘ</i><b id="rep"></b></button>
+      <button id="ava-stat" class="stat stat-btn"><i>Avalanche<span class="wide">s ⓘ</span></i><b id="ava"></b></button>
       <span class="stat more"><i>Forest</i><b id="forest"></b></span>
       <span class="stat more"><i>Status</i><b id="status"></b></span>
       <span class="stat more" id="weather-stat"><i>Weather ⓘ</i><b id="weather"></b></span>
@@ -144,6 +145,7 @@
     <div class="profile" id="rp-profile"></div>
     <div id="rp-steep" hidden></div>
     <div id="rp-stats"></div>
+    <button id="rp-dig" class="act" hidden></button>
     <label class="toggle" id="rp-groom-row"><input type="checkbox" id="rp-groom"> Groom it at night</label>
     <p id="rp-groom-note" class="small"></p>
     <button id="rp-edit" class="ghost-btn">✎ Change line, ends, width, colour</button>
@@ -173,6 +175,9 @@
     <div id="av-today"></div>
     <div id="av-slope"></div>
     <div id="av-rest">
+      <div id="av-dig"></div>
+      <b class="pk-group">Exploders</b>
+      <div id="av-guns"></div>
       <b class="pk-group">Ski patrol</b>
       <div id="av-patrol"></div>
       <details open><summary>Slopes that can slide</summary><div id="av-slopes"></div></details>
@@ -276,6 +281,11 @@
   <div id="hintbar"><span id="hint"></span><button id="undo-run" hidden>↶ Undo</button><button id="drop-bend" hidden>✕ Remove this bend</button><button id="finish-run" hidden>End it here ⏎</button><button id="do-it" hidden></button></div>
   <div id="tooltip" hidden></div>
   <div id="toasts"></div>
+
+  <div id="dawn" hidden>
+    <p id="dawn-top"></p>
+    <div id="dawn-card"><p id="dawn-text" aria-live="polite"></p><div id="dawn-btns"></div></div>
+  </div>
 
   <div id="summary" hidden>
     <div class="panel">

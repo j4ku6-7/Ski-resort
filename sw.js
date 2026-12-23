@@ -2,10 +2,10 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-iLJ/dr/8q8INtrh0w9NvpFNl02zFQQdQ0LpzXvHbP64=',
+  'index.html': 'sha256-B+wQGS/kCTq3jqs8fhLnDU21lYJEfHtn43y4cOTbB8I=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
-  'css/style.css': 'sha256-Ko6LO4/AMVUAQXTaV9btlyyoe5KQDsT0mmbHqXvixY0=',
+  'css/style.css': 'sha256-ms+P2RDrgCZr3yJ8OPLybtfiJFN8JbSQJvaxPITvdWs=',
   'vendor/three.min.js': 'sha256-80RGv4dbX7Dc2TgZ/+HZ4YLUZjTuhV9dkExsSsfNvJU=',
   'vendor/OrbitControls.js': 'sha256-tMblP5hThTWxH9ZlVifUf7WHezrZclaL/wpwJsS21cQ=',
   'vendor/BufferGeometryUtils.js': 'sha256-QGeBH44pjqucScmB8/O32zIt8hrVI7aywmSIFYzAyyQ=',
@@ -23,10 +23,10 @@ const FILES = {
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
   'js/lifts.js': 'sha256-lOjB50TPJJCCXn2754psvSDwHKRQXAV9dLHmND0B6OY=',
   'js/piste.js': 'sha256-SN7yTE5YdhV6K8MZJwosgeKfNTNr9iQZmYYM0PdTNsc=',
-  'js/groom.js': 'sha256-a9F+BtTwg4cBvXVpqq/xssqXcSuUxrASNr+fFg5Rxno=',
-  'js/avalanche.js': 'sha256-7N4M7ax9MwXw6DBBNDO6vxqKAjMiWJjR4bCFzc8bUkM=',
-  'js/game.js': 'sha256-UoAwX9YcxMvaFa9sZ3ojULS/NiwfeIL0WlPOF31oB38=',
-  'js/main.js': 'sha256-vsUwn+1JrJVoY29y54gUj8v37NsLPMdV0P+gQGlzIaY=',
+  'js/groom.js': 'sha256-MGopBRd/K5mQtOyWFg3MlVhTXsgo27bSHGwGaxA2qC4=',
+  'js/avalanche.js': 'sha256-xA83B6HogVVjkawLQPf5yvd8M9HAQjLbTKRb9RATAvc=',
+  'js/game.js': 'sha256-Iqj3oYf3ucXp4S88ut8r+EAbDW+F6xOrhxj3sSbZY3U=',
+  'js/main.js': 'sha256-MbLVJWJInRYfhEGruMWybjXtTAJBRj+P0S784vhacWg=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');
