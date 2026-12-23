@@ -170,6 +170,69 @@ test('a run has the colour of its ground, also after terraforming', () => {
   check();
 });
 
+test('what makes a run its colour is marked, and cutting a piste in two changes neither', () => {
+  boot(sample().save);
+  const { rating, tooSteep, steepest } = vm.runInThisContext('({ rating, tooSteep, steepest })');
+  // 200 m gentle, 100 m at 30 %, 200 m gentle, a point every 5 m
+  let y = 500; const line = [...Array(101).keys()].map((i) => ({ x: i * 5, z: 0, y: (y -= i > 40 && i <= 60 ? 1.5 : 0.5) }));
+  assert.equal(rating(steepest(line)), 1);
+  const [spot, ...more] = tooSteep(line, 0);
+  assert.equal(more.length, 0); assert.ok(Math.abs(spot.g - 0.3) < 1e-9 && spot.at > 40 && spot.at < 60 && spot.from >= 28 && spot.to <= 72, JSON.stringify(spot));
+  assert.deepEqual(tooSteep(line, 1), []);
+  assert.equal(rating(steepest(line.slice(42, 45))), 1);                       // a line shorter than a pitch counts as a whole
+  for (const r of Net.runs) assert.equal(Net.steepSpots(r).length > 0, r.diff > 0, r.name);
+  for (const id of [4, 5, 20]) {
+    const r = Net.runs.find((x) => x.id === id && !x.planned), { diff, maxG, piste } = r, was = Net.steepSpots(r).map((s) => [s.g, s.len]);
+    for (const share of [0.3, 0.5, 0.9]) {
+      const x = Net.runs.filter((x) => x.piste === piste && !x.planned).sort((a, b) => b.len - a.len)[0];
+      Net.splitRun(x, Math.max(1, Math.floor(x.dense.length * share) - 1));
+      const parts = Net.runs.filter((x) => x.piste === piste && !x.planned);
+      for (const q of parts) { assert.equal(q.diff, diff); assert.ok(Math.abs(q.maxG - maxG) < 0.02, `${maxG} / ${q.maxG}`); }
+      const now = parts.map((q) => Net.steepSpots(q));
+      assert.ok(now.every((s) => s.length === was.length));
+      if (was.length) assert.equal(parts.filter((q, i) => now[i].length && now[i][0].here).length, 1);        // the steepest place lies on one of them
+    }
+  }
+});
+
+test('lifts and runs may be as short and as flat as you like, as long as stations stand clear of each other', () => {
+  boot(sample().save);
+  Game.money = 1e9;
+  const T = vm.runInThisContext('LIFT_TYPES'), { Lifts } = vm.runInThisContext('({ Lifts })'), x = 1500, z = 2500, n = Net.lifts.length;
+  for (const type of Object.keys(T)) {
+    const plan = (d) => Net.liftPlan(type, { x, z }, { x: x + d, z }, false, false, false);
+    assert.match(plan(3).msg, /stand in each other/, type);
+    const p = plan(60);
+    if (T[type].single) { assert.ok(p.ok || /hit the ground/.test(p.msg)); continue; }
+    assert.ok(p.ok, `${type}: ${p.msg}`); assert.ok(!Lifts.overlaps(...Net.sitesAt(p.T, p.a, p.b, true, true), 0), type);
+    const l = Net.buildLift(p); assert.ok(l.vis.children.length); Net.remove(l);
+  }
+  assert.equal(Net.lifts.length, n);
+  const top = { x, z }, fall = (p) => Terrain.height(x, z) - Terrain.height(p.x, p.z);          // the gentlest way down, 10 and 30 m long
+  const low = [10, 30].map((d) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: x + d * Math.cos(k * 0.785), z: z + d * Math.sin(k * 0.785) })).filter((p) => fall(p) > 0.2).sort((a, b) => fall(a) - fall(b))[0]);
+  for (const end of low) {
+    const plan = Net.runPlan([{ ...top }, { ...end }], false, null, true, 34);
+    assert.ok(plan.ok && plan.drop < 25, plan.msg);
+    const back = Net.runPlan([{ ...end }, { ...top }], false, null, true, 34); assert.match(back.msg, /downhill/);
+    Net.buildRun(plan); Net.drawRuns();
+  }
+  const short = Net.runs.slice(-2).map((r) => [r.len, r.diff]); assert.ok(short[0][0] < 13);
+  boot(copy(Game.serialize()));
+  Net.runs.slice(-2).forEach((r, i) => { assert.ok(Math.abs(r.len - short[i][0]) < 1); assert.equal(r.diff, short[i][1]); });
+});
+
+test('an end joins what it is put on, not what is only somewhere near', () => {
+  boot(sample().save);
+  const l = Net.lifts.find((x) => !x.planned && x.T.kind === 'aerial'), f = Net.sites(l)[1], [cx, cz] = [f.cx + f.ux * f.hl * 0.9, f.cz + f.uz * f.hl * 0.9];
+  assert.equal(Net.nodeAt(l.b.x + 5, l.b.z, 25), l.b);
+  assert.equal(Net.nodeAt(cx, cz, 8), l.b);                                    // the far end of its hall
+  assert.equal(Net.nodeAt(f.cx + f.uz * (f.hw + 30), f.cz - f.ux * (f.hw + 30), 25, null) === l.b, false);
+  const r = Net.runs.filter((x) => !x.planned && x.len > 300).sort((a, b) => b.len - a.len)[0], i = r.path.cum.findIndex((c) => c > 14), p = r.dense[i], q = r.dense[i + 1], d = Math.hypot(q.x - p.x, q.z - p.z);
+  const beside = (o) => Net.nearestRunPoint(p.x - ((q.z - p.z) / d) * o, p.z + ((q.x - p.x) / d) * o, 8, null, true);
+  assert.equal(beside(r.width / 2 - 2).run, r);                                // on the snow of the piste, close to its end
+  assert.notEqual((beside(r.width / 2 + 12) || {}).run, r);
+});
+
 test('a found piste is as gentle as its colour promises, and lies on the ground like a blanket', () => {
   const { Piste, RUN_DEG, degToGrade, FINE, BRIDGE_DIP, bridgeSpans, boxOf } = vm.runInThisContext('({ Piste, RUN_DEG, degToGrade, FINE, BRIDGE_DIP, bridgeSpans, boxOf })');
   for (const [name, colours] of [['L1', [0, 1, 2]], ['L11', [0, 1]], ['L8', [0]]]) for (const d of colours) {
@@ -469,11 +532,11 @@ test("in the stations the rope drops away from the open grips: to a lower bullwh
     }
   }
 });
-test('a mid-station on a slope keeps its carriers out of the snow, and pylons from older saves are fitted to it', () => {
+const midOnSlope = (types) => {
   const { Lifts } = vm.runInThisContext('({ Lifts })');
   const save = sample().save; save.lifts = []; save.runs = [];
   let high = 0;
-  for (const type of ['gondola', 'chair6', 'funitel', 'gondola3s', 'tram', 'tramGroup']) {
+  for (const type of types) {
     boot(save); Game.money = 1e9;
     const base = Net.nodes.find((n) => n.base);
     for (let a = 0, n = 0; a < 6.28 && n < 5; a += 0.4) {
@@ -490,9 +553,15 @@ test('a mid-station on a slope keeps its carriers out of the snow, and pylons fr
       Net.remove(l);
     }
   }
-  assert.ok(high > 10, 'one of them was on a slope');
+  assert.ok(high > 10, `one of them was on a slope: ${high}`);
+};
+test('a mid-station on a slope keeps chairs and gondolas out of the snow', () => midOnSlope(['gondola', 'chair6', 'gondola3s']));
+test('a mid-station on a slope keeps funitel and tramway cabins out of the snow', () => midOnSlope(['funitel', 'tram', 'tramGroup']));
 
+test('pylons from older saves are fitted to the hall of a mid-station', () => {
+  const { Lifts } = vm.runInThisContext('({ Lifts })');
   // the player's own pylons, one of them where the longer hall stands now
+  const save = sample().save; save.lifts = []; save.runs = [];
   boot(save); Game.money = 1e9;
   const base = Net.nodes.find((n) => n.base), at = (a) => ({ x: base.x + Math.cos(a) * 1300, z: base.z + Math.sin(a) * 1300 });
   const plan = [...Array(63)].map((_, k) => at(k / 10)).filter((q) => Terrain.inside(q.x, q.z)).map((q) => Net.liftPlan('gondola', { x: base.x, z: base.z, node: base }, q)).find((q) => q.ok);
@@ -809,7 +878,7 @@ test('platters pass every type of Poma curve pylon without touching it, whicheve
       if (!p.ok) continue;
       low = Net.buildLift(p); Lifts.setBend(low, 'gate');
       const q = Net.liftPlan('poma', { x: low.b.x, z: low.b.z, node: low.b }, to(low.b, a + turn));
-      if (q.ok) high = Net.buildLift(q);
+      if (q.ok && q.joinWith) high = Net.buildLift(q);
       if (!high || Lifts.bendRope(high.profileP, high.a, high.T.gauge, false, 1).hold !== steeper) { Net.remove(low); high = null; }
     }
     assert.ok(high && Net.lineOf(low).length === 2, 'a bent line');
@@ -1068,7 +1137,7 @@ test('a run crosses a gorge on a bridge, also after terraforming, a junction, an
 });
 
 const TYPES = vm.runInThisContext('LIFT_TYPES');
-const clampLen = (T) => Math.min(T.maxLen, Math.max(T.minLen, 1300));
+const clampLen = (T) => Math.min(T.maxLen, 1300);
 test('automatic pylons are clearly pushed or pulled by the rope, and pass the inspection', () => {
   boot(sample().save);
   const n = Net.nodes.find((x) => x.base); let leaning = 0;

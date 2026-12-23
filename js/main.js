@@ -460,7 +460,7 @@ const App = {
     const ringGeo = new THREE.RingGeometry(14, 20, 32).rotateX(-Math.PI / 2);
     this.cursor = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
     this.cursor.renderOrder = 10; scene.add(this.cursor);
-    this.snapRing = new THREE.Mesh(new THREE.RingGeometry(SNAP - 8, SNAP, 40).rotateX(-Math.PI / 2),
+    this.snapRing = new THREE.Mesh(new THREE.RingGeometry(SNAP - 5, SNAP, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x3dff9a, depthTest: false, transparent: true, opacity: 0.8 }));
     this.snapRing.renderOrder = 10; scene.add(this.snapRing);
     this.joinRing = new THREE.Mesh(new THREE.RingGeometry(RUN_WIDTH / 2 + 2, RUN_WIDTH / 2 + 9, 40).rotateX(-Math.PI / 2),
@@ -474,8 +474,7 @@ const App = {
       new THREE.MeshBasicMaterial({ color: 0xffc94d, depthTest: false, transparent: true, opacity: 0.9 }));
     this.brushRing.scale.setScalar(this.brush); this.brushRing.renderOrder = 10; this.brushRing.visible = false;
     scene.add(this.brushRing);
-    this.steepPos = { x: 0, y: 0, z: 0 };
-    this.steepLabel = Labels.add('', 'steep', this.steepPos); this.steepLabel.show(false);
+    this.steepTags = []; this.steepBand = null;
 
     this.bindInput();
     this.bindLiftPanel();
@@ -770,6 +769,9 @@ const App = {
     return null;
   },
 
+  // how near (m) an end must come to something to join it: a finger's or a pointer's width on the screen, SNAP at most
+  snapR(p) { return clamp(((this.touch ? 28 : 14) * 2 * Math.tan(this.camera.fov * Math.PI / 360) * this.camera.position.distanceTo(p)) / innerHeight, 8, SNAP); },
+
   updateHover() {
     if (!this.camera) return;
     const hit = this.pickTerrain();
@@ -777,8 +779,8 @@ const App = {
     this.hover = null; this.snapRing.visible = false; this.joinRing.visible = false; this.cursor.visible = !!hit;
     $('#tooltip').hidden = true;
     if (hit) {
-      const node = building ? Net.nearestNode(hit.x, hit.z, SNAP, st && st.own) : null;
-      const junction = building && !node ? Net.nearestRunPoint(hit.x, hit.z, undefined, this.draft.edit) : null;
+      const R = this.snapR(hit), node = building ? Net.nodeAt(hit.x, hit.z, R, st && st.own) : null;
+      const junction = building && !node ? Net.nearestRunPoint(hit.x, hit.z, R, this.draft.edit, true) : null;
       this.hover = node ? { x: node.x, z: node.z, y: node.y, node }
         : junction ? { x: junction.x, z: junction.z, y: junction.y, junction } : hit;
       this.cursor.position.set(hit.x, hit.y + 3, hit.z);
@@ -1071,10 +1073,10 @@ const App = {
   // the points from the end of the line so far to `h`
   legTo(h) {
     const P = this.draft.pts, last = P[P.length - 1], before = P[P.length - 2];
-    if (!last || flatDist(last, h) < 12) return null;
+    if (!last || flatDist(last, h) < 5) return null;
     if (!this.lay.find || (this.stroke && this.stroke.from != null)) return { pts: [{ ...h }], found: true };    // drawn by hand
     const way = Piste.route({ x: last.x, z: last.z, dir: before && { x: last.x - before.x, z: last.z - before.z } }, h, degToGrade(RUN_DEG[this.lay.diff]), this.draft.edit);
-    if (!way) return { pts: [{ ...h }], found: false };
+    if (!way) return { pts: [{ ...h }], found: flatDist(last, h) < 60 };            // (over a few metres there is no way to look for)
     way[way.length - 1] = { ...h };
     return { pts: way, found: true };
   },
@@ -1146,9 +1148,8 @@ const App = {
     if (P && P.dense) {
       this.showGround(P.ew ? new Map(P.ew.ks.map((k, n) => [k, P.ew.dhs[n]])) : new Map(), P.felled || [], P.ew && P.ew.fine);
       this.preview = Piste.skin(P.dense, P.width, P.colors, Net.fieldsNear(boxOf(P.dense, 40), d.edit), 'draft'); this.scene.add(this.preview);
-      const sp = P.dense[P.steepAt];
-      Object.assign(this.steepPos, { x: sp.x, y: sp.y + 30, z: sp.z });
-      this.steepLabel.set(`steepest ${Math.round(P.maxG * 100)}%`); this.steepLabel.show(P.maxG > 0.05);
+      P.over = tooSteep(P.dense, L.diff).map((s) => ({ g: s.g, p: P.dense[s.at] }));
+      if (P.over.length) this.signSteep(P.over, L.diff); else if (P.maxG > 0.05) this.signSteep([{ g: P.maxG, p: P.dense[P.steepAt] }]);
     } else this.showGround(null);
     if (d.done) {
       this.handles = new THREE.Group();
@@ -1173,7 +1174,17 @@ const App = {
   clearDraft() {
     if (this.preview) { this.scene.remove(this.preview); this.preview.geometry.dispose(); this.preview = null; }
     if (this.handles) { this.scene.remove(this.handles); this.handles = null; }
-    if (this.steepLabel) this.steepLabel.show(false);
+    this.clearSteep();
+  },
+  // signs over steep places on the mountain, { g, p } each; diff: the colour they are too steep for (without: only how steep it is)
+  signSteep(spots, diff = null) {
+    spots.slice(0, 8).forEach(({ g, p }, k) => this.steepTags.push(Labels.add(diff == null ? `steepest ${Math.round(g * 100)}%`
+      : `▲ ${Math.round(g * 100)}%${k ? '' : ` · too steep for ${DIFF[diff].name.toLowerCase()}`}`, `steep at${diff == null ? ' fine' : ''}`, { x: p.x, y: p.y + 4, z: p.z })));
+  },
+  clearSteep() {
+    for (const t of this.steepTags) t.remove();
+    this.steepTags = [];
+    if (this.steepBand) { this.scene.remove(this.steepBand); for (const m of this.steepBand.children) m.geometry.dispose(); this.steepBand = null; }
   },
   clearRun() {
     clearTimeout(this.runTimer); this.runTimer = null; this.runKey = null;
@@ -1215,7 +1226,7 @@ const App = {
   runHint(h) {
     const d = this.draft, P = d.plan;
     if (!d.pts.length) return h && h.junction ? `Click to <b>branch off ${h.junction.run.name}</b> here` : '<b>Click where the piste starts</b>: the top of a lift, or any piste to branch off it.';
-    const what = P && P.dense ? ` · <b>${DIFF[P.diff].name}</b>, ${fmt(P.len)} m, <b>${money(P.cost)}</b>` : '', no = P && P.msg ? ` <span class="neg">${P.msg}</span>` : '';
+    const what = P && P.dense ? ` · <b>${DIFF[P.diff].name}</b>, ${fmt(P.len)} m, <b>${money(P.cost)}</b>` : '', no = P && P.msg ? ` <span class="neg">${P.msg}</span>` : P && P.over && P.over.length ? ` <span class="warn">▲ Too steep for ${DIFF[this.lay.diff].name.toLowerCase()} in ${P.over.length > 1 ? `${P.over.length} places` : 'one place'}.</span>` : '';
     if (d.done) {
       const [from, to] = [d.pts[0], d.pts[d.pts.length - 1]].map((p) => Net.joinedTo(p, d.edit)), at = (s) => (s ? `<b>${s}</b>` : '<span class="warn">⚠ nothing</span>');
       return `From ${at(from)} to ${at(to)}. Drag an <b>end</b> to another lift, lodge or piste, a <b>white point</b> to change the line, or the line itself to add one. Right-click removes a point.${no}`;
@@ -1229,11 +1240,14 @@ const App = {
     $('#ro-result').hidden = !on;
     if (!on) return;
     this.profile($('#ro-profile'), P.dense, P.was || P.dense.map((p) => Terrain.height(p.x, p.z)));
+    const L = this.lay, e = this.draft.edit, rest = e ? Math.max(0, ...Net.runs.filter((x) => x !== e && x.piste === e.piste && !x.planned === !e.planned).map((x) => steepest(x.dense))) : 0;
+    const steep = (P.over && P.over.length ? `<p class="small warn">⚠ Too steep for ${DIFF[L.diff].name.toLowerCase()} in ${P.over.length > 1 ? `${P.over.length} places` : 'one place'}, ▲ on the mountain: up to ${Math.round(P.over[0].g * 100)}%, and ${DIFF[L.diff].name.toLowerCase()} is ${RATE_MAX[L.diff]}% at most.${P.gradeDeg ? '' : ' “Shape the ground” evens that out.'}</p>` : '') +
+      (rating(rest) > P.diff ? `<p class="small warn">⚠ Another part of ${e.name} is steeper (${Math.round(rest * 100)}%), so all of it stays ${DIFF[rating(rest)].name.toLowerCase()}.</p>` : '');
     const lean = !P.gradeDeg && P.cross > 0.3 ? `<p class="small warn">⚠ It leans ${Math.round(P.cross * 100)}% sideways across the hill, which skiers dislike. “Shape the ground” evens it out.</p>` : '';
     $('#ro-stats').innerHTML = row('Colour', `${DIFF[P.diff].name}, up to ${Math.round(P.maxG * 100)}% steep`) + row('Length / drop', `${fmt(P.len)} m / ${fmt(P.drop)} m`) +
       (P.volume >= 1 ? row('Digging', `${fmt(P.volume)} m³ · ${money(P.earthCost)}`) : '') + (P.trees ? row('Trees to fell', `${P.trees} · ${money(P.trees * TREE_COST)}`) : '') +
       (P.bridges && P.bridges.length ? row(P.bridges.length > 1 ? 'Bridges' : 'Bridge', `${P.bridges.map((m) => `${Math.round(m)} m`).join(' + ')} · ${money(P.bridgeCost)}`) : '') +
-      lean + (P.msg ? `<p class="small danger">${P.msg}</p>` : '');
+      steep + lean + (P.msg ? `<p class="small danger">${P.msg}</p>` : '');
     $('#ro-build').textContent = this.draft.done ? this.buildLabel() : 'End it here'; $('#ro-build').disabled = this.draft.done && !P.ok;
     $('#ro-clear').textContent = this.draft.edit ? 'Leave it as it was' : 'Start again';
   },
@@ -1247,9 +1261,9 @@ const App = {
     const X = (i) => (s[i] / L) * W, Y = (y) => bottom - ((y - lo) / (hi - lo)) * (bottom - top), n = dense.length, at = (i, y) => `${X(i).toFixed(1)},${Y(y).toFixed(1)}`;
     const all = dense.map((_, i) => i), hill = all.map((i) => at(i, was[i])).join(' ');
     const between = (f) => `${all.map((i) => at(i, f(was[i], dense[i].y))).join(' ')} ${[...all].reverse().map((i) => at(i, dense[i].y)).join(' ')}`;
-    const steep = (i) => { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3); return (dense[a].y - dense[b].y) / (s[b] - s[a] || 1); };
+    const steep = steepness(dense);
     const lines = [];
-    for (let i = 1; i < n; i++) { const c = '#' + GRADE_COLORS[gradeClass(steep(i))].toString(16).padStart(6, '0'), l = lines[lines.length - 1]; if (l && l.c === c) l.p += ' ' + at(i, dense[i].y); else lines.push({ c, p: at(i - 1, dense[i - 1].y) + ' ' + at(i, dense[i].y) }); }
+    for (let i = 1; i < n; i++) { const c = '#' + gradeColor(steep[i]).toString(16).padStart(6, '0'), l = lines[lines.length - 1]; if (l && l.c === c) l.p += ' ' + at(i, dense[i].y); else lines.push({ c, p: at(i - 1, dense[i - 1].y) + ' ' + at(i, dense[i].y) }); }
     const dug = dense.some((p, i) => !p.deck && Math.abs(was[i] - p.y) > 1), m = (v) => `${fmt(Terrain.elev(v))} m`;
     const rest = `<span>${dug ? '<i class="key" style="background:#d9772b;margin-left:0"></i>dug away<i class="key" style="background:#2a9d8f"></i>filled up' : 'Seen from the side'}</span><span>${fmt(L)} m</span>`;
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Profile of the piste from ${m(dense[0].y)} down to ${m(dense[n - 1].y)} over ${fmt(L)} m">
@@ -1264,7 +1278,7 @@ const App = {
       const r = svg.getBoundingClientRect(), to = clamp((e.clientX - r.left) / r.width, 0, 1) * L; let i = s.findIndex((v) => v >= to); if (i < 0) i = n - 1;
       const p = dense[i], d = p.y - was[i];
       here.setAttribute('x1', X(i)); here.setAttribute('x2', X(i)); here.setAttribute('visibility', 'visible');
-      read.innerHTML = `<span><b>${Math.round(steep(i) * 100)}%</b> steep at ${m(p.y)}</span><span>${p.deck ? 'bridge' : Math.abs(d) > 0.5 ? `${Math.abs(d).toFixed(1)} m ${d < 0 ? 'dug away' : 'filled up'}` : `after ${fmt(s[i])} m`}</span>`;
+      read.innerHTML = `<span><b>${Math.round(steep[i] * 100)}%</b> steep at ${m(p.y)}</span><span>${p.deck ? 'bridge' : Math.abs(d) > 0.5 ? `${Math.abs(d).toFixed(1)} m ${d < 0 ? 'dug away' : 'filled up'}` : `after ${fmt(s[i])} m`}</span>`;
       this.cursor.visible = true; this.cursor.position.set(p.x, p.y + 3, p.z);
     };
     svg.onpointerleave = () => { here.setAttribute('visibility', 'hidden'); read.innerHTML = rest; };
@@ -1282,7 +1296,7 @@ const App = {
     this.profile($('#rp-profile'), r.dense, r.dense.map((p) => p.y));
     this.refreshRunPanel();
   },
-  closeRunPanel() { this.panelRun = null; $('#run-panel').hidden = true; },
+  closeRunPanel() { this.panelRun = null; $('#run-panel').hidden = true; this.steepKey = null; this.clearSteep(); },
   refreshRunPanel() {
     const r = this.panelRun, row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
     if (!Net.runs.includes(r)) return this.closeRunPanel();                     // removed, split or joined up meanwhile
@@ -1292,6 +1306,23 @@ const App = {
       (r.cross > 0.3 ? row('Leans sideways', `<span class="neg">${Math.round(r.cross * 100)}%, skiers dislike it</span>`) : '') +
       (r.planned ? row('To build it', `about ${money(Net.planCost(r).total)}`) : row('Skiers on it', `${on}${crowd > 6 ? ' <span class="neg">· crowded, make it wider</span>' : ''}`));
     $('#rp-remove').textContent = r.planned ? 'Delete this plan' : `Remove · ${money(r.cost / 2)} back`;
+    const key = [r.id, r.diff, Net.version, Terrain.version].join();
+    if (key !== this.steepKey) { this.steepKey = key; this.markSteep(r); }
+  },
+  // why the run in the panel is not the next easier colour: those stretches painted and signed on the mountain, and listed to fly to
+  markSteep(r) {
+    const spots = Net.steepSpots(r), box = $('#rp-steep');
+    this.clearSteep(); box.hidden = !spots.length;
+    if (!spots.length) return;
+    this.steepBand = new THREE.Group(); this.scene.add(this.steepBand);
+    for (const s of spots) this.steepBand.add(Piste.skin(s.pts, r.width, DIFF[rating(s.g)].color, [], 'draft'));
+    this.signSteep(spots, r.diff - 1);
+    box.innerHTML = `<p class="small">${DIFF[r.diff].name}, not ${DIFF[r.diff - 1].name.toLowerCase()}: over ${RATE_MAX[r.diff - 1]}% steep in ${spots.length > 1 ? `${spots.length} places` : 'one place'}, marked on the mountain</p>` +
+      spots.slice(0, 6).map((s, k) => `<button data-steep="${k}" aria-label="Show this place">▲ ${Math.round(s.g * 100)}% · ${fmt(s.len)} m${s.here ? '' : ', another part'}</button>`).join('');
+    for (const b of box.querySelectorAll('button')) b.onclick = () => {
+      const { p } = spots[b.dataset.steep], c = this.camera.position, d = flatDist(c, p) || 1, on = innerWidth <= 760 ? 40 : 0;      // (on a phone the panel lies over the middle: the place goes below it)
+      this.flyTo({ x: p.x + ((p.x - c.x) / d) * on, y: p.y, z: p.z + ((p.z - c.z) / d) * on }, 260);
+    };
   },
   // lay a finished run anew: the same tool, starting from the line it has
   editRun(r) {
@@ -1611,7 +1642,7 @@ const App = {
   putPoint(k, h) {
     const d = this.draft, node = d.pts[k].node, at = { x: h.x, z: h.z, node }, secs = Net.lineOf(d.l);
     if (k && k < d.pts.length - 1) return at;
-    const near = Net.nearestNode(h.x, h.z, 25), run = !near && Net.nearestRunPoint(h.x, h.z, 25);
+    const R = this.snapR(h), near = Net.nearestNode(h.x, h.z, R), run = !near && Net.nearestRunPoint(h.x, h.z, R, null, true);
     if (near === node) return Net.ownSpot(node, secs) ? at : { x: node.x, z: node.z, node };           // (back where it was)
     if (near && !near.lifts.some((x) => secs.includes(x))) return { x: near.x, z: near.z, node, to: { x: near.x, z: near.z, node: near } };
     return run ? { x: run.x, z: run.z, node, to: { x: run.x, z: run.z, junction: run } } : at;
@@ -1662,12 +1693,8 @@ const App = {
     let t = null;
     this.clearPath();
     if (hit) {
-      let bd = SNAP;
-      for (const o of Net.nodes) {
-        const d = Math.hypot(o.x - hit.x, o.z - hit.z);
-        if (o !== n && d < bd && !Lifts.bendAt(o)) { bd = d; t = { x: o.x, z: o.z, y: o.y, node: o }; }
-      }
-      const j = !t && Net.nearestRunPoint(hit.x, hit.z);
+      const R = this.snapR(hit), o = Net.nodeAt(hit.x, hit.z, R, n), j = !o && Net.nearestRunPoint(hit.x, hit.z, R, null, true);
+      if (o) t = { x: o.x, z: o.z, y: o.y, node: o };
       if (j) t = { x: j.x, z: j.z, y: j.y, junction: j };
     }
     m.plan = hit ? Net.footpathPlanAt(n, t) : null;

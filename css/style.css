@@ -133,6 +133,9 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .label.steep { background: #ffc94d; color: #1b2430; font-size: 11px; white-space: normal; width: max-content; max-width: 210px; text-align: center; }
 .label.steep.fine { background: rgba(20,28,40,.8); color: #fff; }
 .label.steep.bad { background: #e0393e; color: #fff; }
+.label.steep.at { font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.label.steep.at::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #ffc94d; }   /* (it points at the place) */
+.label.steep.fine::after { border-top-color: rgba(20,28,40,.8); }
 
 /* ---------- lift picker / lift panel ---------- */
 .side-panel { position: fixed; right: 10px; top: var(--top); width: 300px; max-height: calc(100vh - var(--top) - 10px); overflow-y: auto;
@@ -169,6 +172,9 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .danger-btn.confirm { background: #c62f2f; color: #fff; }
 
 /* ---------- run grading ---------- */
+#rp-steep:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+#rp-steep p { width: 100%; margin: 0; }
+#rp-steep button { border: 1px solid #e0b33c; background: #fff6dc; color: #1b2430; border-radius: 8px; padding: 6px 9px; font-size: 12.5px; font-weight: 600; }
 .presets { display: flex; gap: 6px; margin-top: 8px; }
 .presets button { flex: 1; border: 1px solid #cfd8e3; background: #fff; border-radius: 8px; padding: 6px 4px; font-size: 12.5px; }
 .presets button.active { border-color: #1f6feb; background: #eef4ff; font-weight: 700; }

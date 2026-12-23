@@ -69,7 +69,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 - It snows on screen when it snows, and the sky and haze follow the weather.
 
 ## How to play
-1. **Lift**: pick a type, then click the bottom station and the top. The list folds away once you have picked; a click on its title opens it again. The ends snap to lodges (⌂) and to run ends. Towers are placed automatically wherever the rope would touch the snow, or would hang too high above it for chairs, and each tower costs money.
+1. **Lift**: pick a type, then click the bottom station and the top. The list folds away once you have picked; a click on its title opens it again. An end joins the lodge (⌂), station or run end it is put on or beside (a finger's width on the screen, 25 m at most). A line may be as short and as flat as you like, as long as its two stations don't stand in each other. Towers are placed automatically wherever the rope would touch the snow, or would hang too high above it for chairs, and each tower costs money.
 
    | Type | Capacity | Speed | Notes |
    |---|---|---|---|
@@ -107,7 +107,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
    **No overlapping buildings:** if a new station would overlap a lodge or another station, it is placed on the nearest free ground beside it (sideways first) and joined to the original spot by a footpath. Skiers walk the footpath freely, so lifts and runs at either end are all reachable.
 
    **Moving a lift:** press **⇄ Move this lift** in its panel. The whole line then becomes a draft you can change in any order, while the lift stays as it is:
-   - **drag a white point** to move a station; within 25 m of a piste, a lodge or another station it joins that, otherwise a footpath (up to 220 m) joins it to where it was;
+   - **drag a white point** to move a station; put on a piste, a lodge or another station (or beside it, 25 m away at most) it joins that, otherwise a footpath (up to 220 m) joins it to where it was;
    - **drag ✥** to move the whole lift;
    - **↶ Undo** takes back the last change, and **Move it** builds the line as drafted. Esc or *Cancel* leaves the lift as it was.
 
@@ -229,6 +229,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
    Click a run in View mode for its profile, length, steepness and skiers. **Change line, ends, width, colour** lays it anew. Drag its start or end onto another lift, a lodge or another piste to join it there, and the game finds the way; a green end is joined to something, an orange one to nothing yet. You pay only for what is added and the digging.
    **Connecting pistes:** start a run in the middle of an existing piste to *branch off*, or end it on another piste to *join* it (a shortcut or merge). A cyan ring shows where it will connect. The piste is split there, keeping its number, and skiers choose which way to go at the junction. Lift stations can be placed on a piste the same way.
    Difficulty comes from the steepest 50 m of the run: Blue ≤ 25 %, Red ≤ 40 %, Black > 40 %.
+   **Why is it red?** The panel of a red or black run lists every place that is too steep for the next easier colour, and they are painted and marked ▲ on the mountain; press one to go there. "Another part" means the place lies beyond a junction: a piste has one colour from top to bottom. While you draw or change a run, the same marks show where it is too steep for the colour you picked.
 3. Skiers arrive at lodges and buy a day pass (€38):
    - Beginners ski only blue runs.
    - Intermediates ski blue and red runs.

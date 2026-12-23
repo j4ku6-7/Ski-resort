@@ -5,7 +5,7 @@ const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0)
 const TIME_SCALE = 30;                 // world seconds per real second at 1x
 const TRAM_ACCEL = 0.8;                // m/s², a tramway's cabins starting and braking
 const DAY_START = 8.5 * 3600, LAST_ARRIVAL = 14.5 * 3600, DAY_END = 16.5 * 3600;
-const SNAP = 70, WALK = 220 /* the longest footpath, m */, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
+const SNAP = 25 /* how near an end must come to something to join it, m at most */, WALK = 220 /* the longest footpath, m */, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
 const FIXED_OP = 3000;                 // lodges, staff, ticket office per day
 const TREE_COST = 150;                 // felling + hauling one tree
 const EARTH_COST = 0.5;                // € per m³ of cut-and-fill
@@ -147,19 +147,34 @@ function smoothLine(points, step = 8) {
   return out;
 }
 
-// The steepest 48 m of a run (rise/run), and the colour that makes it: blue up to 25 %, red up to 40 %, black beyond.
-function steepest(dense) {
-  const s = [0];
-  for (let i = 1; i < dense.length; i++) s.push(s[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
-  let maxG = 0, j = 0;
-  for (let i = 0; i < dense.length; i++) {
-    while (j < dense.length - 1 && s[j] - s[i] < 48) j++;
-    if (s[j] - s[i] < 20) break;
-    maxG = Math.max(maxG, (dense[i].y - dense[j].y) / (s[j] - s[i]));
+// How steep a line is at each of its points (rise/run) as its colour counts it: the steepest 48 m through there. Less than 0 where it climbs.
+function steepness(dense) {
+  const n = dense.length, s = [0], out = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
+  for (let i = 0, j = 0; i < n; i++) {
+    while (j < n - 1 && s[j] - s[i] < 48) j++;
+    if (i && s[j] - s[i] < 20) break;                            // (the bottom end; a line shorter than that counts as a whole)
+    const g = (dense[i].y - dense[j].y) / (s[j] - s[i] || 1);
+    for (let k = i; k <= j; k++) out[k] = Math.max(out[k], g);
   }
-  return maxG;
+  return out.map((g, i) => { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3), up = (dense[b].y - dense[a].y) / (s[b] - s[a] || 1); return up > 0.06 ? -up : g; });
 }
-function rating(maxG) { const pct = Math.round(maxG * 100); return pct <= 25 ? 0 : pct <= 40 ? 1 : 2; }
+const steepest = (dense) => Math.max(0, ...steepness(dense));
+const RATE_MAX = [25, 40];               // % steepest a blue and a red run may be; black beyond
+function rating(g) { const pct = Math.round(g * 100); return pct <= RATE_MAX[0] ? 0 : pct <= RATE_MAX[1] ? 1 : 2; }
+// What makes a line harder than a colour: its stretches too steep for that, the steepest first, { from, to, at: its steepest place, g: how steep that is }
+function tooSteep(dense, diff) {
+  const parts = [];
+  let p = null;
+  steepness(dense).forEach((g, i) => {
+    if (rating(g) <= diff) { p = null; return; }
+    if (!p) parts.push(p = { from: i, g: 0 });
+    p.to = i;
+    if (g > p.g) { p.g = g; p.a = i; }
+    if (g === p.g) p.at = (p.a + i) >> 1;
+  });
+  return parts.sort((a, b) => b.g - a.g);
+}
 
 // the box round a line, m metres clear of it
 function boxOf(dense, m) {
@@ -410,11 +425,12 @@ function traceFreeride(from, to) {
 const atCurve = (l) => !!(l.T.bends && Lifts.partnerBelow(l));
 // the section its riders go on with at the top of this one, round a curve pylon
 const roundBend = (l) => { const up = l.T.bends && !l.planned && Lifts.partnerAbove(l); return up && !up.planned ? up : null; };
+const CRAMPED = 'Too short: its two stations would stand in each other';
 const degToGrade = (d) => Math.tan((d * Math.PI) / 180);
 const gradeToDeg = (g) => (Math.atan(g) * 180) / Math.PI;
 
 const GRADE_COLORS = [0x2f7de1, 0xe0393e, 0x18181c, 0xc04dff, 0xffa31a]; // blue, red, black, too steep, uphill
-function gradeClass(g) { return g < -0.06 ? 4 : g <= 0.25 ? 0 : g <= 0.4 ? 1 : g <= 0.9 ? 2 : 3; }
+const gradeColor = (g) => GRADE_COLORS[g < -0.06 ? 4 : g > 0.9 ? 3 : rating(g)];
 
 // ---------- shared geometry / materials ----------
 const GEO = {}, MAT = {};
@@ -545,6 +561,12 @@ const Net = {
     return best;
   },
 
+  // the lodge, station or run end a pointer at (x, z) means: the nearest within r m, or the one whose building it is on
+  nodeAt(x, z, r, except = null) {
+    const on = (f) => Math.abs((x - f.cx) * f.ux + (z - f.cz) * f.uz) <= f.hl && Math.abs((z - f.cz) * f.ux - (x - f.cx) * f.uz) <= f.hw;
+    return this.nearestNode(x, z, r, except) || (this.footprints().find((f) => f.node !== except && !Lifts.bendAt(f.node) && on(f)) || { node: null }).node;
+  },
+
   addNode(x, z, opts = {}) {
     const n = Object.assign({ id: this.seq.node++, x, z, y: Terrain.height(x, z), base: false, name: null, lifts: [], runs: [], links: [] }, opts);
     n.vis = makeNodeVisual(n); this.group.add(n.vis);
@@ -637,9 +659,8 @@ const Net = {
     const aName = (/^[aeiou8]/i.test(T.name) ? 'An ' : 'A ') + T.name.toLowerCase();
     let msg = null;
     if (a.node && a.node === b.node) msg = 'Both ends are on the same spot';
-    else if (hl < ((section || (joinWith && T.bends)) ? 40 : T.minLen)) msg = `Too short. ${aName} needs at least ${T.minLen} m${T.bends ? ' (40 m beyond a bend)' : ''}`;
+    else if (!section && this.cramped(T, a, b, !joinWith || joinWith.b !== a.node, !joinWith || joinWith.a !== b.node)) msg = CRAMPED;
     else if (len > T.maxLen) msg = `Too long. ${aName} can be at most ${fmt(T.maxLen)} m`;
-    else if (vert < ((section || (joinWith && T.bends)) ? 2 : T.minVert)) msg = `${aName} needs at least ${T.minVert} m of climb`;
     else if (T.single && Lifts.inspect(T, P, a).issues.length) msg = `${aName} has no pylons, and in one free span its cabin would hit the ground here. Pick a line over a valley or up to a steep peak`;
     else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
@@ -663,6 +684,7 @@ const Net = {
     return [first ? Lifts.stationFootprint(T, a, ux, uz, true) : Lifts.junctionFootprint(T, a, ux, uz, false),
       last ? Lifts.stationFootprint(T, b, ux, uz, false) : Lifts.junctionFootprint(T, b, ux, uz, true)];
   },
+  cramped(T, a, b, first, last) { return a.x === b.x && a.z === b.z || Lifts.overlaps(...this.sitesAt(T, a, b, first, last), 0); },
   // Cut the trees where a lift's stations stand: a station is wider than the strip along the rope, and longer.
   clearSites(l) {
     for (const f of this.sites(l)) Terrain.cutTrees(Terrain.treesNear([{ x: f.cx, z: f.cz }], Math.hypot(f.hl, f.hw) + 3).filter((i) => {
@@ -679,11 +701,11 @@ const Net = {
   // Buildings already standing: lodges and every lift station (planned ones too).
   footprints(except = []) {
     const out = [];
-    for (const n of this.nodes) if (n.base) out.push(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13, hw: 13 } : Lifts.lodgeFootprint(n));
-    for (const n of this.nodes) if (n.food) out.push(this.foodFootprint(n));
+    for (const n of this.nodes) if (n.base) out.push({ ...(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13, hw: 13 } : Lifts.lodgeFootprint(n)), node: n });
+    for (const n of this.nodes) if (n.food) out.push({ ...this.foodFootprint(n), node: n });
     for (const l of this.lifts) {
       if (except.includes(l)) continue;
-      out.push(...this.sites(l));
+      this.sites(l).forEach((f, k) => out.push({ ...f, node: k ? l.b : l.a }));
     }
     return out;
   },
@@ -906,11 +928,10 @@ const Net = {
       dirs[i] = { x: (B.x - A.x) / (d || 1), z: (B.z - A.z) / (d || 1) };
       if (i && (turns[i] = Math.acos(clamp(dirs[i - 1].x * dirs[i].x + dirs[i - 1].z * dirs[i].z, -1, 1)) * 180 / Math.PI) > max) bad.push({ k: i, msg: `Turns ${Math.ceil(turns[i])}° (max ${max}°)` });
       if (!Terrain.inside(A.x, A.z) || !Terrain.inside(B.x, B.z)) { bad.push({ leg: i, msg: 'Outside the map' }); continue; }
-      if (d < 10) { bad.push({ leg: i, msg: 'Too short' }); continue; }
+      if (this.cramped(T, A, B, !i, i === n - 1)) { bad.push({ leg: i, msg: CRAMPED }); continue; }
       const q = legs[i] = leg(A, B, n > 1);
-      if (up(A, B) < 2) bad.push({ leg: i, msg: `The ${name(i + 1)} must be higher than the ${name(i)}` });
+      if (up(A, B) < 0) bad.push({ leg: i, msg: `The ${name(i + 1)} must not be lower than the ${name(i)}` });
       else if (!q.ok) bad.push({ leg: i, msg: q.msg });
-      else if (!T.bends && n > 1 && d < 150) bad.push({ leg: i, msg: 'A station needs at least 150 m of line on both sides' });
       if (q.steep) warn.push({ leg: i, msg: `${Math.round(q.grade * 100)}% steep in places (max ${Math.round(T.maxGrade * 100)}%)` });
       if (!A.moved && !B.moved && src[i].a === A.node && src[i].b === B.node) continue;         // as it was
       this.sitesAt(T, A, B, !i, i === n - 1).forEach((f, e) => {                  // a station that stays turns with its line: only what it didn't touch before counts
@@ -1149,12 +1170,12 @@ const Net = {
     this.version++;
     return { ok: true };
   },
-  // Unhook a piste from a station: cut it `gap` metres out and drop the stub, so it starts (or ends)
-  // on its own there. Join it somewhere else with a footpath, or extend it.
-  detachRun(r, n, gap = 30) {
+  // Unhook a piste from a station: cut it 30 metres out (a short one after a third) and drop the stub, so it starts
+  // (or ends) on its own there. Join it somewhere else with a footpath, or extend it.
+  detachRun(r, n) {
     if (r.a !== n && r.b !== n) return { ok: false, msg: 'That piste does not start or end here' };
-    const cum = r.path.cum, L = r.path.length;
-    if (L < gap * 2 + 20) return { ok: false, msg: 'That piste is too short to unhook' };
+    const cum = r.path.cum, L = r.path.length, gap = Math.min(30, L / 3);
+    if (cum.length < 3) return { ok: false, msg: 'That piste is too short to unhook. Remove it instead' };
     let i = 1;
     if (r.a === n) { while (i < cum.length - 2 && cum[i] < gap) i++; }
     else { i = cum.length - 2; while (i > 1 && L - cum[i] < gap) i--; }
@@ -1340,9 +1361,9 @@ const Net = {
   midStationPlan(l, s) {
     const T = l.T, hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
     if (!Lifts.canHaveStations(T)) return { ok: false, msg: `${T.name}s can't have intermediate stations` };
-    if (s < 150 || s > hl - 150) return { ok: false, msg: 'A station needs at least 150 m of line on both sides' };
     const x = l.a.x + l.dir.ux * s, z = l.a.z + l.dir.uz * s, y = Terrain.height(x, z);
-    if (y < l.a.y + 8 || y > l.b.y - 8) return { ok: false, msg: 'The station must be higher than the bottom and lower than the top' };
+    if (s <= 0 || s >= hl || this.cramped(T, l.a, { x, z }, !Lifts.partnerBelow(l), false) || this.cramped(T, { x, z }, l.b, false, !Lifts.partnerAbove(l))) return { ok: false, msg: 'Too close to the next station: they would stand in each other' };
+    if (y < l.a.y || y > l.b.y) return { ok: false, msg: 'The station must not be lower than the bottom or higher than the top' };
     const cost = l.planned ? 0 : T.baseCost * 0.45 + 40000;
     if (cost > Game.money) return { ok: false, msg: 'Not enough money', cost };
     return { ok: true, x, z, y, s, cost, raise: Lifts.raise(T, { x, z }, [l.a, l.b]) };
@@ -1548,23 +1569,11 @@ const Net = {
       earth.ew = Terrain.computeEarthwork(runEarthOp(dense, width));
       earth.volume = earth.ew.cut + earth.ew.fill;
     }
-    const hc = [0];
-    for (let i = 1; i < dense.length; i++) hc.push(hc[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
-    const maxG = steepest(dense);
+    const steep = steepness(dense), maxG = Math.max(0, ...steep);
     // skiers coast over small bumps; reject only a sustained climb
     let low = dense[0].y, climb = 0;
     for (const p of dense) { low = Math.min(low, p.y); climb = Math.max(climb, p.y - low); if (p.y < low + 0.01) low = p.y; }
-    // local grade around each point, for the colour-coded preview
-    const colors = dense.map((_, i) => {
-      const a = Math.max(0, i - 3), b = Math.min(dense.length - 1, i + 3), h = hc[b] - hc[a] || 1;
-      return GRADE_COLORS[gradeClass((dense[a].y - dense[b].y) / h)];
-    });
-    let steepAt = 0;
-    for (let i = 0, j = 0, best = -1; i < dense.length; i++) {
-      while (j < dense.length - 1 && hc[j] - hc[i] < 48) j++;
-      const g = hc[j] - hc[i] > 20 ? (dense[i].y - dense[j].y) / (hc[j] - hc[i]) : -1;
-      if (g > best) { best = g; steepAt = (i + j) >> 1; }
-    }
+    const colors = steep.map(gradeColor), steepAt = (steep.indexOf(maxG) + steep.lastIndexOf(maxG)) >> 1;
     // side-hill: how much the piste would lean sideways (worst ~50 m stretch)
     let cross = 0;
     {
@@ -1588,7 +1597,7 @@ const Net = {
     const lay = Math.max(0, len * perM + bridgeCosts - (old ? (old.len * RUN_COST_PER_M * old.width) / RUN_WIDTH + bridgeCost(old.dense) : 0));
     const build = lay + earthCost, cost = build + trees * TREE_COST;
     let msg = null;
-    if (drop < 25) msg = drop < 1 ? 'A run has to go downhill' : `This drops only ${Math.round(drop)} m; a run needs 25 m at least`;
+    if (!(drop > 0)) msg = 'A run has to go downhill';
     else if (climb > 10) msg = `This line climbs ${Math.round(climb)} m uphill — follow the slope down${bridged ? '' : ` (too far or too high on the other side for a bridge of ${BRIDGE_MAX} m)`}`;
     else if (blocked) msg = `${blocked.name} is in the way of the bridge`;
     else if (maxG > 0.9) msg = `Too steep to groom (${Math.round(maxG * 100)}% in places, at most 90%)${earth ? '' : '. Turn on “Shape the ground” or take a gentler line'}`;
@@ -1659,11 +1668,23 @@ const Net = {
     return r;
   },
 
+  // The runs as whole pistes again: what junctions cut apart, [run, the run below it, …] each
+  chains() {
+    const seen = new Set(), next = (r, down) => (down ? r.b : r.a).runs.find((x) => !seen.has(x) && (down ? x.a === r.b : x.b === r.a) && x.piste === r.piste && !x.planned === !r.planned);
+    const out = [];
+    for (const r of this.runs) {
+      if (seen.has(r)) continue;
+      const c = [r]; seen.add(r); out.push(c);
+      for (let x = r; (x = next(x, false)); seen.add(x)) c.unshift(x);
+      for (let x = r; (x = next(x, true)); seen.add(x)) c.push(x);
+    }
+    return out;
+  },
   // Colour every run by the ground it lies on now. All segments of a piste share the colour of its steepest
   // pitch, so nobody starts down a blue that turns black after a junction. Returns the runs that changed.
   rateRuns() {
     const worst = new Map(), key = (r) => r.piste + (r.planned ? ' plan' : ''), changed = [];
-    for (const r of this.runs) worst.set(key(r), Math.max(worst.get(key(r)) || 0, steepest(r.dense)));
+    for (const c of this.chains()) worst.set(key(c[0]), Math.max(worst.get(key(c[0])) || 0, steepest(c.flatMap((r) => r.dense))));
     for (const r of this.runs) {
       r.maxG = worst.get(key(r));
       const diff = rating(r.maxG);
@@ -1672,6 +1693,16 @@ const Net = {
       r.diff = diff; changed.push(r); this.stale.add(r);
     }
     return changed;
+  },
+
+  // Why a run is not the next easier colour: the stretches of its whole piste too steep for that, the steepest first.
+  // pts: the stretch, p: its steepest place, len: m, here: on this very run and not on another part of its piste
+  steepSpots(r) {
+    if (!r.diff) return [];
+    return this.chains().filter((c) => c[0].piste === r.piste && !c[0].planned === !r.planned).flatMap((c) => {
+      const line = c.flatMap((x) => x.dense), of = c.flatMap((x) => x.dense.map(() => x));
+      return tooSteep(line, r.diff - 1).map((t) => { const pts = line.slice(t.from, t.to + 1); return { g: t.g, pts, p: line[t.at], len: new Path(pts).length, here: of[t.at] === r }; });
+    }).sort((a, b) => b.g - a.g);
   },
 
   // after a run's points changed (`line`: where they lie, not only how high)
@@ -1797,15 +1828,16 @@ const Net = {
   },
 
   // Closest point on a piste's centreline, away from its ends (those snap to the end nodes instead).
-  nearestRunPoint(x, z, r = RUN_WIDTH * 0.8, except = null) {
-    let best = null, bd = r;
+  // the point of a piste nearest to a place, within r m; with `on`, anywhere on the piste will do too
+  nearestRunPoint(x, z, r, except = null, on = false) {
+    let best = null, bd = Infinity;
     for (const run of this.runs) {
       if (run === except) continue;
-      const d = run.dense, edge = 40;
+      const d = run.dense, edge = 10, reach = on ? Math.max(r, run.width / 2 + 3) : r;
       for (let i = 1; i < d.length - 1; i++) {
         if (d[i].deck) continue;                       // no junctions on a bridge
         const dd = Math.hypot(d[i].x - x, d[i].z - z);
-        if (dd < bd && run.path.cum[i] > edge && run.path.length - run.path.cum[i] > edge) { bd = dd; best = { run, i, x: d[i].x, z: d[i].z, y: d[i].y }; }
+        if (dd < bd && dd < reach && run.path.cum[i] > edge && run.path.length - run.path.cum[i] > edge) { bd = dd; best = { run, i, x: d[i].x, z: d[i].z, y: d[i].y }; }
       }
     }
     return best;
@@ -2087,9 +2119,12 @@ const Game = {
     if (!l.planned) Terrain.cutTrees(Terrain.treesNear(best.slice(0, 2 * (e.rows + 10)), wide(e.rows + 8) / 2 + 2));
     return (c[key] = { P: best, e, step, base: Lifts.level(l, down ? 'b' : 'a') });
   },
-  // the place d metres back and `off` to the side in queue q; yaw: facing the front
-  queueSpot(q, d, off, out) {
-    const i = Math.min(Math.floor(Math.max(0, d) / q.step), q.P.length - 2), f = Math.max(0, d) / q.step - i, a = q.P[i], b = q.P[i + 1];
+  // the place d metres back and `off` to the side in queue q, out of line by j metres (less on the inside of a bend, where
+  // the rows close up); yaw: facing the front
+  queueSpot(q, d, off, out, j) {
+    const at = (d) => Math.min(Math.floor(Math.max(0, d) / q.step), q.P.length - 2), u = q.P[at(d)], v = q.P[at(d) + 1];
+    d = Math.max(0, d + j * Math.max(0, 1 - (off * (u.dx * v.dz - u.dz * v.dx)) / q.step));
+    const i = at(d), f = d / q.step - i, a = q.P[i], b = q.P[i + 1];
     out.x = a.x + (b.x - a.x) * f - a.dz * off; out.z = a.z + (b.z - a.z) * f + a.dx * off;
     out.y = Math.max(Terrain.height(out.x, out.z), q.base + Lifts.entryY(q.e, d)); out.yaw = Math.atan2(-a.dx, -a.dz);
     return out;
@@ -2774,7 +2809,7 @@ const Game = {
           const hb = Net.hubOf(r.b), junction = !hb.some((h) => h.base || h.lifts.some((x) => !x.planned)) && r.b.runs.some((x) => x.a === r.b && !x.planned);
           const lean = Math.max(0, r.cross - 0.3) * (s.skill === 0 ? 30 : 15);   // tilted side-hill piste
           // enjoyment scales with the vertical skied, so splitting a piste into segments changes nothing
-          const share = clamp(r.drop / 300, 0.25, 1.5);
+          const share = clamp(r.drop / 300, clamp(r.drop / 100, 0, 0.25), 1.5);
           s.happy = clamp(s.happy + (SKILL[s.skill].pref[r.diff] - lean) * share, 0, 100);
           this.note('runs', SKILL[s.skill].pref[r.diff] * share, r.name); this.note('sidehill', -lean * share, r.name);
           s.route = (s.route || '') + r.piste + ',';
@@ -3251,7 +3286,7 @@ const Game = {
           some.sort((a, b) => a.qs - b.qs);                         // they shuffle up as it moves, without changing places in the row
           some.forEach((s, i) => {
             const u = lookOf(s); s.qd = shuffle(s.qd, d, 1.5 * row); s.qs = shuffle(s.qs, (i - (some.length - 1) / 2) * col, 99);
-            const p = this.queueSpot(q, s.qd + ((u * 2.3) % 1 - 0.5) * loose, s.qs + ((u * 5.1) % 1 - 0.5) * 0.8 * loose, QP);
+            const p = this.queueSpot(q, s.qd, s.qs + ((u * 5.1) % 1 - 0.5) * 0.8 * loose, QP, ((u * 2.3) % 1 - 0.5) * loose);
             put(T.enclosed && r < q.e.rows ? 'foot' : 'stand', s, p.x, p.y, p.z, p.yaw + (u - 3.14) * 0.12 * loose);        // skis off before the stairs to a cabin
           });
         }

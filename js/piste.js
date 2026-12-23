@@ -60,7 +60,7 @@ const Piste = {
     const { nx, nz, cell } = Terrain, dist = Math.hypot(to.x - from.x, to.z - from.z);
     const m = dist < 1300 ? 2 : dist < 2600 ? 3 : 4, step = m * cell, pad = 260 + dist * 0.35, feel = this.feel(), taken = this.taken(except);
     const yEnd = Terrain.height(to.x, to.z);
-    if (Terrain.height(from.x, from.z) - yEnd < 3) return null;
+    if (Terrain.height(from.x, from.z) <= yEnd) return null;
     const lo = (a, b) => Math.max(0, Math.floor((Math.min(a, b) - pad) / step)), hi = (a, b, n) => Math.min(Math.floor((n - 1) / m), Math.ceil((Math.max(a, b) + pad) / step));
     const i0 = lo(from.x, to.x), i1 = hi(from.x, to.x, nx), j0 = lo(from.z, to.z), j1 = hi(from.z, to.z, nz), w = i1 - i0 + 1, n = w * (j1 - j0 + 1);
     const cellOf = (p) => (clamp(Math.round(p.z / step), j0, j1) - j0) * w + clamp(Math.round(p.x / step), i0, i1) - i0;

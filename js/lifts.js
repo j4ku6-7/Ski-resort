@@ -26,7 +26,7 @@ const PYLONS = {
 const LIFT_TYPES = {
   carpet: {
     name: 'Magic carpet', windMax: 999, icon: '▭', kind: 'belt', model: null, pylons: [],
-    speed: 0.9, interval: 2.2, seats: 1, minLen: 20, maxLen: 220, minVert: 2, maxGrade: 0.25,
+    speed: 0.9, interval: 2.2, seats: 1, maxLen: 220, maxGrade: 0.25,
     baseCost: 15000, perM: 150, towerCost: 0, opBase: 400, opPerM: 2, cold: 0.5,
     gauge: 0, towerGap: 0, towerH: 0, sag: 0, comfort: 1, station: 0x6d7a88, color: 0x2a2d31,
     desc: 'A conveyor belt for the beginner area. Short and gentle only.',
@@ -34,7 +34,7 @@ const LIFT_TYPES = {
   tbar: {
     name: 'T-bar', windMax: 75, icon: '⊤', kind: 'surface', model: 'tbar', pylons: ['tube', 'portal', 'latticePortal', 'lattice'],
     maxSpan: 150, maxTowerH: 18,
-    speed: 3, interval: 4.5, seats: 2, minLen: 100, maxLen: 3000, minVert: 10, maxGrade: 0.6,
+    speed: 3, interval: 4.5, seats: 2, maxLen: 3000, maxGrade: 0.6,
     baseCost: 30000, perM: 45, towerCost: 3000, opBase: 1200, opPerM: 0.8, cold: 1.2,
     gauge: 4.5, towerGap: 100, towerH: 13, maxClear: 17, sag: 0.008, comfort: -1, beginnerPenalty: 5, station: 0x7c8794, color: 0x9aa3ad,
     desc: 'A cheap surface lift that drags skiers uphill. Beginners hate it, and slopes are limited to 60%.',
@@ -42,14 +42,14 @@ const LIFT_TYPES = {
   poma: {
     name: 'Poma (button lift)', windMax: 70, icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 3000, minVert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 1, maxLen: 3000, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xc0392b,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
   },  poma2: {
     name: 'Dual Poma (twin button lift)', windMax: 70, icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual', 'pomaDip'], dual: true,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 2, minLen: 80, maxLen: 3000, minVert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 2, maxLen: 3000, maxGrade: 0.55,
     baseCost: 42000, perM: 62, towerCost: 4200, opBase: 1700, opPerM: 1.1, cold: 1.2,
     gauge: 3.2, ropes: [0, 4.0], returnRise: 0, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xc0392b,
     desc: 'Two Poma lines side by side on shared pylons: one platter on each, twice the capacity of a single Poma for less than twice the price. The uphill tracks run either side of the masts.',
@@ -58,7 +58,7 @@ const LIFT_TYPES = {
   chair2: {
     name: 'Double chair', windMax: 55, icon: '⑂', kind: 'aerial', model: 'chair2', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
     maxSpan: 300, maxTowerH: 40,
-    speed: 2.3, interval: 5.5, seats: 2, minLen: 150, maxLen: 2200, minVert: 20,
+    speed: 2.3, interval: 5.5, seats: 2, maxLen: 2200,
     baseCost: 40000, perM: 45, towerCost: 6000, opBase: 1500, opPerM: 1.0, cold: 1,
     gauge: 4.6, towerGap: 95, towerH: 17, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x8a96a3, color: 0x9aa3ad,
     desc: 'Fixed-grip double chair. Cheap but slow; long rides get cold.',
@@ -66,7 +66,7 @@ const LIFT_TYPES = {
   chair4: {
     name: 'Detachable quad', windMax: 60, icon: '⑃', kind: 'aerial', model: 'chair4', pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
     maxSpan: 350, maxTowerH: 45,
-    speed: 5, interval: 6, seats: 4, minLen: 150, maxLen: 3000, minVert: 20,
+    speed: 5, interval: 6, seats: 4, maxLen: 3000,
     baseCost: 120000, perM: 70, towerCost: 9000, opBase: 3000, opPerM: 1.6, cold: 1,
     gauge: 6.5, towerGap: 120, towerH: 18, hang: 3.7, maxClear: 50, sag: 0.02, comfort: 1, station: 0x4f6d8f, color: 0x3d6fb6,
     desc: 'High-speed chairs that slow down in the stations. The workhorse lift.',
@@ -74,7 +74,7 @@ const LIFT_TYPES = {
   chair6: {
     name: '6-seat bubble chair', windMax: 70, icon: '⑆', kind: 'aerial', model: 'chair6', bubble: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
     maxSpan: 350, maxTowerH: 45,
-    speed: 5, interval: 5.4, seats: 6, minLen: 150, maxLen: 3200, minVert: 20,
+    speed: 5, interval: 5.4, seats: 6, maxLen: 3200,
     baseCost: 200000, perM: 90, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0.3,
     gauge: 8.5, towerGap: 125, towerH: 19, hang: 3.7, maxClear: 55, sag: 0.02, comfort: 2, station: 0x2f6bb3, color: 0x2b2f35,
     desc: 'High capacity, with weather bubbles and heated seats.',
@@ -82,7 +82,7 @@ const LIFT_TYPES = {
   gondola6: {
     name: '6-person gondola', windMax: 70, icon: '▢', kind: 'aerial', model: 'cabin6', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
     maxSpan: 500, maxTowerH: 60,
-    speed: 5, interval: 9, seats: 6, minLen: 300, maxLen: 5000, minVert: 30,
+    speed: 5, interval: 9, seats: 6, maxLen: 5000,
     baseCost: 190000, perM: 100, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0,
     gauge: 5.5, towerGap: 200, towerH: 20, hang: 4.2, maxClear: 85, sag: 0.025, comfort: 2, station: 0x3c8d5a, color: 0x2e9e5b,
     desc: 'Compact enclosed cabins. A cheaper gondola for medium-length lifts.',
@@ -90,7 +90,7 @@ const LIFT_TYPES = {
   gondola: {
     name: '8-person gondola', windMax: 75, icon: '▣', kind: 'aerial', model: 'gondola', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
     maxSpan: 600, maxTowerH: 65,
-    speed: 6, interval: 10, seats: 8, minLen: 300, maxLen: 6000, minVert: 30,
+    speed: 6, interval: 10, seats: 8, maxLen: 6000,
     baseCost: 250000, perM: 120, towerCost: 15000, opBase: 6000, opPerM: 2.5, cold: 0,
     gauge: 6, towerGap: 220, towerH: 22, hang: 4.45, maxClear: 90, sag: 0.025, comfort: 3, station: 0xb83a32, color: 0xc0392b,
     desc: 'Enclosed cabins for long lifts from the valley. Warm and comfortable.',
@@ -98,7 +98,7 @@ const LIFT_TYPES = {
   gondola10: {
     name: '10-person gondola', windMax: 80, icon: '▤', kind: 'aerial', model: 'cabin10', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
     maxSpan: 650, maxTowerH: 70,
-    speed: 6, interval: 10, seats: 10, minLen: 300, maxLen: 6500, minVert: 30,
+    speed: 6, interval: 10, seats: 10, maxLen: 6500,
     baseCost: 330000, perM: 140, towerCost: 18000, opBase: 7000, opPerM: 2.8, cold: 0,
     gauge: 6.8, towerGap: 230, towerH: 24, hang: 4.7, maxClear: 95, sag: 0.025, comfort: 4, station: 0x24476b, color: 0xf0f0f0,
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
@@ -106,7 +106,7 @@ const LIFT_TYPES = {
   funitel: {
     name: 'Funitel', windMax: 110, icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelQuad', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
-    speed: 7, interval: 18, seats: 24, minLen: 500, maxLen: 4500, minVert: 50,
+    speed: 7, interval: 18, seats: 24, maxLen: 4500,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
     gauge: 9, towerGap: 380, towerH: 30, stationH: 13.5, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
     desc: 'Each cabin hangs between its two ropes, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
@@ -117,7 +117,7 @@ const LIFT_TYPES = {
     // clamped by the grip. On the pylons the track ropes lie in saddles, the haul rope runs on sheaves.
     ropes: [-1.2, 0, 1.2], ropeY: [0, -1.3, 0], haulRope: 1, saddles: true,
     maxSpan: 3000, maxTowerH: 150,
-    speed: 7.5, interval: 24, seats: 32, minLen: 800, maxLen: 8000, minVert: 80,
+    speed: 7.5, interval: 24, seats: 32, maxLen: 8000,
     baseCost: 1500000, perM: 320, towerCost: 220000, opBase: 15000, opPerM: 4.5, cold: 0,
     gauge: 11, towerGap: 1200, towerH: 48, hang: 5.9, maxClear: Infinity, sag: 0.012, comfort: 6, station: 0x1f2f3f, color: 0xd8202a,
     desc: 'Two track ropes per direction carry the cabins, a haul rope pulls them: kilometre-long spans with only a few huge pylons, 32 people per cabin.',
@@ -125,7 +125,7 @@ const LIFT_TYPES = {
   tram: {
     name: 'Aerial tramway', windMax: 90, icon: '⛫', kind: 'tram', model: 'tram', enclosed: true, ropes: [-2, 0, 2], ropeY: [0, -2, 0], haulRope: 1, saddles: true, pylons: ['lattice', 'portal'],
     maxSpan: 3000, maxTowerH: 120,
-    speed: 10, seats: 80, dwell: 90, minLen: 400, maxLen: 5000, minVert: 100,
+    speed: 10, seats: 80, dwell: 90, maxLen: 5000,
     baseCost: 600000, perM: 250, towerCost: 90000, opBase: 9000, opPerM: 3, cold: 0,
     gauge: 10, towerGap: 1400, towerH: 36, hang: 7.7, maxClear: Infinity, sag: 0.035, comfort: 5, station: 0x9a2f2f, color: 0xb3221d,
     cabinHW: 2.1, floorDepth: 8.1, capHint: 400,
@@ -138,7 +138,7 @@ const LIFT_TYPES = {
     name: 'Group tramway', windMax: 80, icon: '⧉', kind: 'tram', model: 'tramGroup', enclosed: true, group: [2, 3], groupGap: 9.5,
     ropes: [0, 0], ropeY: [0, -1.3], haulRope: 1, saddles: true, pylons: ['lattice', 'portal'],
     maxSpan: 2000, maxTowerH: 90,
-    speed: 10, seats: 28, dwell: 70, minLen: 300, maxLen: 4000, minVert: 60,
+    speed: 10, seats: 28, dwell: 70, maxLen: 4000,
     baseCost: 380000, perM: 170, towerCost: 55000, opBase: 6000, opPerM: 2.2, cabinCost: 60000, cold: 0,
     gauge: 6, towerGap: 900, towerH: 28, stationH: 26, hang: 5.9, maxClear: Infinity, sag: 0.03, comfort: 4, station: 0x2d5f8a, color: 0x1f6fb2,
     cabinHW: 1.15, floorDepth: 5.95, capHint: 800,
@@ -151,7 +151,7 @@ const LIFT_TYPES = {
     name: 'Single-cabin tramway', windMax: 70, icon: '▣', kind: 'tram', model: 'tramL', enclosed: true, single: true,
     ropes: [-2, -0.25, 0.25, 2], ropeY: [0, -2, -2, 0], haulRope: 1, saddles: true, pylons: [],
     maxSpan: 3000, maxTowerH: 40,
-    speed: 8, seats: 15, dwell: 90, minLen: 400, maxLen: 3000, minVert: 100,
+    speed: 8, seats: 15, dwell: 90, maxLen: 3000,
     baseCost: 320000, perM: 170, towerCost: 0, opBase: 5000, opPerM: 2, cold: 0,
     gauge: 0, towerGap: 3000, towerH: 24, stationH: 24, hang: 5.8, maxClear: Infinity, sag: 0.035, comfort: 5, station: 0x9a2f2f, color: 0xb3221d,
     cabinHW: 1.1, floorDepth: 5.45, capHint: 90,
