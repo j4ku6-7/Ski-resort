@@ -351,7 +351,7 @@ test('carriers slow down and go round inside the stations, keep apart and never 
     assert.ok(lifts.every(Boolean), type + ': no line found');
     if (mid) assert.equal(Lifts.partnerAbove(lifts[0]), lifts[1], 'the two sections share a mid-station');
     for (const l of lifts) { l.opt.open = true; l.fill = null; }
-    const seat = () => { for (const l of lifts) { while (l.queue.length < 8) l.queue.push({ state: 'queue', skill: 1, happy: 80, done: 0, want: 5 }); Game.stepLift(l, dt); } };
+    const seat = () => { Game.time += dt; for (const l of lifts) { while (l.queue.length < 8) l.queue.push({ state: 'queue', skill: 1, happy: 80, done: 0, want: 5 }); Game.stepLift(l, dt); } };
     const v = Lifts.speed(lifts[0]), mesh = Game.carMeshes[T.model], box = Lifts.carBox(T.model), det = Lifts.detachable(T), counts = new Set();
     for (let k = 0; k < 400; k++) seat();
     let prev = null, slowest = 1e9;
@@ -596,6 +596,32 @@ test('at a tramway mid-station each section has its own berth, level with the pl
       }
     }
   }
+});
+
+test('guests queue up to the gates, clear of buildings and of each other, and nobody jumps', () => {
+  boot(sample().save); Game.money = 1e9; Game.time = 11 * 3600; Game.speed = 1 / 30; Game.paused = false;
+  const lifts = Net.lifts.filter((l) => !l.planned), guest = (l) => ({ state: 'queue', skill: 1, happy: 80, done: 0, want: 5, edge: l }), all = [];
+  for (const l of lifts) { while (l.queue.length < 90) l.queue.push(guest(l)); all.push(...l.queue); }
+  for (let k = 0; k < 30; k++) { Game.time += 1; Game.render(); }
+  for (const l of lifts) {
+    const e = Lifts.way(l), front = l.queue[0], x = l.a.x + l.dir.ux * e.z + l.dir.uz * e.x, z = l.a.z + l.dir.uz * e.z - l.dir.ux * e.x;
+    assert.ok(Math.hypot(front.px - x, front.pz - z) < 2 + e.cols * 1.2, `${l.name}: the front row stands at the way in`);
+    const others = Net.footprints([l]), inside = l.queue.filter((s) => Net.within(others, s.px, s.pz, -2)).length;
+    assert.ok(inside < 5, `${l.name}: ${inside} of 90 in a building`);
+  }
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert.ok(Math.hypot(all[i].px - all[j].px, all[i].pz - all[j].pz) > 0.5, `${all[i].edge.name}/${all[j].edge.name}: one guest in another`);
+  // half a minute at real speed: they shuffle up, step onto the chairs and ride off, each a little further every frame
+  const l = lifts.find((x) => x.type === 'chair2'), was = new Map(), dt = 1 / 60;
+  l.opt.open = true;
+  for (let k = 0; k < 1800; k++) {
+    Game.time += dt; Game.stepLift(l, dt); Game.render();
+    for (const s of all) if (s.edge === l) {
+      const p = [s.px + (s.off ? s.off.x : 0), s.pz + (s.off ? s.off.z : 0)], q = was.get(s);
+      if (q && k > 100) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.8, 'nobody jumps');
+      was.set(s, p);
+    }
+  }
+  assert.ok(l.queue.length < 86 && l.queue.length > 70, 'and the line gets shorter');
 });
 
 test('guests go nowhere they cannot get home from', () => {

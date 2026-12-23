@@ -1372,7 +1372,7 @@ const Lifts = {
       tint: lam(0x1a2230, 'plain', { transparent: true, opacity: 0.84, rough: 0.06, metal: 0.35, env: 1.5 }), solar: lam(0x0d1220, 'solar', { rough: 0.25, metal: 0.3, env: 0.9 }), timber: lam(0xc8995c, 'wood'), bronze: lam(0x4b3a33, 'ribbed', { metal: 0.3 }), shell: lam(0xdfe1e1, 'plain', { rough: 0.4, metal: 0.1 }), clad: lam(0x8b939a, 'ribbed', { metal: 0.35 }), block: lam(0xc4c7c6, 'concrete'), slab: lam(0xaaa59c, 'concrete', { snow: 0.8 }),
       cable: new THREE.LineBasicMaterial({ color: 0x15171a }),
       ropeMesh: metal(0x3a3e44, { rough: 0.6 }), trackRope: metal(0x6b5e52, { rough: 0.6 }), haulRope: metal(0x7d838b),
-      pad: lam(0x1f5fbf, 'plain', { rough: 0.8 }), platter: lam(0xc0392b),
+      pad: lam(0x1f5fbf, 'plain', { rough: 0.8 }), platter: lam(0xc0392b), bank: lam(0xe6ebf0, 'plain', { rough: 0.95, side: THREE.DoubleSide }),
       dusk: lam(0x75878f, 'plain', { rough: 0.5, metal: 0.15 }), slate: lam(0x424c52, 'plain', { rough: 0.5, metal: 0.15 }), orange: lam(0xd8531d, 'plain', { rough: 0.85 }), exit: lam(0x1d8a54, 'plain', { rough: 0.6 }),
       station: {},
     };
@@ -2860,6 +2860,103 @@ const Lifts = {
     return Terrain.height(v.x, v.z) - v.y - 0.3;
   },
 
+  // ---------- how people get into a station ----------
+  // Where the queue for section l stands (top: at its far end, to ride down), in that station's own frame. Metres d along the
+  // queue count from [x, z] towards [dx, dz]: the front row waits at d0, the pass gates stand at `gate`. y: the floor there,
+  // with a snow ramp (chairs), planks (a fixed chair) or a stair leading down from it to the ground, `run` metres long.
+  QUEUE: { row: 3.2, col: 2.1, flat: 3 },             // people are drawn 3x; flat: the landing before a ramp or stair goes down
+  entry(l, top = false) {
+    const T = l.T, g = T.gauge, o = top ? 1 : -1, n = top ? l.b : l.a, { ux, uz } = l.dir, base = this.level(l, top ? 'b' : 'a'), Q = this.QUEUE;
+    const ground = (x, z) => Terrain.height(n.x + ux * z + uz * x, n.z + uz * z - ux * x) - base;
+    const hw = g + Math.max(0, ...(T.ropes || [0]).map(Math.abs)) + 7, other = top ? this.above(l) : this.below(l), chairs = T.kind === 'aerial' && !T.enclosed;
+    let cols = T.enclosed ? Math.min(5, T.seats >> 1) : T.seats, x = 0, z = 0, dx = 0, dz = o, y = 0, pre = 0;
+    while (T.seats % cols) cols--;
+    const fps = T.kind === 'belt' || T.kind === 'surface' ? [] : Net.footprints(Net.lineOf(l)), built = (x, z) => Net.within(fps, n.x + ux * z + uz * x, n.z + uz * z - ux * x, 2);
+    // of a station's two sides, x from its middle: `first`, unless the other has more room in front, or ground nearer the floor
+    const side = (first, x, z, lean) => { const bad = (s) => 20 * [6, 14, 22].filter((d) => built(s * (x + d), z)).length + Math.abs(ground(s * (x + 4), z)); return bad(-first) + lean < bad(first) ? -first : first; };
+    if (T.kind === 'belt') { z = -3.4; pre = 1; }
+    else if (T.kind === 'surface') { x = T.model === 'tbar' ? -g : T.dual ? 0 : -5.5; z = -1.2; pre = 2; }          // beside the wheel, in line with the mat
+    else if (other) {                                      // a mid-station: into the side of its own wing, out of the other one's way
+      const bend = other.dir.ux * uz - other.dir.uz * ux;
+      z = -o * 12; dx = side(bend * o < -0.05 ? 1 : -1, hw, z, 15); dz = 0; x = dx * (T.kind === 'tram' ? g + 14.6 : hw + 0.4);
+      if (T.kind !== 'tram' && T.model !== 'cabin3s' && !['building', 'wedge'].includes(this.coverOf(l))) y = this.deckY(T);
+    } else if (T.kind === 'tram') { x = T.single && !top ? -5.2 : 0; z = o * (T.single ? (top ? 26.2 : 30) : 49.2); }
+    else {
+      const fixed = T.station3d === 'fixed', cover = fixed ? 'classic' : this.coverOf(l), wB = fixed ? 0 : this.hallL(T) - 8 + Math.max(0, g - 2);
+      dx = -1; dz = 0;
+      if (fixed) { x = -g - 2.7; z = -o * 4; y = this.deckY(T); }
+      else if (cover === 'building') { z = o * (wB - 10); dx = side(1, hw, z, 1.5); x = dx * (hw + 3.2); }     // its door
+      else if (cover === 'wedge' || T.model === 'cabin3s') { x = -hw - 4; z = o * (wB - (cover === 'wedge' ? 7.5 : 7)); }                                               // the foot of the stair
+      else { z = o * (chairs ? Math.max(this.turnAt(T), cols * Q.col / 2 + 14.2) : 24); if (!chairs) dx = side(-1, hw, z, 15); x = dx * (hw - (cover === 'classic' ? 0.7 : 0)); y = this.deckY(T); }     // (chairs are boarded on one side only)
+    }
+    // down to the ground, stopping short of the neighbours
+    const e = { x, z, dx, dz, cols, y, pre, run: 0, slope: 0, kind: y && chairs ? (T.station3d === 'fixed' ? 'wood' : 'snow') : 'stair' }, half = cols * Q.col / 2 + 0.6;
+    if (T.kind !== 'belt' && T.kind !== 'surface' && ground(x + dx * Q.flat, z + dz * Q.flat) < y - 0.5) {
+      const stair = e.kind === 'stair'; let free = 6;
+      while (free < 27 && ![-half, 0, half].some((q) => built(x + dx * (free + 1) - dz * q, z + dz * (free + 1) + dx * q))) free++;
+      for (e.slope = stair ? 0.55 / 0.9 : 0.3; ; e.slope += 0.05) {
+        for (e.run = Q.flat; e.run < free && y - e.slope * (e.run - Q.flat) > ground(x + dx * e.run, z + dz * e.run); ) e.run += stair ? 0.9 : 0.5;
+        if (e.run < free || e.slope > 0.7) break;
+      }
+      if (e.run >= free) e.run = 0;                          // too high up for that: they go in at the foot of the wall
+    }
+    if (e.run && y && dx) e.gap = { s: dx, z0: z - half - 0.3, z1: z + half + 0.3 };      // the opening in the hall's side
+    e.gate = pre ? (pre - 0.5) * Q.row : 0.9; e.d0 = pre ? 0 : 2.4;
+    e.straight = Math.max(e.run + 1, e.gate + 2.8 * Q.row); e.rows = Math.ceil((e.straight - e.d0) / Q.row);      // the rows that stand in files
+    return e;
+  },
+  way(l, top = false) { const w = l._way || (l._way = [null, null]), k = top ? 1 : 0; return w[k] || (w[k] = this.entry(l, top)); },       // kept until the network changes
+  // how many stand abreast in row r: in files up to the gates, then a crowd that gets wider
+  abreast(e, r) { return e.cols + clamp(Math.floor((r - e.rows) / 2), 0, 5); },
+  // height of the way in at d metres (on open ground: -Infinity)
+  entryY(e, d) { return !e.run || d > e.run ? -Infinity : e.kind === 'stair' ? e.y - 0.55 * Math.max(0, Math.ceil((d - this.QUEUE.flat) / 0.9)) : e.y - e.slope * Math.max(0, d - this.QUEUE.flat); },
+  // the ramp or stair itself, the pass gates, and the nets (rails) beside the first rows. gates: false at a chairlift's top, where people only leave
+  _entry(parts, F, l, e, gates = true) {
+    const Q = this.QUEUE, { cols, run } = e, half = cols * Q.col / 2 + 0.6, rail = e.kind === 'stair' ? 'galv' : 'wood', old = e.kind === 'wood' || ['lattice', 'steep'].includes(this.stationStyle(l));
+    const at = (d, q, y) => [e.x + e.dx * d - e.dz * q, y, e.z + e.dz * d + e.dx * q], ground = (d, q) => { const [x, , z] = at(d, q); return this._floor(F, x, z) + 0.3; };
+    const top = (d, q) => Math.max(this.entryY(e, d), ground(d, q));
+    const box = (key, d0, d1, y0, y1, q0, q1) => { const [x, y, z] = at((d0 + d1) / 2, (q0 + q1) / 2, (y0 + y1) / 2), a = Math.abs(d1 - d0), b = Math.abs(q1 - q0); this._box(parts, key, F, e.dx ? a : b, y1 - y0, e.dx ? b : a, x, y, z); };
+    if (run && e.kind === 'stair') {
+      const gy = Math.min(ground(run, 0), ground(run, half), ground(run, -half)), low = Math.min(gy, ground(Q.flat, 0)) - 1.5;
+      if (e.y) { box('concrete', -1.6, Q.flat, e.y - 0.8, e.y, -half, half); for (const q of [-1, 1]) box('concrete', Q.flat - 1.2, Q.flat, low, e.y - 0.8, q * (half - 1.4), q * (half - 0.2)); } else box('concrete', -1.6, Q.flat, low, 0, -half, half);
+      for (let d = Q.flat, y = e.y; d < run; d += 0.9) { y -= 0.55; box('concrete', d, d + 0.9, y < e.y - 3.5 || !e.y ? low : y - 1.2, y, -half, half); }
+    } else if (run && e.kind === 'wood') {
+      box('wood', -0.3, Q.flat, e.y - 0.3, e.y, -half, half);
+      this._plank(parts, 'wood', F, at(Q.flat, 0, e.y - 0.15), at(run, 0, this.entryY(e, run) - 0.15), 2 * half, 0.3);
+      for (let d = Q.flat; d < run - 1; d += 4) for (const q of [-1, 1]) this._strut(parts, 'frame', F, at(d, q * (half - 0.3), ground(d, q * half) - 0.5), at(d, q * (half - 0.3), this.entryY(e, d) - 0.3), 0.3);
+    } else if (run) {                                      // piled-up snow, its banks sloping down to the ground
+      const P = [], rows = [], quad = (a, b, c, d) => P.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let d = -1.6; ; d = Math.min(run + 1.5, d < Q.flat ? Math.min(Q.flat, d + 2.3) : d + 2)) {
+        const h = Math.max(this.entryY(e, Math.min(d, run)), Math.min(ground(d, 0), e.y)) + 0.05;
+        rows.push([-1, 1].map((s) => { const g1 = ground(d, s * half), w = Math.max(0.2, (h - g1) * 0.8); return [at(d, s * (half + w), ground(d, s * (half + w)) - 0.4), at(d, s * half, h)]; }));
+        if (d >= run + 1.5) break;
+      }
+      const s = e.dx + e.dz;                               // (which way round the triangles face)
+      for (let k = 0; k + 1 < rows.length; k++) { const [[a, b], [d, c]] = rows[k], [[A, B], [D, C]] = rows[k + 1]; for (const [p, q, r, u] of [[a, b, B, A], [b, c, C, B], [c, d, D, C]]) quad(p, q, r, u); }
+      const [[a, b], [d, c]] = rows[0]; quad(d, c, b, a);
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); geo.computeVertexNormals();
+      parts.add('bank', geo, F);
+    }
+    // nets or rails: down both sides of the ramp or stair, and along the first rows on the snow
+    const key = run && e.kind === 'stair' ? 'galv' : old ? 'wood' : 'orange', post = key === 'orange' ? 'marker' : key;
+    const line = []; for (let d = run ? Q.flat : e.gate + 0.6; d < (gates ? e.straight + 1 : run); d += 3) line.push(d);
+    for (const s of [-1, 1]) {
+      const p = line.map((d) => { const q = s * ((this.abreast(e, Math.round((d - e.d0) / Q.row)) * Q.col) / 2 + (d < run ? 0.4 : 0.9)); return [d, q, top(d, q)]; });
+      p.forEach(([d, q, y], k) => {
+        this._strut(parts, post, F, at(d, q, y - 0.4), at(d, q, y + 2.5), key === 'wood' ? 0.26 : 0.15);
+        if (k) for (const [h, w] of key === 'orange' ? [[0.7, 0.16], [1.3, 0.16], [1.9, 0.16], [2.4, 0.2]] : [[1.2, 0.14], [2.3, 0.2]]) this._strut(parts, key, F, at(p[k - 1][0], p[k - 1][1], p[k - 1][2] + h), at(d, q, y + h), w);
+      });
+    }
+    if (!gates) return;
+    // a pass gate either side of every file: a grey post on a leaning leg, its reader facing the queue with a green light
+    for (let k = 0; k <= cols; k++) {
+      const q = (k - cols / 2) * Q.col, y = top(e.gate, q);
+      box('frame', e.gate - 0.3, e.gate + 0.3, y - 0.3, y + 2.3, q - 0.17, q + 0.17); this._strut(parts, 'frame', F, at(e.gate - 0.9, q, y - 0.2), at(e.gate, q, y + 1.7), 0.26);
+      box('dark', e.gate - 0.1, e.gate + 0.62, y + 1.7, y + 2.65, q - 0.24, q + 0.24); box('exit', e.gate + 0.62, e.gate + 0.68, y + 2.15, y + 2.45, q - 0.15, q + 0.15);
+      if (k) this._strut(parts, 'edge', F, at(e.gate - 0.25, q - 0.2, y + 1.5), at(e.gate - 1, q - 0.45, y + 1.5), 0.12);    // its bar, swung open
+    }
+  },
+
   // ---------- wheels that turn ----------
   // While a lift is built (this._spins set), a wheel the rope runs over is collected instead of merged
   // into the static parts: one instance of a shared wheel mesh (key: 'sheave', 'spoked' or 'bull'), turned
@@ -3822,13 +3919,17 @@ const Lifts = {
       if (mag) this._pomaDrive(parts, F, lines, T, P, node.y); else if (drive) this._pomaColumn(parts, F, o, lines, Hs, T, rope); else this._pomaReturn(parts, F, o, lines, Hs);
       if (this._loopWheels) for (const [cx, r] of lines) this._loopWheels.push({ F, R: r, x: cx, y: mag ? mag.top - node.y : Hs, z: o * 2 });
       this._pomaBoarding(parts, F, o, drive, lines.map((q) => q[2]), mag ? 12.5 : 10);
+      if (drive) this._entry(parts, F, l, this.way(l));
       return;
     }
     if (T.kind === 'surface') {
       if (node.vis) node.vis.visible = false;                // an open station, like the Poma's
       this._tbarStation(parts, F, o, H, g, drive, this.stationStyle(l));
+      if (drive) this._entry(parts, F, l, this.way(l));
       return;
     }
+    const way = this.way(l, !drive);
+    this._entry(parts, F, l, way, drive || !!T.enclosed);
     if (T.kind === 'tram') return this.tramStation(this._recolored(parts, this.stationStyle(l), T), F, T, o, drive, this.stationStyle(l));
     if (T.station3d === 'fixed') {
       // fixed-grip: open bullwheel on a column, small canopy, wooden loading deck, operator hut
@@ -3838,10 +3939,7 @@ const Lifts = {
       this._box(parts, 'roof', F, g * 2 + 7, 0.6, 12, 0, H + 3.2, o * 3, 0.0);
       this._box(parts, accent, F, g * 2 + 7.4, 0.9, 12.4, 0, H + 2.6, o * 3);
       for (const sx of [-1, 1]) this._strut(parts, 'steel', F, [sx * (g + 2.5), 0, o * 3], [sx * (g + 2.5), H + 3, o * 3], 0.6);
-      this._deckOn(parts, F, T, o, g + 2.7, -14, -0.8, 0.6);                     // loading deck at the chairs' footrests, a timber ramp up to it
-      const yd = this.deckY(T), x0 = -g - 2.7, run = 11, yr = this._floor(F, x0 - run, -o * 4) + 0.2, a = Math.atan2(yd - yr, run);
-      this._box(parts, 'wood', F, Math.hypot(run, yd - yr) + 0.2, 0.3, 5, x0 - run / 2, (yd + yr) / 2 - 0.16, -o * 4, 0, a);
-      for (const k of [0.3, 0.65]) for (const sz of [-2, 2]) this._strut(parts, 'frame', F, [x0 - run * k, this._floor(F, x0 - run * k, -o * 4 + sz), -o * 4 + sz], [x0 - run * k, yd + (yr - yd) * k - 0.3, -o * 4 + sz], 0.3);
+      this._deckOn(parts, F, T, o, g + 2.7, -14, -0.8, 0.6, way.gap);                     // loading deck at the chairs' footrests
       this._operatorHut(parts, F, g + 9, -o * 4);
       if (drive) {                                       // motor, gearbox and brake on a railed deck over the wheel
         this._box(parts, 'grate', F, 5, 0.2, 6.4, 0, H + 0.75, o * 3);
@@ -3856,15 +3954,15 @@ const Lifts = {
     const style = this.coverOf(l);
     if (T.saddles) this._mouthPier(parts, F, T, o, this._dy);
     if (style !== 'classic') {
-      this._shell(this._recolored(parts, this.stationStyle(l), T), F, T, style, o, -8, L - 8, { front: true, back: false });
+      this._shell(this._recolored(parts, this.stationStyle(l), T), F, T, style, o, -8, L - 8, { front: true, back: false, gap: way.gap, door: way.dx });
       this._haulWheel(parts, F, T, o, style);
       this._core(parts, F, T, o, c, drive, ['building', 'wedge'].includes(style) ? this.deckY(T) - 0.8 : null);
       return;
     }
-    this._hall(parts, F, T, W, L, zc, o);
+    this._hall(parts, F, T, W, L, zc, o, way.gap);
     this._haulWheel(parts, F, T, o, 'classic');
     this._core(parts, F, T, o, c, drive, 1.2);
-    this._deckOn(parts, F, T, o, Math.max(W / 2 - 1.2, g + this.carBox(T.model).hw + 0.5), -6, L - 10, 1.2);                                              // boarding deck at the carriers' floor
+    this._deckOn(parts, F, T, o, Math.max(W / 2 - 1.2, g + this.carBox(T.model).hw + 0.5), -6, L - 10, 1.2, way.gap);                                              // boarding deck at the carriers' floor
     if (drive) {
       this._box(parts, 'wall', F, W * 0.7, 8, 12, 0, 4, zc + o * (L / 2 + 6));                                 // machine house
       this._box(parts, 'accent', F, W * 0.7 + 0.6, 1, 12.6, 0, 8.2, zc + o * (L / 2 + 6));
@@ -3904,13 +4002,23 @@ const Lifts = {
     }
   },
   // a boarding deck in an open hall: at the carriers' floor on posts, leaving a slot for cabins; steps up to it, a railing round it
-  _deckOn(parts, F, T, o, hw, w0, w1, floor, bends = this.turnAt(T)) {
+  _deckOn(parts, F, T, o, hw, w0, w1, floor, gap, bends = this.turnAt(T)) {
     const y = this.deckY(T), g = T.gauge, half = T.enclosed ? this.carBox(T.model).hw + 0.35 : 0;
     this._floorSlab(parts, 'wood', F, T, o, -hw, hw, y - 0.35, y, w0 + 2, w1);
     for (const sx of [-1, 1]) {
-      for (let w = w0 + 3; w <= w1; w += 5) { const y0 = Math.min(floor, this._floor(F, sx * (hw - 0.18), o * w)); this._strut(parts, 'frame', F, [sx * (hw - 0.18), y0, o * w], [sx * (hw - 0.18), y - 0.35, o * w], 0.35 + Math.max(0, -y0 - 4) * 0.03); this._strut(parts, 'galv', F, [sx * (hw - 0.15), y, o * w], [sx * (hw - 0.15), y + 1.1, o * w], 0.1); }
-      for (const h of [0.55, 1.1]) this._strut(parts, 'galv', F, [sx * (hw - 0.15), y + h, o * (w0 + 3)], [sx * (hw - 0.15), y + h, o * w1], 0.09);
+      for (let w = w0 + 3; w <= w1; w += 5) { const y0 = Math.min(floor, this._floor(F, sx * (hw - 0.18), o * w)); this._strut(parts, 'frame', F, [sx * (hw - 0.18), y0, o * w], [sx * (hw - 0.18), y - 0.35, o * w], 0.35 + Math.max(0, -y0 - 4) * 0.03); }
+      this._deckRail(parts, F, sx * (hw - 0.15), y, o * (w0 + 3), o * w1, gap);
       if (half) for (const i of [-half, half]) this._strut(parts, 'edge', F, [sx * g + i, y + 0.02, o * (w0 + 3)], [sx * g + i, y + 0.02, o * bends], 0.1);
+    }
+  },
+
+  // a railing along a deck's side, open where people come in
+  _deckRail(parts, F, x, y, z0, z1, gap) {
+    if (z0 > z1) [z0, z1] = [z1, z0];
+    for (const [a, b] of gap && gap.s * x > 0 ? [[z0, gap.z0], [gap.z1, z1]] : [[z0, z1]]) {
+      const n = Math.ceil((b - a) / 4.5); if (b - a < 1) continue;
+      for (let k = 0; k <= n; k++) { const z = a + ((b - a) * k) / n; this._strut(parts, 'galv', F, [x, y, z], [x, y + 1.1, z], 0.1); }
+      for (const h of [0.55, 1.1]) this._strut(parts, 'galv', F, [x, y + h, a], [x, y + h, b], 0.1);
     }
   },
 
@@ -4114,15 +4222,14 @@ const Lifts = {
       box('concrete', sx * (g + lane), sx * hw, fy - 0.8, fy, d0, dl); box('concrete', sx * xo, sx * hw, fy - 0.8, fy, dl, d1);
       box('edge', sx * (g + lane), sx * (g + lane + 0.5), fy, fy + 0.06, d0, dl); box('edge', sx * xo, sx * (xo + 0.5), fy, fy + 0.06, dl, d1);
       box('edge', sx * (g - lane - 0.5), sx * (g - lane), fy, fy + 0.06, d0, dl); box('edge', sx * (xi - 0.5), sx * xi, fy, fy + 0.06, dl, d1);
-      for (let w = d0; w <= d1; w += 4) this._strut(parts, 'galv', F, [sx * (hw - 0.3), fy, o * w], [sx * (hw - 0.3), fy + 1.1, o * w], 0.1);
-      this._strut(parts, 'galv', F, [sx * (hw - 0.3), fy + 1.1, o * d0], [sx * (hw - 0.3), fy + 1.1, o * d1], 0.12);
+      this._deckRail(parts, F, sx * (hw - 0.3), fy, o * d0, o * d1, opts.gap);
     }
 
     const cover = this.COVERS[style] || (style === 'solar' && this._solarHall(T, hw, fy)), bx = Math.max(xo + 0.9, g + this.carBox(T.model).hw + 0.6) + (T.model === 'funitel' ? 1.2 : 0);      // (bx: the operator's booth, clear of wide chairs)
     if (style === 'hood' || cover) {
       // piers under the deck, a stair up to it, the main girder on central columns
       for (const sx of [-1, 1]) for (const w of [d0 + 2, (d0 + d1) / 2, d1 - 2]) box('concrete', sx * Math.max(hw - 2.5, g + lane), sx * (hw - 0.8), low, fy - 0.8, w - 0.9, w + 0.9);
-      if (opts.joint !== 'front') this._strut(parts, 'galv', F, [-(hw + 3.3), 1.1, o * d0], [-(hw + 3.3), fy + 1.1, o * (d0 + this._stair(box, -(hw + 0.2), -(hw + 3.4), low, fy, d0, 1))], 0.12);
+      if (T.model === 'cabin3s' && !opts.joint) this._strut(parts, 'galv', F, [-(hw + 3.3), 1.1, o * d1], [-(hw + 3.3), fy + 1.1, o * (d1 - this._stair(box, -(hw + 0.2), -(hw + 3.4), low, fy, d1, -1))], 0.12);
       const c = opts.back ? opts.wheel : this.turnAt(T), gy0 = H + (T.model === 'funitel' ? 3.1 : T.saddles ? 2.3 : 1.6), gy1 = gy0 + 3;
       for (const w of [opts.joint === 'front' ? wB - 8 : wA + 8, c]) box((cover && cover.col) || 'frame', -1.3, 1.3, low, w === c && T.model !== 'funitel' ? H + this.wheelDY(T) - 2.4 : gy0, w - 1.3, w + 1.3);
       if (T.model !== 'funitel') box('frame', -(g - 1), g - 1, gy0, gy1 + 0.6, c - 6, Math.min(c + 6, wB - 4));          // bullwheel housing
@@ -4226,8 +4333,9 @@ const Lifts = {
     box('dark', cx - cw2 - 0.4, cx + cw2 + 0.4, top + 5.5, top + 5.9, cb0 - 0.4, cb1 + 0.4);
     for (const dx of [-cw2 * 0.5, cw2 * 0.4]) this._strut(parts, 'galv', F, [cx + dx, top + 5.9, o * (cb0 + 3)], [cx + dx, top + 10.5, o * (cb0 + 3)], 0.14);
     // entrance: a canopy over a door in the stone floor
-    box('dark', hw - 0.9, hw - 0.5, 0, 3.2, bw1 - 9, bw1 - 5);
-    box('roof', hw - 0.5, hw + 3, 3.4, 3.8, bw1 - 10, bw1 - 4);
+    const ds = opts.door || 1;
+    box('dark', ds * (hw - 1), ds * (hw - 0.5), 0, 6, bw1 - 11, bw1 - 3);
+    box('roof', ds * (hw - 0.5), ds * (hw + 3), 6.4, 6.8, bw1 - 12, bw1 - 2);
   },
 
   // The wall across the end where the line leaves (shell coordinates: z = o * w), from wB at y0 leaning
@@ -4491,7 +4599,7 @@ const Lifts = {
     if (!mid) {
       box('glass', -hw + 4, hw - 4, 1.5, fy - 6, W1, W1 + 0.4);
       box('dark', -5, 5, 0, 5, W1, W1 + 0.5);                                   // entrance doors
-      box('accent', -9, 9, fy - 5.6, fy - 4.9, W1, W1 + 6);                     // entrance canopy
+      box('accent', -9, 9, Math.max(5.2, fy - 5.6), Math.max(5.9, fy - 4.9), W1, W1 + 6);   // entrance canopy
       box('glassy', -xi + 0.4, xi - 0.4, fy, fy + 3.4, 8, 13);                  // operator's cabin on the island
       box('roof', -xi + 0.2, xi - 0.2, fy + 3.4, fy + 3.8, 7.8, 13.2);
     }
@@ -4624,13 +4732,14 @@ const Lifts = {
     }
   },
 
-  _hall(parts, F, T, W, L, zc, endWall = 0) {
+  _hall(parts, F, T, W, L, zc, endWall = 0, gap = null) {
     const H = this.stationH(T), big = T.model === 'cabin3s' || T.model === 'funitel';
     const floor = 1.2, eave = H + 5 + (T.saddles && endWall && this._dy ? clamp(this._dy(-11), 0, 8) : 0), pitch = big ? 0.22 : 0.3, half = W / 2 + 1.5;
     const oh = endWall || 1, wc = zc * oh;
     this._floorSlab(parts, 'concrete', F, T, oh, -W / 2 - 1, W / 2 + 1, -1, floor, wc - L / 2 - 1, wc + L / 2 + 1);
     for (const sx of [-1, 1]) for (const zz of [-L / 2, 0, L / 2]) this._box(parts, 'steel', F, 1, eave - floor, 1, sx * W / 2, floor + (eave - floor) / 2, zc + zz);
-    for (const sx of [-1, 1]) this._box(parts, 'glass', F, 0.3, eave - floor - 2.5, L - 1, sx * W / 2, floor + (eave - floor - 2.5) / 2 + 0.3, zc);
+    for (const sx of [-1, 1]) for (const [a, b] of gap && gap.s === sx ? [[zc - L / 2 + 0.5, gap.z0], [gap.z1, zc + L / 2 - 0.5]] : [[zc - L / 2 + 0.5, zc + L / 2 - 0.5]])
+      if (b > a) this._box(parts, 'glass', F, 0.3, eave - floor - 2.5, b - a, sx * W / 2, floor + (eave - floor - 2.5) / 2 + 0.3, (a + b) / 2);
     if (endWall) this._box(parts, 'glass', F, W - 1, eave - floor - 2.5, 0.3, 0, floor + (eave - floor - 2.5) / 2 + 0.3, zc + endWall * L / 2);
     if (endWall && T.kind === 'aerial') {                                     // the line end: glazed, a cutout per track
       const wf = (zc - endWall * L / 2) * endWall;                               // its outward distance (z = o * w)
@@ -4654,18 +4763,6 @@ const Lifts = {
     else { const L = T.model === 'cabin3s' || T.model === 'funitel' ? 62 : T.enclosed ? 50 : 42; back = 9; ahead = L - 8 + (bottom ? 13 : 0); hw = (g + ext) + 7; }
     const mid = o * (ahead - back) / 2;                       // centre offset along the line
     return { cx: at.x + ux * mid, cz: at.z + uz * mid, ux, uz, hl: (ahead + back) / 2, hw };
-  },
-  // How far from the node a queue must stand to be outside the station building. bottom: the
-  // boarding queue (behind a terminal, or the half width of a mid-station hall); otherwise the
-  // half width at the top, for the queue to ride down.
-  queueClearance(l, bottom) {
-    const T = l.T, { ux, uz } = l.dir;
-    const shared = bottom ? this.below(l) : this.above(l);
-    if (shared) return this.junctionReach(T).hw;
-    const fp = this.stationFootprint(T, bottom ? l.a : l.b, ux, uz, bottom);
-    if (!bottom) return fp.hw;
-    const behind = fp.hl - ((fp.cx - l.a.x) * ux + (fp.cz - l.a.z) * uz);
-    return Math.max(34, behind + 7);
   },
   lodgeFootprint(n) { return { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 24, hw: 16 }; },
   // separating-axis test for two oriented rectangles (with a little breathing room)
@@ -4741,7 +4838,8 @@ const Lifts = {
     const u1 = low.dir, u2 = up.dir, y = this.level(up, 'a');
     const at = (rot) => new THREE.Matrix4().makeRotationY(rot).premultiply(new THREE.Matrix4().makeTranslation(node.x, y, node.z));
     const F1 = at(Math.atan2(u1.ux, u1.uz)), F2 = at(Math.atan2(u2.ux, u2.uz));
-    const R = this.junctionReach(T);
+    const R = this.junctionReach(T), way = this.way(up);
+    this._entry(parts, F2, up, way);
     // wing of the lower section: z from -out (its entrance) to +past; upper wing: -past to +out
     const wings = [{ F: F1, z0: -R.out, z1: R.past, entry: -1 }, { F: F2, z0: -R.past, z1: R.out, entry: 1 }];
     // each wing is cut off at the plane through the node square to the bend's bisector, where the other meets it
@@ -4757,12 +4855,12 @@ const Lifts = {
     const style = this.coverOf(up), bend = this.bendAngle(low, up) * Math.PI / 180, zj = -this.wheelR(T) - 1.2;        // each section's rope turns back short of the node
     if (style !== 'classic') {
       this._shell(cut[0], F1, T, style, 1, -R.out, R.past, { front: true, back: true, joint: 'back', bend, wheel: zj });
-      this._shell(cut[1], F2, T, style, 1, -R.past, R.out, { front: true, back: true, joint: 'front', bend, wheel: -zj });
+      this._shell(cut[1], F2, T, style, 1, -R.past, R.out, { front: true, back: true, joint: 'front', bend, wheel: -zj, gap: way.gap });
     } else {
       const W = (g + ext) * 2 + 14;
       wings.forEach((w, k) => {
-        this._hall(cut[k], w.F, T, W, w.z1 - w.z0, (w.z0 + w.z1) / 2, 0);
-        this._deckOn(cut[k], w.F, T, k ? -1 : 1, Math.max(W / 2 - 1.2, g + this.carBox(T.model).hw + 0.5), -R.out, R.past, 1.2, R.past);
+        this._hall(cut[k], w.F, T, W, w.z1 - w.z0, (w.z0 + w.z1) / 2, 0, k ? way.gap : null);
+        this._deckOn(cut[k], w.F, T, k ? -1 : 1, Math.max(W / 2 - 1.2, g + this.carBox(T.model).hw + 0.5), -R.out, R.past, 1.2, k ? way.gap : null, R.past);
       });
       this._box(parts, 'wall', F1, 10, 7, 8, W / 2 + 6, 3.5, -R.out * 0.4);                         // control room
       this._footing(parts, F1, 10, 8, W / 2 + 6, -R.out * 0.4, 0, 0);
@@ -4792,7 +4890,7 @@ const Lifts = {
     l.towers = P.towers;
     l.quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     l.quatDown = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY + Math.PI);
-    l.dir = { ux, uz, px, pz };
+    l.dir = { ux, uz, px, pz }; l._way = null; l.ways = [this.way(l), this.way(l, true)];
     const accent = M.station[l.type] || M.steel;
     const paint = () => l.paint || (l.paint = Looks.surf(this.colorOf(l), 'plain', { rough: 0.4, metal: 0.15 }));
     const mat = (key) => (key === 'accent' ? accent : key === 'paint' ? paint() : key.startsWith('house:') ? Looks.M[key.slice(6)] : M[key]);
@@ -4836,6 +4934,7 @@ const Lifts = {
       }
       if (tunnel) { const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(panes, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((panes.length / 3) * 2), 2)); pg.computeVertexNormals(); parts.add('glass', pg, F); }
       this._operatorHut(parts, F, -9, -6);
+      this._entry(parts, F, l, this.way(l));
       parts.build(g, mat);
       l.upPath = new Path(line.map((p) => ({ ...p, y: p.y + 0.8 })));
       l.downPath = l.upPath;

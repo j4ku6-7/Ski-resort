@@ -669,8 +669,13 @@ const Net = {
       const dx = Terrain.trees.pts[3 * i] - f.cx, dz = Terrain.trees.pts[3 * i + 1] - f.cz;
       return Math.abs(dx * f.ux + dz * f.uz) < f.hl + 2 && Math.abs(dx * f.uz - dz * f.ux) < f.hw + 2;
     }));
+    if (!atCurve(l)) Game.queueLayout(l);              // and where its queue will stand
   },
   clearForLift(l) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); this.clearSites(l); },
+  // is (x, z) in one of these oriented rectangles, or within `gap` of it?
+  within(fps, x, z, gap) {
+    return fps.some((F) => { const dx = x - F.cx, dz = z - F.cz; return Math.abs(dx * F.ux + dz * F.uz) < F.hl + gap && Math.abs(-dx * F.uz + dz * F.ux) < F.hw + gap; });
+  },
   // Buildings already standing: lodges and every lift station (planned ones too).
   footprints(except = []) {
     const out = [];
@@ -1308,7 +1313,7 @@ const Net = {
   newLine() { return 'ln-' + Math.random().toString(36).slice(2, 10); },
 
   rebuildLift(l) {
-    this.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); this.group.add(l.vis);
+    l._ql = null; this.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); this.group.add(l.vis);
   },
 
   // A bent Poma is one lift, stored as sections between its curve pylons: these see it whole.
@@ -2043,44 +2048,50 @@ const Game = {
     if (this.time >= DAY_END) this.endDay();
   },
 
-  // Where guests wait for a lift: a grid 6 wide whose rows grow outward, standing outside the
-  // buildings. A few spots around the station are tried (behind it or beside it; beside the hall at a
-  // mid-station) and the one clear of other buildings is kept, until something is built or moved.
+  // Where guests wait for a lift (down: at its top, to ride down). From the station's entry (Lifts.entry) the queue goes
+  // straight back, then bends whichever way is flattest and clear of buildings, pylons and the other queues; no trees stand
+  // in it. P: a point every half row. Kept until something is built or moved.
   queueLayout(l, down) {
-    const c = l._ql || (l._ql = {});
-    if (c.v !== Net.version) { c.v = Net.version; c.up = c.down = null; }
-    const key = down ? 'down' : 'up';
+    const c = l._ql && l._ql.v === Net.version ? l._ql : (l._ql = { v: Net.version }), key = down ? 'down' : 'up';
     if (c[key]) return c[key];
-    const { ux, uz, px, pz } = l.dir, n = down ? l.b : l.a;
-    const lay = (ox, oz, rx, rz, cx, cz) => ({ ox: n.x + ox, oz: n.z + oz, rx, rz, cx, cz });
-    const cand = [];
-    if (down) {                                        // beside the top station, a little down the line
-      const w = Lifts.queueClearance(l, false) + 4;
-      for (const sd of [-1, 1]) cand.push(lay(-ux * 14 + sd * px * w, -uz * 14 + sd * pz * w, -ux * 5, -uz * 5, sd * px * 2.5, sd * pz * 2.5));
-    } else if (Lifts.below(l)) {                       // mid / angle station: alongside its own wing of the hall
-      const w = Lifts.queueClearance(l, true) + 5;
-      for (const sd of [1, -1]) cand.push(lay(sd * px * w + ux * 4, sd * pz * w + uz * 4, sd * px * 4, sd * pz * 4, ux * 4, uz * 4));
-    } else {                                           // terminal: behind the station, else beside it
-      const back = Lifts.queueClearance(l, true), w = Lifts.stationFootprint(l.T, l.a, ux, uz, true).hw + 5;
-      cand.push(lay(-ux * back - px * 15, -uz * back - pz * 15, -ux * 7, -uz * 7, px * 6, pz * 6));
-      for (const sd of [1, -1]) cand.push(lay(sd * px * w - ux * 8, sd * pz * w - uz * 8, sd * px * 4, sd * pz * 4, -ux * 4, -uz * 4));
+    const e = Lifts.way(l, down), n = down ? l.b : l.a, { ux, uz } = l.dir, { row, col } = Lifts.QUEUE, step = row / 2;
+    const pylons = Net.lifts.flatMap((x) => (x.profileP ? x.profileP.prof.slice(1, -1).map((t) => ({ cx: x.a.x + x.dir.ux * t.s, cz: x.a.z + x.dir.uz * t.s, ux: 1, uz: 0, hl: 1.5, hw: 1.5 })) : []));
+    const queues = [];
+    for (const x of Net.lifts) {                     // the way in to every other lift, and the crowds of those before this one
+      if (x === l || x.planned || atCurve(x) || Math.hypot(x.a.x - n.x, x.a.z - n.z) > 250) continue;
+      const q = Lifts.way(x), d = x.dir, at = (k) => ({ cx: x.a.x + d.ux * (q.z + q.dz * k) + d.uz * (q.x + q.dx * k), cz: x.a.z + d.uz * (q.z + q.dz * k) - d.ux * (q.x + q.dx * k) });
+      queues.push({ ...at(q.straight / 2), ux: d.ux * q.dz + d.uz * q.dx, uz: d.uz * q.dz - d.ux * q.dx, hl: q.straight / 2, hw: (q.cols * col) / 2 + 1 });
+      if (x.id < l.id) { const o = this.queueLayout(x, false); for (let r = q.rows; r < q.rows + 14; r += 2) { const p = o.P[Math.round((q.d0 + r * row) / step)]; queues.push({ cx: p.x, cz: p.z, ux: p.dx, uz: p.dz, hl: row, hw: (Lifts.abreast(q, r) * col) / 2 + 1 }); } }
     }
-    const fps = Net.footprints(), p = {};
-    const blocked = (x, z) => !Terrain.inside(x, z) || fps.some((F) => {
-      const dx = x - F.cx, dz = z - F.cz;
-      return Math.abs(dx * F.ux + dz * F.uz) < F.hl + 1 && Math.abs(-dx * F.uz + dz * F.ux) < F.hw + 1;
-    });
-    let best = cand[0], score = Infinity;
-    for (const q of cand) {
-      let bad = 0;
-      for (let k = 0; k < 60 && bad < score; k++) { this.queueSpot(q, k, p); if (blocked(p.x, p.z)) bad += k < 18 ? 3 : 1; }
-      if (bad < score) { score = bad; best = q; }
+    const fps = Net.footprints().concat(pylons, queues).filter((F) => Math.hypot(F.cx - n.x, F.cz - n.z) < 200);
+    const wide = (r) => Lifts.abreast(e, r) * col, len = 200;       // (100 rows: more than ever wait)
+    let best = null, least = Infinity;
+    for (const R of [16, 9]) for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4]) {
+      const P = []; let x = n.x + ux * e.z + uz * e.x, z = n.z + uz * e.z - ux * e.x, cost = Math.abs(turn) * 2 + (R < 16 ? 12 : 0);
+      for (let k = 0; k < len; k++) {
+        const a = Math.atan2(e.dx, e.dz) + turn * clamp((k * step - e.straight) / (Math.abs(turn) * R || 1), 0, 1), dx = ux * Math.cos(a) + uz * Math.sin(a), dz = uz * Math.cos(a) - ux * Math.sin(a);
+        P.push({ x, z, dx, dz }); x += dx * step; z += dz * step;
+      }
+      for (let r = e.rows; r < e.rows + 18; r++) {
+        const p = P[Math.round((e.d0 + r * row) / step)], h = [-1, 0, 1].map((s) => {
+          const X = p.x - (p.dz * s * wide(r)) / 2, Z = p.z + (p.dx * s * wide(r)) / 2;
+          if (!Terrain.inside(X, Z) || Net.within(fps, X, Z, 1)) cost += r < e.rows + 8 ? 30 : 10;
+          return Terrain.height(X, Z);
+        });
+        if (p.h == null) p.h = h[1];
+        const q = P[Math.round((e.d0 + (r - 1) * row) / step)];
+        cost += 25 * Math.max(0, Math.abs(h[2] - h[0]) / wide(r) - 0.12) + 25 * Math.max(0, Math.abs(h[1] - (q.h == null ? h[1] : q.h)) / row - 0.12);
+      }
+      if (cost < least) { least = cost; best = P; }
     }
-    return (c[key] = best);
+    if (!l.planned) Terrain.cutTrees(Terrain.treesNear(best.slice(0, 2 * (e.rows + 10)), wide(e.rows + 8) / 2 + 2));
+    return (c[key] = { P: best, e, step, base: Lifts.level(l, down ? 'b' : 'a') });
   },
-  queueSpot(q, k, out) {
-    const r = Math.floor(k / 6), c = k % 6;
-    out.x = q.ox + q.rx * r + q.cx * c; out.z = q.oz + q.rz * r + q.cz * c;
+  // the place d metres back and `off` to the side in queue q; yaw: facing the front
+  queueSpot(q, d, off, out) {
+    const i = Math.min(Math.floor(Math.max(0, d) / q.step), q.P.length - 2), f = Math.max(0, d) / q.step - i, a = q.P[i], b = q.P[i + 1];
+    out.x = a.x + (b.x - a.x) * f - a.dz * off; out.z = a.z + (b.z - a.z) * f + a.dx * off;
+    out.y = Math.max(Terrain.height(out.x, out.z), q.base + Lifts.entryY(q.e, d)); out.yaw = Math.atan2(-a.dx, -a.dz);
     return out;
   },
 
@@ -2965,13 +2976,28 @@ const Game = {
   render() {
     const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
     Net.drawRuns();
+    if (this._entries !== Net.version) {               // a new neighbour, or dug ground, can shorten the ramp up to a station
+      this._entries = Net.version;
+      for (const l of Net.lifts) { const was = JSON.stringify(l.ways); l._way = null; if (JSON.stringify([Lifts.way(l), Lifts.way(l, true)]) !== was) Net.rebuildLift(l); }
+    }
     const cm = this.carMeshes, eye = Lifts.eye, drawn = [...Object.values(cm), ...Object.values(this.people)].flatMap((m) => (m.far ? [m, m.far] : [m]));
     for (const m of drawn) m.count = 0;
     // the plain version of a model where it is only a few pixels big
     const pick = (m, x, y, z, reach) => (m.far && eye && (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2 > reach * reach ? m.far : m);
     for (const n of Net.nodes) if (n.vis && n.vis.userData.post) n.vis.visible = !n.lifts.length;      // no signpost where a station stands
     // person s in a pose, feet (or seat) at (x, y, z), facing yaw, pitched along the slope and leaning into a turn
+    const gdt = Math.max(0, this.time - (this._rt == null ? this.time : this._rt)); this._rt = this.time;   // game time since the last frame
+    const gs = this.paused ? 0 : TIME_SCALE * this.speed, ease = gs ? 1 - Math.exp((-4 * gdt) / gs) : 0;       // (gdt / gs: real seconds)
+    const frame = this._frame = (this._frame || 0) + 1, far2 = (0.6 + 26 * gdt) ** 2;
     const put = (pose, s, x, y, z, yaw, sc = PEOPLE, pitch = 0, lean = 0) => {
+      // from one thing to the next (a piste's end to the queue, the queue to a chair) they move over instead of jumping
+      const jump = s.fr === frame - 1 ? (s.px - x) ** 2 + (s.pz - z) ** 2 : 0;
+      if (jump > far2 && jump < 22500) { const o = s.off || (s.off = { x: 0, y: 0, z: 0 }); o.x += s.px - x; o.y += s.py - y; o.z += s.pz - z; }
+      s.fr = frame; s.px = x; s.py = y; s.pz = z;
+      if (s.off) {
+        const o = s.off, L = Math.hypot(o.x, o.y, o.z), k = L > 0 ? Math.max(0, 1 - (Math.max(5, 0.35 * L) * gdt) / L) : 0;
+        if (k) { o.x *= k; o.y *= k; o.z *= k; x += o.x; y += o.y; z += o.z; if (pose === 'sit' && L * k > 1.5) pose = 'stand'; } else s.off = null;
+      }
       const m = pick(this.people[pose], x, y, z, 160), i = m.count;
       if (i >= MAX_SKIERS) return;
       M.compose(V.set(x, y, z), Q.setFromEuler(turn.set(pitch, yaw, lean)), S.set(sc, sc, sc)); m.setMatrixAt(i, M);
@@ -3019,9 +3045,8 @@ const Game = {
       if (model === 'chair6') cm.bubble.setMatrixAt(cm.bubble.count++, M);
     };
     // swinging shows at real and slow speeds; faster, it would only flicker, so it fades out
-    const gs = this.paused ? 0 : TIME_SCALE * this.speed, swingK = this.paused ? this._swingK || 0 : clamp((14 - gs) / 8, 0, 1);
+    const swingK = this.paused ? this._swingK || 0 : clamp((14 - gs) / 8, 0, 1);
     this._swingK = swingK;
-    const gdt = Math.max(0, this.time - (this._rt == null ? this.time : this._rt)); this._rt = this.time;   // game time since the last frame
     for (const l of Net.lifts) {
       if (l.planned) continue;
       const T = l.T, L = l.upPath.length, { ux, uz, px, pz } = l.dir, v = Lifts.speed(l);
@@ -3216,13 +3241,20 @@ const Game = {
           }
         });
       }
-      if (l.downQueue && l.downQueue.length) {                    // waiting at the top to ride down
-        const q = this.queueLayout(l, true);
-        l.downQueue.forEach((s, k) => { if (k < 60) { const p = this.queueSpot(q, k, QP); put('stand', s, p.x, Terrain.height(p.x, p.z), p.z, face + Math.PI + (lookOf(s) - 3.14) * 0.1); } });
-      }
-      if (l.queue.length) {
-        const q = this.queueLayout(l, false);
-        l.queue.forEach((s, k) => { const p = this.queueSpot(q, k, QP); put('stand', s, p.x, Terrain.height(p.x, p.z), p.z, face + (lookOf(s) - 3.14) * 0.1); });
+      for (const [list, down] of [[l.queue, false], [l.downQueue || [], true]]) {      // waiting to get on, or at the top to ride down
+        if (!list.length) continue;
+        const q = this.queueLayout(l, down), { row, col } = Lifts.QUEUE, shuffle = (from, to, max) => to + clamp(from - to, -max, max) - clamp((from - to) * ease, -3 * gdt, 3 * gdt);
+        for (let k = 0, r = 0, w; k < list.length && r < 90; k += w, r++) {
+          w = Lifts.abreast(q.e, r);
+          const d = q.e.d0 + r * row, loose = r < q.e.rows ? 0.2 : 1, some = list.slice(k, k + w);      // in files at the gates, a loose crowd behind
+          for (const s of some) if (s.inq !== q.P) { s.inq = q.P; s.qd = d + 6; s.qs = ((lookOf(s) * 9.7) % 1 - 0.5) * w * col; }
+          some.sort((a, b) => a.qs - b.qs);                         // they shuffle up as it moves, without changing places in the row
+          some.forEach((s, i) => {
+            const u = lookOf(s); s.qd = shuffle(s.qd, d, 1.5 * row); s.qs = shuffle(s.qs, (i - (some.length - 1) / 2) * col, 99);
+            const p = this.queueSpot(q, s.qd + ((u * 2.3) % 1 - 0.5) * loose, s.qs + ((u * 5.1) % 1 - 0.5) * 0.8 * loose, QP);
+            put(T.enclosed && r < q.e.rows ? 'foot' : 'stand', s, p.x, p.y, p.z, p.yaw + (u - 3.14) * 0.12 * loose);        // skis off before the stairs to a cabin
+          });
+        }
       }
     }
     for (const m of drawn) if (m.count) for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) if (a) { a.updateRange.count = m.count * n; a.needsUpdate = true; }
