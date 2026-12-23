@@ -495,7 +495,7 @@ const App = {
     const un = save && Game.untangled;
     if (un && un.moved) UI.toast(`Moved ${un.moved} overlapping station${un.moved > 1 ? 's' : ''} to free ground nearby, free of charge. Footpaths connect them to their old spots.` +
       (un.reset.length ? ` ${un.reset.join(', ')} got automatic pylons again, because the hand-placed ones no longer passed inspection.` : ''));
-    else UI.toast('Build a lift from a lodge (⌂) up the mountain, then draw a run back down to open the resort.');
+    if (!Net.lifts.length) UI.toast('Build a lift from a lodge (⌂) up the mountain, then draw a run back down to open the resort.');
     if (save && Game.refit) UI.toast(`This mountain now uses sharper survey terrain (${Game.map.dem === 'swissalti3d' ? 'swisstopo swissALTI3D' : 'IGN RGE ALTI'}), so the ground is more rugged than when you saved.` +
       (Game.refit.raised.length ? ` Hand-placed pylons on ${Game.refit.raised.join(', ')} were raised a few metres to clear it.` : '') +
       (Game.refit.auto.length ? ` ${Game.refit.auto.join(', ')} got automatic pylons, as the hand-placed ones no longer fitted.` : ''));

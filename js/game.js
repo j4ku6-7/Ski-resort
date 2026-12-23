@@ -814,6 +814,12 @@ const Net = {
     });
   },
 
+  // the same while playing, told to the player
+  fitBeside(lifts) {
+    const c = this.fitMidStations(lifts);
+    if (c.length && typeof UI !== 'undefined' && UI.toast) UI.toast(`Hand-placed pylons beside the new mid-station of ${c[0].name} no longer fitted: they were taken out or replaced by automatic ones.`);
+  },
+
   // Saves from before wheels carried the spans' load: wheel counts the player set that are now too few
   // for the rope hanging either side are raised to what it needs. Returns the names of lifts changed.
   addWheelsForLoad() {
@@ -1128,7 +1134,9 @@ const Net = {
     A.lifts.push(l); B.lifts.push(l); this.lifts.push(l);
     if (plan.joinWith || (T.bends && l.line)) {       // now that it's registered: the other section's terminal becomes the shared station,
       if (T.bends) this.rebuildLift(l);               // and a bent line's ends know which are curve pylons
-      for (const x of [Lifts.partnerBelow(l), Lifts.partnerAbove(l)]) if (x) this.rebuildLift(x);
+      const beside = [Lifts.partnerBelow(l), Lifts.partnerAbove(l)].filter(Boolean);
+      for (const x of beside) this.rebuildLift(x);
+      if (!free) this.fitBeside(beside);
     }
     if (!free) Terrain.clearTrees([A, B], T.gauge + 8);
     if (!free) Game.spend(plan.cost);
@@ -1267,6 +1275,7 @@ const Net = {
     l2.cost = l.planned ? 0 : p2.build * 0.3;      // the existing rope and pylons were re-used
     this.rebuildLift(l);
     this.rebuildLift(l2);
+    this.fitBeside([l, l2]);
     if (!l.planned) Game.spend(plan.cost);
     this.version++;
     return { ok: true, cost: plan.cost, node: M, upper: l2 };
@@ -1740,7 +1749,10 @@ const Net = {
     if (e.kind === 'lift') {
       Terrain.clearTrees([e.a, e.b], e.T.gauge + 8);
       e.planned = false; e.cost = c.build;
-      this.group.remove(e.vis); Lifts.dispose(e.vis); Lifts.build(e); this.group.add(e.vis);
+      this.rebuildLift(e);
+      const beside = [Lifts.partnerBelow(e), Lifts.partnerAbove(e)].filter((x) => x && !x.planned);
+      for (const x of beside) this.rebuildLift(x);                   // they share a mid-station from now on
+      this.fitBeside([e, ...beside]);
       if (!e.issues.length && !this._buildingLine) e.opt.open = true;
       if (e.issues.length && e.track) e.awaitTrack = true;
     } else {
@@ -2019,7 +2031,7 @@ const Game = {
     if (down) {                                        // beside the top station, a little down the line
       const w = Lifts.queueClearance(l, false) + 4;
       for (const sd of [-1, 1]) cand.push(lay(-ux * 14 + sd * px * w, -uz * 14 + sd * pz * w, -ux * 5, -uz * 5, sd * px * 2.5, sd * pz * 2.5));
-    } else if (Lifts.partnerBelow(l)) {                // mid / angle station: alongside its own wing of the hall
+    } else if (Lifts.below(l)) {                       // mid / angle station: alongside its own wing of the hall
       const w = Lifts.queueClearance(l, true) + 5;
       for (const sd of [1, -1]) cand.push(lay(sd * px * w + ux * 4, sd * pz * w + uz * 4, sd * px * 4, sd * pz * 4, ux * 4, uz * 4));
     } else {                                           // terminal: behind the station, else beside it

@@ -335,10 +335,10 @@ const Lifts = {
   // The rope runs on level through a mid-station's hall, as far as a sheave pylon at its mouth, and only there starts to
   // climb or fall: the length of that at a line's bottom and top end (0 at an end station).
   wingOf(T) { return this.detachable(T) ? this.junctionReach(T).out + 4 : 0; },
-  wings(l) { const w = this.wingOf(l.T); return [this.partnerBelow(l) ? w : 0, this.partnerAbove(l) ? w : 0]; },
+  wings(l) { const w = this.wingOf(l.T); return [this.below(l) ? w : 0, this.above(l) ? w : 0]; },
   // The height a lift's station stands on, at its end 'a' or 'b': its ground, or for a mid-station a level above it.
   level(l, end) {
-    const n = l[end], low = end === 'a' ? this.partnerBelow(l) : l, up = end === 'a' ? l : this.partnerAbove(l);
+    const n = l[end], low = end === 'a' ? this.below(l) : l, up = end === 'a' ? l : this.above(l);
     return n.y + (low && up ? this.raise(l.T, n, [up.b, low.a]) : 0);
   },
   // A mid-station at n, with sections towards `ends`, is long and level: on a slope it stands so high that the hill stays
@@ -3031,7 +3031,7 @@ const Lifts = {
   ways(l) {
     const w0 = l._ways;
     if (w0 && w0.v === Net.version && w0.up0 === l.upPath && (!w0.above || w0.aUp === w0.above.upPath) && (!w0.sp || w0.sp === this.speed(l) * this.interval(l))) return w0;
-    const T = l.T, det = this.detachable(T), Lr = this.upLen(l), Ld = l.downPath.length, above = this.partnerAbove(l), below = this.partnerBelow(l), ready = above && above.upPath;
+    const T = l.T, det = this.detachable(T), Lr = this.upLen(l), Ld = l.downPath.length, above = this.above(l), below = this.below(l), ready = above && above.upPath;
     const W = (l._ways = { v: Net.version, up0: l.upPath, above, below, aUp: above && above.upPath, up: [0, Lr], down: [0, Ld], list: [], top: null, bot: null, shift: 0, k: 1 });
     if (!(det || l.loops) || T.kind === 'tram' || T.model === 'poma') return W;
     const cut = (m) => Math.min(this.junctionReach(T).out - 4, m.upPath.length / 3, m.downPath.length / 3), box = this.carBox(T.model);
@@ -4046,7 +4046,7 @@ const Lifts = {
   // half width at the top, for the queue to ride down.
   queueClearance(l, bottom) {
     const T = l.T, { ux, uz } = l.dir;
-    const shared = bottom ? this.partnerBelow(l) : this.partnerAbove(l);
+    const shared = bottom ? this.below(l) : this.above(l);
     if (shared) return this.junctionReach(T).hw;
     const fp = this.stationFootprint(T, bottom ? l.a : l.b, ux, uz, bottom);
     if (!bottom) return fp.hw;
@@ -4071,6 +4071,9 @@ const Lifts = {
   // the sections of one lift line meeting at a node: lower (ends here) and upper (starts here)
   partnerBelow(l) { return l.line ? Net.lifts.find((x) => x !== l && x.line === l.line && x.b === l.a) : null; },
   partnerAbove(l) { return l.line ? Net.lifts.find((x) => x !== l && x.line === l.line && x.a === l.b) : null; },
+  // The same as they stand: a finished lift ends in a station of its own while the next section is only a plan.
+  below(l) { const x = this.partnerBelow(l); return x && x.planned && !l.planned && !l.T.bends ? null : x; },
+  above(l) { const x = this.partnerAbove(l); return x && x.planned && !l.planned && !l.T.bends ? null : x; },
   // Where the lower section's bullwheel stands at a mid-station, along its line from the node: past it on a straight line
   // (the two loops overlap), short of it where the line bends. The upper one's is its mirror image.
   jointZ(low, up) { const T = low.T; return T.kind === 'aerial' && this.bendAngle(low, up) > 4 ? -(this.wheelR(T) + (T.model === 'funitel' ? T.ropes[1] : 0) + 1.2) : 10; },
@@ -4277,7 +4280,7 @@ const Lifts = {
     }
 
     const parts = new Parts();
-    const below = this.partnerBelow(l), above = this.partnerAbove(l);
+    const below = this.below(l), above = this.above(l);
     if (T.kind === 'aerial') { l.upPath = new Path(this.ropeLine(P, a, 1, T.gauge)); l.downPath = new Path(this.ropeLine(P, a, -1, T.gauge).reverse()); }   // the stations are built round them
     const FL = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(a.x, 0, a.z));
     this._spins = []; this._chains = [];               // wheels that turn with the rope and the stations' chains, collected while building

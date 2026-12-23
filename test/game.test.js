@@ -341,6 +341,13 @@ test('a mid-station on a slope keeps its carriers out of the snow, and pylons fr
   boot(old);
   assert.deepEqual([...Game.fitted], [l.name]);
   assert.ok(Net.lifts.length === 2 && up && Net.lifts.every((x) => !x.issues.length && x.opt.open));
+
+  // a section that is only planned leaves the finished lift its own top station, and shares it once it is built
+  const [low, next] = Net.lifts, ways = () => Lifts.ways(low).list.length, both = ways();
+  next.planned = true; Net.version++; Net.rebuildLift(next); Net.rebuildLift(low);
+  assert.ok(Lifts.above(low) === null && Lifts.below(next) === low && Lifts.ways(low).top, 'its carriers turn at its own top station');
+  assert.ok(Net.confirmPlan(next).ok && Lifts.above(low) === next && !low.issues.length && !next.issues.length);
+  assert.equal(ways(), both);
 });
 
 test('Poma poles pass the pylons without touching them', () => {
