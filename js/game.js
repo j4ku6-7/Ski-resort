@@ -655,6 +655,18 @@ const Net = {
              manual: manual && T.kind !== 'belt', joinWith, wing, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
   },
 
+  sites(l) {                                     // where the two stations of a lift stand
+    return [Lifts.partnerBelow(l) ? Lifts.junctionFootprint(l.T, l.a, l.dir.ux, l.dir.uz, false) : Lifts.stationFootprint(l.T, l.a, l.dir.ux, l.dir.uz, true),
+      Lifts.partnerAbove(l) ? Lifts.junctionFootprint(l.T, l.b, l.dir.ux, l.dir.uz, true) : Lifts.stationFootprint(l.T, l.b, l.dir.ux, l.dir.uz, false)];
+  },
+  // Cut the trees where a lift's stations stand: a station is wider than the strip along the rope, and longer.
+  clearSites(l) {
+    for (const f of this.sites(l)) Terrain.cutTrees(Terrain.treesNear([{ x: f.cx, z: f.cz }], Math.hypot(f.hl, f.hw) + 3).filter((i) => {
+      const dx = Terrain.trees.pts[3 * i] - f.cx, dz = Terrain.trees.pts[3 * i + 1] - f.cz;
+      return Math.abs(dx * f.ux + dz * f.uz) < f.hl + 2 && Math.abs(dx * f.uz - dz * f.ux) < f.hw + 2;
+    }));
+  },
+  clearForLift(l) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); this.clearSites(l); },
   // Buildings already standing: lodges and every lift station (planned ones too).
   footprints(except = null) {
     const out = [];
@@ -662,8 +674,7 @@ const Net = {
     for (const n of this.nodes) if (n.food) out.push(this.foodFootprint(n));
     for (const l of this.lifts) {
       if (l === except) continue;
-      out.push(Lifts.partnerBelow(l) ? Lifts.junctionFootprint(l.T, l.a, l.dir.ux, l.dir.uz, false) : Lifts.stationFootprint(l.T, l.a, l.dir.ux, l.dir.uz, true));
-      out.push(Lifts.partnerAbove(l) ? Lifts.junctionFootprint(l.T, l.b, l.dir.ux, l.dir.uz, true) : Lifts.stationFootprint(l.T, l.b, l.dir.ux, l.dir.uz, false));
+      out.push(...this.sites(l));
     }
     return out;
   },
@@ -1142,7 +1153,7 @@ const Net = {
       for (const x of beside) this.rebuildLift(x);
       if (!free) this.fitBeside(beside);
     }
-    if (!free) Terrain.clearTrees([A, B], T.gauge + 8);
+    if (!free) this.clearForLift(l);
     if (!free) Game.spend(plan.cost);
     this.version++;
     return l;
@@ -1335,7 +1346,7 @@ const Net = {
       if (!sec.planned) sec.cost += Math.max(0, plan.cost / 2);
     }
     for (const sec of [Lifts.partnerBelow(low), low, up, Lifts.partnerAbove(up)]) if (sec) this.rebuildLift(sec);
-    if (!up.planned) { Terrain.clearTrees([low.a, M, up.b], up.T.gauge + 8); Game.spend(plan.cost); }
+    if (!up.planned) { this.clearForLift(low); this.clearForLift(up); Game.spend(plan.cost); }
     this.version++;
     return { ...plan, reset };
   },
@@ -1358,7 +1369,7 @@ const Net = {
     this.rebuildLift(l);
     const up = Lifts.partnerAbove(l2);
     if (up) this.rebuildLift(up);                       // the bend above now turns from the new direction
-    if (!l.planned) { Terrain.clearTrees([l.a, M, top], l.T.gauge + 8); Game.spend(plan.cost); }
+    if (!l.planned) { this.clearForLift(l); this.clearForLift(l2); Game.spend(plan.cost); }
     this.version++;
     return { ok: true, cost: plan.cost, deg: plan.deg, node: M, upper: l2, reset };
   },
@@ -1412,7 +1423,7 @@ const Net = {
     l.clock = l.dist = l.nextD = 0; l.next = l.T.dwell || 0;
     Lifts.build(l);
     this.group.add(l.vis);
-    if (!l.planned) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); Game.spend(plan.cost); }
+    if (!l.planned) { this.clearForLift(l); Game.spend(plan.cost); }
     this.version++;
     this.untangleStations();             // a bigger terminal may now overlap a neighbour
     return plan;
@@ -1751,7 +1762,7 @@ const Net = {
     const c = this.planCost(e, true);
     if (c.total > Game.money) return { ok: false, msg: `Not enough money to build ${e.name} (${money(c.total)})` };
     if (e.kind === 'lift') {
-      Terrain.clearTrees([e.a, e.b], e.T.gauge + 8);
+      this.clearForLift(e);
       e.planned = false; e.cost = c.build;
       this.rebuildLift(e);
       const beside = [Lifts.partnerBelow(e), Lifts.partnerAbove(e)].filter((x) => x && !x.planned);
@@ -2888,6 +2899,7 @@ const Game = {
     Net.pruneNodes();
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);
+    for (const l of Net.lifts) if (!l.planned) Net.clearSites(l);     // older saves: trees were left standing inside stations
     Object.assign(this, { money: d.money, day: d.day, time: d.time, rep: d.rep, debtDays: d.debtDays || 0 });
     this.weather = d.weather && WEATHER[d.weather.kind] ? d.weather : this.newWeather(null);
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
@@ -3021,7 +3033,7 @@ const Game = {
           const mid = J + (path.length - 2 * J) * (d / L);
           for (let k = 0; k < n; k++, c++) {
             const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, cars[c] || (cars[c] = {}));
-            p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
+            p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = body === 'tramL' ? l.quat : q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
             loads[side].push({ s: p.s, w, half: hc });
           }
         });
@@ -3044,7 +3056,7 @@ const Game = {
         // change of slope over the pylons
         const sw = l._sw || (l._sw = []), wS = Lifts.swingW(T), Lp = Math.max(1.5, T.hang || 3);
         cars.forEach((p, i) => {
-          const st = sw[i] || (sw[i] = { th: 0, om: 0, h: null, vh: null }), h = p.side ? -p.s : p.s;
+          const st = sw[i] || (sw[i] = { th: 0, om: 0, h: null, vh: null }), h = p.q === l.quat ? p.s : -p.s;
           if (!swingK || gdt <= 0 || gdt > 3) { st.h = h; st.vh = null; if (!swingK) { st.th = 0; st.om = 0; } }
           else {
             // two frames to know its speed before it can accelerate; a jump (the clock moved) starts afresh
@@ -3075,7 +3087,7 @@ const Game = {
           }
           p.y += up;
           putCar(body, p.x, p.y, p.z, p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q);
-          putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
+          putCar(cm[body + 'Car'] ? body + 'Car' : T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
         if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
           for (const r of l.riders[side]) {                // at their fixed places, riding down with the sagging track ropes

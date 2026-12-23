@@ -409,6 +409,7 @@ test('every type of every lift can be built, chosen for a whole line, saved and 
     for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.1) plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D });
     assert.ok(plan.ok, `no line for a ${type}`);
     const l = Net.buildLift(plan), styles = Object.keys(Lifts.stylesOf(l.T));
+    for (const f of Net.sites(l)) assert.equal(Terrain.treesNear([{ x: f.cx, z: f.cz }], Math.min(f.hl, f.hw)).length, 0, `trees inside a ${type} station`);
     assert.ok(styles.length >= 3, type);
     for (const style of styles) {
       Lifts.setStyle(l, style);
@@ -421,6 +422,29 @@ test('every type of every lift can be built, chosen for a whole line, saved and 
     Net.lifts[0].opt.station = 'constructor';           // not a type: back to the default
     assert.ok(styles.includes(Lifts.stationStyle(Net.lifts[0])));
   }
+});
+
+test('a cable car cabin stops level with its platform, on lines with pylons and without', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), seen = new Set(), geo = Lifts.makeCarrierMeshes(new THREE.Scene());
+  for (let a = 0; a < 6.28 && seen.size < 2; a += 0.1) {
+    const at = (d) => ({ x: n.x + Math.cos(a) * d, z: n.z + Math.sin(a) * d }), plan = Net.liftPlan('tram', at(60), at(1200));
+    if (!plan.ok) continue;
+    const l = Net.buildLift(plan), P = l.profileP, y = Lifts.ropeLine(P, l.a, 1, 0).map((p) => [Math.hypot(p.x - l.a.x, p.z - l.a.z), p.y]);
+    // the track rope is level as far as the dock reaches, at both ends
+    const docks = [y.filter(([s]) => s < P.dock + 0.01), y.filter(([s]) => s > P.hl - P.dock - 0.01)];
+    for (const dock of docks) assert.ok(dock.length > 1 && dock.every(([, h]) => h === dock[0][1]));
+    Lifts.setStyle(l, 'lomnica');                       // two arms, unless a pylon would be in the inner one's way
+    const body = Lifts.carModel(l), g = geo[body].geometry;
+    assert.equal(body, l.towers ? 'tramL1' : 'tramL');
+    g.computeBoundingBox();
+    const under = Lifts.tramFloor(l) - Lifts.stationH(l.T) - g.boundingBox.min.y;       // the frame below the cabin's floor
+    assert.ok(under > 0 && under < 1.2, `${body}: ${under}`);
+    seen.add(body); Net.remove(l);
+  }
+  assert.equal(seen.size, 2);
 });
 
 test('a modern Poma has platters all round the rope and never runs out of them', () => {
