@@ -337,6 +337,32 @@ test('the tyres in a station turn just as fast as the carriers under them move',
     assert.ok(seen > 20);
   }
 });
+test("in the stations the rope drops away from the open grips: to a lower bullwheel, a funitel's into the floor, a 3S's sideways", () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  const { Lifts } = vm.runInThisContext('({ Lifts })');
+  for (const type of ['chair4', 'chair6', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s']) {
+    boot(save); Game.money = 1e9;
+    const n = Net.nodes.find((x) => x.base), D = type === 'gondola3s' ? 1300 : 800;
+    let l = null;
+    for (let a = 0; a < 6.28 && !l; a += 0.1) {
+      const to = { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D }, plan = Terrain.inside(to.x, to.z) && Net.liftPlan(type, { x: n.x, z: n.z, node: n }, to);
+      if (plan && plan.ok) l = Net.buildLift(plan);
+    }
+    const T = l.T, drop = (r) => r[0].y - Math.min(...r.map((p) => p.y)), across = (p) => Math.abs((p.x - l.a.x) * l.dir.px + (p.z - l.a.z) * l.dir.pz);
+    const want = T.model === 'funitel' ? Lifts.stationH(T) - Lifts.deckY(T) : T.saddles ? 0 : 2.1, ropes = Lifts.stationRopes(l, l.profileP);
+    assert.equal(ropes.length, T.model === 'funitel' ? 8 : 2, `${type}: ropes in its two stations`);
+    for (const r of ropes) assert.ok(Math.abs(drop(r) - want) < 1e-6, `${type}: its rope drops ${drop(r)} m, not ${want}`);
+    if (T.model === 'funitel') continue;
+    // seen from a carrier the rope slides from its grip to the bullwheel: nothing of the carrier may hang there
+    const [, A, B] = ropes[0], to = [across(A) - across(B), B.y - A.y], pos = Lifts.carrierGeometry(T.model).attributes.position, len = Math.hypot(...to);
+    assert.ok(to[0] > 0.9, `${type}: the rope draws in beside the carriers`);
+    if (T.saddles) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), u = (x * to[0] + y * to[1]) / len;
+      if (u > 0.16 && u < len) assert.ok(Math.abs(x * to[1] - y * to[0]) / len > 0.15, `${type}: a part at ${x.toFixed(2)}, ${y.toFixed(2)} is in the rope's way`);
+    }
+  }
+});
 test('a mid-station on a slope keeps its carriers out of the snow, and pylons from older saves are fitted to it', () => {
   const { Lifts } = vm.runInThisContext('({ Lifts })');
   const save = sample().save; save.lifts = []; save.runs = [];
