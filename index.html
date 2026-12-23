@@ -65,6 +65,7 @@
         <button data-speed="4">4×</button>
       </span>
       <button id="more" aria-label="More">⋯</button>
+      <span class="tb-group" id="night" hidden><button id="next-cat">🚜 Next groomer</button><button id="end-night">☀ Next day</button></span>
       <button id="update" hidden>⟳ New version</button>
       <span class="tb-group more">
         <button id="earthworks" title="Show all terraforming: red = dug away, blue = filled">⛏ Earthworks</button>
@@ -98,6 +99,7 @@
     <button data-tool="cut" title="4 · €150 per tree"><span>🪓</span>Cut trees</button>
     <button data-tool="flatten" title="7 · raise, lower, level or smooth the ground, €0.50/m³"><span>⛰</span>Terraform</button>
     <button data-tool="food" title="6 · huts, restaurants and viewing platforms"><span>🍽</span>Food &amp; views</button>
+    <button data-tool="groom" title="8 · your groomers, tonight's work and the snow on your pistes"><span>🚜</span>Grooming</button>
     <button data-tool="bulldoze" title="5 · 50% refund"><span>✕</span>Remove</button>
     <button id="plan-mode" title="New lifts and runs become plans: free to place and change, built later from the Plans panel"><span>📐</span>Plan only</button>
     <div class="legend" id="slope-legend" hidden>
@@ -141,6 +143,8 @@
     <div class="profile" id="rp-profile"></div>
     <div id="rp-steep" hidden></div>
     <div id="rp-stats"></div>
+    <label class="toggle" id="rp-groom-row"><input type="checkbox" id="rp-groom"> Groom it at night</label>
+    <p id="rp-groom-note" class="small"></p>
     <button id="rp-edit" class="ghost-btn">✎ Change line, ends, width, colour</button>
     <button id="rp-remove" class="danger-btn">Remove</button>
   </div>
@@ -152,6 +156,15 @@
     <label class="slider" id="flat-size-row">Brush <input type="range" id="flat-size" min="0" max="12" step="1"><span id="flat-size-v"></span></label>
     <label class="slider" id="flat-by-row">How much <input type="range" id="flat-by" min="1" max="20" step="1"><span id="flat-by-v"></span></label>
     <p class="dim small">Brush size: this slider, or [ and ]. Earthworks cost €0.50 per m³; trees in the way are felled.</p>
+  </div>
+
+  <div id="groom-panel" class="side-panel" hidden>
+    <b>Grooming</b>
+    <div id="gr-tonight"></div>
+    <b class="pk-group">Your groomers</b>
+    <div id="gr-fleet"></div>
+    <details><summary>Buy a groomer</summary><div id="gr-shop"></div></details>
+    <details open><summary>Your pistes, most cut up first</summary><div id="gr-pistes"></div></details>
   </div>
 
   <div id="food-panel" class="side-panel" hidden>
@@ -256,6 +269,7 @@
     <div class="panel">
       <h2 id="summary-title"></h2>
       <div id="summary-body"></div>
+      <button id="watch-cats" class="ghost-btn">🚜 Watch the groomers at work</button>
       <button id="next-day">Start next day</button>
     </div>
   </div>
@@ -295,6 +309,7 @@
 <script src="js/labels.js"></script>
 <script src="js/lifts.js"></script>
 <script src="js/piste.js"></script>
+<script src="js/groom.js"></script>
 <script src="js/game.js"></script>
 <script src="js/main.js"></script>
 </body>

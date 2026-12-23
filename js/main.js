@@ -55,9 +55,20 @@ const UI = {
       <div class="row"><span>Stranded at dead ends</span><b>${fmt(st.stranded)}</b></div>
       <div class="row"><span>Reputation</span><b>${Math.round(Game.rep)}%</b></div>
       <div class="row"><span>Balance</span><b class="${Game.money < 0 ? 'neg' : ''}">${money(Game.money)}</b></div>` +
+      `<p class="rep-why"><b>Tonight:</b> ${UI.tonight()}</p>` +
       UI.repLosses(st) + UI.dangers().map((d) => `<p class="danger">${d}</p>`).join('');
     $('#summary-title').textContent = `Day ${Game.day} is over`;
+    $('#watch-cats').hidden = !Groom.tonight().teams.some((t) => t.jobs.length);
     $('#summary').hidden = false;
+  },
+  // the coming night's grooming in a few words, and what is missing to get it all done
+  tonight() {
+    const plan = Groom.tonight(), { left, steep } = Groom.short(plan), n = plan.pistes.length, k = Game.cats.length, end = DAY_END + Math.max(0, ...plan.teams.map((t) => t.at));
+    if (!n) return 'no pistes to groom.';
+    const snow = plan.snow >= 1 ? `${Math.round(plan.snow)} cm of new snow. ` : '', late = left.length - steep.length;
+    return snow + (k ? `${k} groomer${k > 1 ? 's' : ''} get${k > 1 ? '' : 's'} ${left.length ? `${n - left.length} of ${n} pistes` : n > 1 ? `all ${n} pistes` : 'the piste'} done by ${clock(end)}, for ${money(plan.cost)}.` : 'You have no groomers, so the pistes stay cut up.') +
+      (steep.length ? ` <span class="warn">⚠ ${steep.length} black piste${steep.length > 1 ? 's need' : ' needs'} a groomer with a winch.</span>` : '') +
+      (k && late > 0 ? ` <span class="warn">⚠ ${late} ${late > 1 ? 'are' : 'is'} not finished when their shift ends: another groomer would help.</span>` : '');
   },
   // Why the reputation is where it is: `st` is one day's stats, repEnd the reputation at the end of it.
   repReport(st, repEnd, live) {
@@ -139,12 +150,14 @@ const UI = {
   },
 };
 
+const clock = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 // What moves guests' happiness, for the reputation panel. `tip` says what to do about a loss.
 const MOOD = {
   queue: { name: 'Waiting in lift queues', tip: 'Guests lose patience after 8 minutes in a queue. Give the busy lift more capacity (a faster line, more carriers or a bigger type), or build a second lift next to it.' },
   cold: { name: 'Long, cold rides on open chairs', tip: 'Open chairs get cold after about 5 minutes. Upgrade to a bubble chair or a gondola, or speed the line up.' },
   tbar: { name: 'Beginners on T-bars and button lifts', tip: 'Beginners struggle on surface lifts. Give them a magic carpet or a chairlift up to their blue runs.' },
   sidehill: { name: 'Pistes that lean sideways', tip: 'Beginners mind it most. Terraform these runs (in the run tool), or redraw them closer to the fall line.' },
+  snow: { name: 'The snow on the pistes', tip: 'Every guest cuts the piste up a bit more. Get it groomed at night (🚜 Grooming), give the busy ones more width, or build another run beside them.' },
   strand: { name: 'Dead ends, walking back', tip: 'Every run should end at a lift or a lodge. Guests got stuck after these:' },
   refund: { name: 'Nothing they could ski (refunded)', tip: 'Every kind of guest needs a run they can ski from a lift at the base: beginners need blue runs, intermediates blue or red.' },
   hungry: { name: "Couldn't get to food in time", tip: 'Build a mountain hut or a restaurant near your busy lifts and runs.' },
@@ -512,6 +525,7 @@ const App = {
     if (save && Game.fitted.length) UI.toast(`Mid-stations now have halls as long as real ones, and these hold the rope beside them. Hand-placed pylons that no longer fitted on ${[...new Set(Game.fitted)].join(', ')} were taken out or replaced by automatic ones, free of charge.`);
     if (save && Game.rerated.length) UI.toast(`Runs are now coloured by how steep they really are, terraforming included. Changed: ${Game.rerated.join(', ')}.`);
     if (save && Game.raised.length) UI.toast(`The mountain is now mapped every 10 m instead of 20 m. Some hand-placed pylons on ${Game.raised.join(', ')} were raised a few metres, free of charge, so the carriers clear bumps the old map smoothed over.`);
+    if (save && Game.gotCats) UI.toast(`Your pistes are now groomed by real groomers: you got ${Game.cats.length} for free, enough for all of them. See 🚜 Grooming.`);
     setInterval(() => Save.write(), 20000);
     addEventListener('beforeunload', () => Save.write(true));
     // the tab going to the background (or a phone locking) may be the last chance to upload
@@ -597,7 +611,14 @@ const App = {
 
     for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => this.setTool(b.dataset.tool);
     for (const b of document.querySelectorAll('[data-speed]')) b.onclick = () => this.setSpeed(this.speedOf(b));
-    $('#next-day').onclick = () => { $('#summary').hidden = true; Game.nextDay(); Save.write(true); };
+    $('#next-day').onclick = $('#end-night').onclick = () => { $('#summary').hidden = $('#night').hidden = true; this.follow = null; if (Game.night) this.setSpeed(this.daySpeed); Game.nextDay(); Save.write(true); };
+    $('#watch-cats').onclick = () => {
+      $('#summary').hidden = true; $('#night').hidden = false;
+      Game.dayOver = false; Game.night = true; Game.time = DAY_END + CAT_GAP; this.daySpeed = Game.speed; this.setSpeed(5 / TIME_SCALE);
+      this.setTool('select'); Game.render(); this.nextCat();
+    };
+    $('#next-cat').onclick = () => this.nextCat();
+    this.bindGroomPanel();
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
     $('#to-menu').onclick = $('#update').onclick = async () => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname); };
@@ -641,7 +662,7 @@ const App = {
         if (e.key === '[' || e.key === ']') { this.stepPylon(e.key === ']' ? 1 : -1); e.preventDefault(); return; }
         if (e.key === 'Enter') { this.finishPylons(); return; }
       }
-      const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten' };
+      const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten', '8': 'groom' };
       if (keys[e.key]) this.setTool(keys[e.key]);
       else if (e.key === '[' || e.key === ']') {
         this.setBrush(e.key === ']' ? 1 : -1);
@@ -680,7 +701,7 @@ const App = {
   // A finger doesn't hover. Where a click would spend money a tap therefore only points, which shows the plan and its
   // price, and the button in the hint bar builds it. Everywhere else a tap is a click.
   tap(e) {
-    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze';
+    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze' && t !== 'groom';
     this.aim = null; this.mouse = { x: e.clientX, y: e.clientY };
     if (asks) this.aim = this.pickTerrain();
     this.updateHover();
@@ -719,6 +740,7 @@ const App = {
     this.clearFoodVis();
     $('#run-options').hidden = t !== 'run';
     $('#flat-options').hidden = t !== 'flatten';
+    $('#groom-panel').hidden = t !== 'groom'; if (t === 'groom') this.refreshGroomPanel();
     $('#pylon-panel').hidden = t !== 'pylons';
     $('#profile-dock').hidden = t !== 'pylons';
     $('#hud').classList.toggle('pylons', t === 'pylons');
@@ -789,7 +811,7 @@ const App = {
       if (node) { this.snapRing.visible = true; this.snapRing.position.set(node.x, node.y + 3, node.z); }
       this.joinRing.visible = !!junction;
       if (junction) this.joinRing.position.set(junction.x, junction.y + 3, junction.z);
-      if (this.tool === 'select' || this.tool === 'bulldoze') {
+      if (this.tool === 'select' || this.tool === 'bulldoze' || this.tool === 'groom') {
         const f = Net.foodNear(hit.x, hit.z);
         if (f) this.showFoodTooltip(f); else this.showTooltip(Net.edgeNear(hit.x, hit.z));
       }
@@ -831,7 +853,7 @@ const App = {
         (this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : '');
     } else {
       tt.innerHTML = `<b style="color:${e.diff === 2 ? '#fff' : DIFF[e.diff].css}">${e.name} · ${DIFF[e.diff].name}</b><br>
-        ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%${this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : ''}`;
+        ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%${e.planned ? '' : `<br>snow: ${Groom.word(e)}`}${this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : ''}`;
     }
     if (e.planned) tt.innerHTML += `<br><span class="plan-tag">📐 plan · about ${money(Net.planCost(e).total)} to build</span>`;
     if (this.tool === 'bulldoze') tt.innerHTML += e.planned ? '<br><span class="neg">Click to delete this plan</span>' : `<br><span class="neg">Click to remove · refund ${money((e.kind === 'lift' ? Net.lineInfo(e).cost : e.cost) / 2)}</span>`;
@@ -907,6 +929,7 @@ const App = {
         : e.ghost != null ? `Click to add a pylon here (${money(Lifts.towerPrice(e.l.T, e.l.T.towerH, Lifts.pylonType(e.l)))})`
         : 'Point at the lift line to add a pylon · drag pylons to move them · <b>+ / −</b> height (Shift = 5 m) · <b>Del</b> removes · <b>Enter</b> done';
     }
+    else if (t === 'groom') hint = Game.night ? '<b>The groomers are out.</b> ☀ Next day ends the night.' : '<b>Grooming</b>: click a piste to see its snow, and to groom it or leave it bumpy';
     else if (t === 'cut') {
       const n = h ? Terrain.treesNear([h], this.brush).length : 0;
       hint = (this.touch ? `Drag over trees to fell them · <b>${money(TREE_COST)}</b> each` : `Click or drag to fell trees · ${n} under the brush · <b>${money(n * TREE_COST)}</b> · <span class="dim">[ ] brush size · right-drag to rotate</span>`) +
@@ -1029,6 +1052,9 @@ const App = {
       }
       this.applyPylons();
       return;
+    } else if (t === 'groom') {
+      const e = h && Net.edgeNear(h.x, h.z);
+      if (e && e.kind === 'run') { this.setTool('select'); this.openRunPanel(e); }
     } else if (t === 'select') {
       const f = h && Net.foodNear(h.x, h.z);
       this.closeRunPanel();
@@ -1291,6 +1317,7 @@ const App = {
     $('#rp-close').onclick = () => this.closeRunPanel();
     $('#rp-edit').onclick = () => this.editRun(this.panelRun);
     $('#rp-remove').onclick = () => this.askRemove(this.panelRun);
+    $('#rp-groom').onchange = (e) => { Groom.leave(this.panelRun, !e.target.checked); this.refreshRunPanel(); Save.write(); };
   },
   openRunPanel(r) {
     this.closeLiftPanel(); this.closeFoodPanel();
@@ -1306,7 +1333,11 @@ const App = {
     $('#rp-name').innerHTML = `${r.name} · ${DIFF[r.diff].name}${r.planned ? ' · 📐 planned' : ''}`;
     $('#rp-stats').innerHTML = row('Length / drop', `${fmt(r.len)} m / ${fmt(r.a.y - r.b.y)} m`) + row('Steepest', `${Math.round(r.maxG * 100)}%`) + row('Width', `${r.width} m`) +
       (r.cross > 0.3 ? row('Leans sideways', `<span class="neg">${Math.round(r.cross * 100)}%, skiers dislike it</span>`) : '') +
-      (r.planned ? row('To build it', `about ${money(Net.planCost(r).total)}`) : row('Skiers on it', `${on}${crowd > 6 ? ' <span class="neg">· crowded, make it wider</span>' : ''}`));
+      (r.planned ? row('To build it', `about ${money(Net.planCost(r).total)}`) : row('Skiers on it', `${on}${crowd > 6 ? ' <span class="neg">· crowded, make it wider</span>' : ''}`) + row('Snow', Groom.word(r)) + row('Skied it today', fmt(r.skied || 0)));
+    const tonight = Groom.tonight().done.get(r) || 0;
+    $('#rp-groom-row').hidden = $('#rp-groom-note').hidden = !!r.planned; $('#rp-groom').checked = !r.natural;
+    $('#rp-groom-note').innerHTML = r.natural ? 'Left to the bumps: freeriders like that, all others don\'t.' : tonight > 0.999 ? '<span class="dim">Gets groomed tonight.</span>'
+      : `<span class="warn">⚠ ${r.diff === 2 && !Game.cats.some((c) => CATS[c.type].winch) ? 'Too steep for your groomers: black pistes need one with a winch.' : tonight > 0 ? 'Only partly groomed tonight, the shift is too short.' : 'Not groomed tonight: your groomers have no time left for it.'}</span>`;
     $('#rp-remove').textContent = r.planned ? 'Delete this plan' : `Remove · ${money(r.cost / 2)} back`;
     const key = [r.id, r.diff, Net.version, Terrain.version].join();
     if (key !== this.steepKey) { this.steepKey = key; this.markSteep(r); }
@@ -1323,6 +1354,62 @@ const App = {
       spots.slice(0, 6).map((s, k) => `<button data-steep="${k}" aria-label="Show this place">▲ ${Math.round(s.g * 100)}% · ${fmt(s.len)} m${s.here ? '' : ', another part'}</button>`).join('');
     for (const b of box.querySelectorAll('button')) b.onclick = () => this.flyTo(spots[b.dataset.steep].p, 260);
   },
+  // ---------- grooming ----------
+  bindGroomPanel() {
+    $('#groom-panel').onclick = (e) => {
+      const b = e.target.closest('[data-buy], [data-sell], [data-see], [data-leave]'), d = b && b.dataset;
+      if (!b) return;
+      const after = () => { this.refreshGroomPanel(); this.updateHud(); Save.write(); };
+      if (d.buy) {
+        if (Game.money < CATS[d.buy].cost) return UI.toast(`Not enough money: it costs ${money(CATS[d.buy].cost)}.`);
+        Groom.buy(d.buy); after();
+        const p = Groom.yard()[Game.cats.length - 1];
+        if (p && !Game.night) { this.flyTo({ x: p.x, y: Terrain.height(p.x, p.z) + 4, z: p.z }, 110, new THREE.Vector3(Math.sin(p.yaw + 0.6), 0.45, Math.cos(p.yaw + 0.6))); UI.toast(`🚜 Your new ${CATS[d.buy].name} stands by the lodge.`); }
+      } else if (d.sell) UI.ask(`Sell a ${CATS[d.sell].name}?`, `<p>You get ${money(CATS[d.sell].cost / 2)}, half of what a new one costs.</p>`, 'Sell it', () => { Groom.sell(d.sell); after(); });
+      else {
+        const r = Net.runs.find((x) => x.id === +(d.see || d.leave));
+        if (!r) return;
+        if (d.leave) { Groom.leave(r, !b.checked); after(); } else { const m = r.dense[r.dense.length >> 1]; this.flyTo(m, 300); }
+      }
+    };
+  },
+  refreshGroomPanel() {
+    if ($('#groom-panel').hidden) return;
+    // (only what changed is written anew, so that a press isn't lost)
+    const put = (id, html) => { const el = $(id); if (el._html !== html) el.innerHTML = el._html = html; }, plan = Groom.tonight();
+    put('#gr-tonight', `<p class="small"><b>${Game.night ? 'Now' : 'Tonight'}:</b> ${UI.tonight()}</p>`);
+    put('#gr-fleet', Object.entries(CATS).map(([k, T]) => [k, T, Game.cats.filter((c) => c.type === k).length]).filter((x) => x[2]).map(([k, T, n]) =>
+      `<div class="row"><span>${n} × ${T.name}<br><span class="dim small">${T.ha} ha an hour each</span></span><button data-sell="${k}">Sell one</button></div>`).join('') || '<p class="dim small">None yet.</p>');
+    put('#gr-shop', `<p class="dim small">Each costs ${money(CAT_HOUR)} an hour while it works, at most ${SHIFT / 3600} hours a night. A piste of 1 km and ${RUN_WIDTH} m width is ${(RUN_WIDTH / 10).toFixed(1)} ha.</p>` + Object.entries(CATS).map(([k, T]) =>
+      `<button class="pick" data-buy="${k}"><span class="pk-ico">🚜</span><span class="pk-name">${T.name}</span><span class="pk-meta">${T.ha} ha an hour${T.winch ? ' · black pistes too' : ''} · <b>${money(T.cost)}</b></span><span class="pk-desc">${T.desc}</span></button>`).join(''));
+    const all = Net.chains().filter((c) => !c[0].planned).map((c) => ({ r: c[0], wear: Math.max(...c.map((r) => r.wear)), done: plan.done.get(c[0]) || 0 })).sort((a, b) => Math.round((b.wear - a.wear) * 20) || a.r.id - b.r.id);
+    put('#gr-pistes', all.map(({ r, wear, done }) => `<div class="row"><button class="see" data-see="${r.id}"><span style="color:${DIFF[r.diff].css}">●</span> ${r.name}<br><span class="dim small">${Groom.word({ wear })}${r.natural ? '' : done > 0.999 ? '' : ' · <span class="warn">not finished tonight</span>'}</span></button>` +
+      `<input type="checkbox" data-leave="${r.id}" aria-label="Groom ${r.name} at night"${r.natural ? '' : ' checked'}></div>`).join('') || '<p class="dim small">No pistes yet.</p>');
+  },
+  // go along with the next team of groomers at work, until the map is moved
+  nextCat() {
+    const out = Groom.tonight().teams.map((t) => t.cats.find((c) => c.pose && c.busy)).filter(Boolean);
+    if (!out.length) return UI.toast('No groomer is at work any more.');
+    this.showCat(out[(out.indexOf(this.wasFollow) + 1) % out.length]);
+  },
+  showCat(c) {
+    const q = c.pose, p = { x: q.x, y: q.y + 5, z: q.z }, turn = [0.8, -0.8, 2.3, -2.3, 1.55, -1.55, 0, 3.14];
+    this.flyTo(p, 95, this.clearWay([p], 95, [0.5, 0.9, 1.6].flatMap((up) => turn.map((a) => [Math.sin(q.yaw + a), up, Math.cos(q.yaw + a)]))));
+    this.wasFollow = this.follow = c; this.at = { x: q.x, y: q.y, z: q.z };
+  },
+  goAlong() {
+    const c = this.follow, q = c && c.pose, cam = this.camera.position;
+    if (!c) return;
+    if (!q || !Game.night || !this.hold) { this.follow = null; return; }
+    const d = new THREE.Vector3(q.x - this.at.x, q.y - this.at.y, q.z - this.at.z); this.at = { x: q.x, y: q.y, z: q.z };
+    if (this.fly) { this.fly.toT.add(d); this.fly.toP.add(d); return; }
+    this.controls.target.add(d); cam.add(d); this.hold.add(d);
+    for (let u = 0.1; u < 1; u += 0.1) {                                  // the ground came between: look from another side
+      const x = q.x + (cam.x - q.x) * u, z = q.z + (cam.z - q.z) * u;
+      if (Terrain.inside(x, z) && Terrain.height(x, z) > q.y + 5 + (cam.y - q.y - 5) * u) return this.showCat(c);
+    }
+  },
+
   // lay a finished run anew: the same tool, starting from the line it has
   editRun(r) {
     const line = Piste.tidy(r.dense.map((p) => ({ x: p.x, z: p.z }))), d = this.newDraft();
@@ -2526,7 +2613,7 @@ const App = {
       fromP: c.position.clone(), toP: new THREE.Vector3(target.x, target.y, target.z).add(off.multiplyScalar(dist)),
       fromS: this.shift, toS: { x: a.x - innerWidth / 2, y: a.y - innerHeight / 2 },
     };
-    this.hold = this.fly.toT;
+    this.hold = this.fly.toT; this.follow = null;
   },
   // the part of the window that no panel lies over, its middle (x, y) and size in px: the whole window as long as none is open
   clearArea() {
@@ -2556,7 +2643,7 @@ const App = {
       for (const p of places) {
         for (let i = 1; i <= 14; i++) {
           const u = (dist * i) / 14, x = p.x + d.x * u, z = p.z + d.z * u, over = p.y + d.y * u - (Terrain.inside(x, z) ? Terrain.height(x, z) : -1e4);
-          if (over < 2 || (over < 14 && u > 10 && Net.within(fps, x, z, 2))) cost += 4;
+          if (over < 2 || (over < 26 && u > 10 && Net.within(fps, x, z, 3))) cost += 4;
         }
         cost += 0.3 * Terrain.treesNear([p, { x: p.x + d.x * near, z: p.z + d.z * near }], 4).length;
       }
@@ -2615,11 +2702,17 @@ const App = {
   // the sky, fog, sunlight and falling snow for today's weather
   showWeather(dt) {
     const w = Game.weather, W = WEATHER[(w && w.kind) || 'sun'];
-    if (this._sky !== W) {
-      this._sky = W;
-      this.scene.background.set(W.sky); this.scene.fog.color.set(W.sky);
+    const n = Groom.dark = Game.night ? Math.min(1, Groom.dark + dt / 9) : 0;       // dusk, for those who stay to watch the groomers
+    if (this._sky !== W || this._dark !== n) {
+      this._sky = W; this._dark = n;
+      this.scene.background.set(W.sky).lerp(this._nightSky || (this._nightSky = new THREE.Color(0x14213a)), n); this.scene.fog.color.copy(this.scene.background);
+      this.hemi.intensity = 0.7 - 0.34 * n; this.hemi.color.set(0xe6f1ff).lerp(this._blue || (this._blue = new THREE.Color(0x93afe6)), n); this.sun.color.set(0xfff1dc).lerp(this._moon || (this._moon = new THREE.Color(0x86a4dc)), n);
+      const M = Looks.M.glass, k = Math.round(n * 4), E = this.envs || (this.envs = [this.scene.environment]);        // what shiny things reflect darkens in steps
+      this.scene.environment = E[k] || (E[k] = Looks.environment(this.renderer, 1 - k * 0.23));
+      M.emissive.set(0xffb45e); M.emissiveIntensity = 0.75 * clamp(n * 2 - 1, 0, 1);                                // lights in the windows
       this.scene.fog.far = W.fog + 12000; this.scene.fog.near = Math.min(12000, W.fog * 0.4);
     }
+    this.sun.intensity *= 1 - 0.55 * n;
     if (W !== WEATHER.sun) this.sun.intensity *= W === WEATHER.cloud ? 0.7 : W === WEATHER.snow ? 0.55 : 0.4;
     const snowing = w && (w.kind === 'snow' || w.kind === 'storm');
     this.snowfall.visible = !!snowing;
@@ -2647,6 +2740,7 @@ const App = {
     this.sun.target.position.set(Terrain.W / 2, 0, Terrain.D / 2); this.sun.target.updateMatrixWorld();
     this.sun.intensity = 0.55 + 0.4 * Math.sin(Math.PI * f);
     this.showWeather(dt);
+    this.goAlong();
     this.updateCamera(dt);
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
@@ -2682,10 +2776,9 @@ const App = {
   },
 
   updateHud() {
-    const hh = Math.floor(Game.time / 3600), mm = Math.floor((Game.time % 3600) / 60);
     $('#money').textContent = money(Game.money);
     $('#money').classList.toggle('neg', Game.money < 0);
-    $('#clock').textContent = `Day ${Game.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    $('#clock').textContent = `Day ${Game.day} · ${clock(Game.time)}`;
     $('#guests').textContent = fmt(Game.skiers.length);
     const a = Game.avgHappy();
     $('#happy').textContent = a === null ? '—' : `${a > 70 ? '😀' : a > 45 ? '🙂' : '😟'} ${Math.round(a)}%`;
@@ -2708,7 +2801,7 @@ const App = {
     const danger = UI.dangers()[0];
     $('#danger').hidden = !danger || Game.dayOver;
     if (danger) $('#danger').textContent = danger;
-    $('#status').textContent = Game.open ? (Game.time < LAST_ARRIVAL ? `${Math.round(Game.demandPerHour())} arrivals/h` : 'Ticket office closed') : 'Closed — build a lift and a run';
+    $('#status').textContent = Game.night ? 'Groomers at work' : Game.open ? (Game.time < LAST_ARRIVAL ? `${Math.round(Game.demandPerHour())} arrivals/h` : 'Ticket office closed') : 'Closed — build a lift and a run';
     for (const l of Net.lifts) {
       const q = l.queue.length, inner = l.T.bends && Lifts.partnerBelow(l);
       if (l.windHold && !inner && !Lifts.partnerBelow(l)) { l.label.show(true); l.label.set(`🌬️ ${l.name} · wind ${Math.round(l.wind || 0)} km/h`); l.label.el.classList.add('long'); continue; }
@@ -2721,6 +2814,7 @@ const App = {
     }
     if (this.panelLift) this.refreshLiftPanel();
     if (this.panelRun) this.refreshRunPanel();
+    this.refreshGroomPanel();
     if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();
   },

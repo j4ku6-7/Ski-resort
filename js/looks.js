@@ -72,7 +72,7 @@ const Looks = {
     renderer.toneMapping = THREE.CustomToneMapping;
   },
   // What shiny things reflect: a clear winter sky over snow, with a dark band of mountains between.
-  environment(renderer) {
+  environment(renderer, light = 1) {
     const s = new THREE.Scene(), sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `varying vec3 vP;
@@ -83,7 +83,7 @@ void main() {
   c = mix(vec3(0.30, 0.34, 0.40), c, smoothstep(ridge - 0.02, ridge + 0.02, d.y));
   c = mix(vec3(0.62, 0.66, 0.72), c, smoothstep(-0.03, 0.03, d.y));
   c += vec3(6.0, 5.4, 4.6) * smoothstep(0.985, 0.998, dot(d, normalize(vec3(0.5, 0.55, 0.5))));
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(c * vec3(${light.toFixed(3)}, ${light.toFixed(3)}, ${Math.sqrt(light * Math.min(1, light + 0.1)).toFixed(3)}), 1.0);
 }` }));
     s.add(sky);
     const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(s, 0.01).texture;
@@ -252,6 +252,148 @@ float surface(inout vec3 c) {
     return T.done();
   },
   PEOPLE: ['ski', 'stand', 'sit', 'foot'],
+
+  // ---------- groomers ----------
+  // A snow groomer in metres, facing +z, its tracks on the ground: a blade in front, a tiller (or a beam) behind.
+  // Lamps for the night: [x, y, z] of the lights in front and behind, and of the orange beacon. deck: where a winch stands.
+  GROOMER: {
+    p15: { front: [[-0.62, 1.42, 1.02], [0.62, 1.42, 1.02]], back: [[0, 2.1, -0.42]], beacon: [0, 2.72, 0.3] },
+    pb170: { front: [[-0.8, 1.22, 2.36], [0.8, 1.22, 2.36], [-0.7, 2.84, 1.9], [0.7, 2.84, 1.9]], back: [[0, 2.75, 0.3]], beacon: [0.5, 2.98, 1.1] },
+    pb100: { front: [[-0.8, 1.3, 2.4], [0.8, 1.3, 2.4], [-0.85, 2.92, 1.75], [0.85, 2.92, 1.75]], back: [[-0.8, 2.86, 0.25], [0.8, 2.86, 0.25]], beacon: [0, 3.02, 0.8] },
+    pb600: { front: [[-0.95, 1.36, 2.5], [0.95, 1.36, 2.5], [-0.85, 2.98, 1.8], [0.85, 2.98, 1.8]], back: [[-0.9, 2.92, 0.25], [0.9, 2.92, 0.25]], beacon: [0, 3.1, 0.8] },
+    leitwolf: { front: [[-0.95, 1.5, 2.55], [0.95, 1.5, 2.55], [-0.75, 3.02, 1.55], [0.75, 3.02, 1.55]], back: [[-0.7, 2.9, 0.1], [0.7, 2.9, 0.1]], beacon: [0.6, 3.16, 0.6] },
+  },
+  groomer(kind) {
+    const T = new Tint(), DARK = 0x1d2024, ALU = 0xb2b8be, GLASS = 0x25343f, two = (f) => { f(-1); f(1); };
+    const base = kind.replace(/w$/, ''), old = base === 'p15' || base === 'pb170', wolf = base === 'leitwolf', small = base === 'pb100';
+    const paint = { p15: 0xd9531e, pb170: 0xd8431f, pb100: 0xc4211b, pb600: 0xc4211b, leitwolf: 0xb8bec5 }[base];
+    // a body w wide with this outline [z, y] seen from the side, getting narrower by `taper` a metre above y0
+    const hull = (pts, w, c, f = 'paint', x = 0, taper = 0, y0 = 1.6) => {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: w, bevelEnabled: false }), P = g.attributes.position;
+      g.rotateY(-Math.PI / 2); g.translate(w / 2, 0, 0);
+      if (taper) { for (let i = 0; i < P.count; i++) P.setX(i, P.getX(i) * (1 - taper * Math.max(0, P.getY(i) - y0))); g.computeVertexNormals(); }
+      return T.add(g, c, f, x);
+    };
+    const wheel = (x, y, z, r, w, c, f = 'dark', seg = 12) => T.add(new THREE.CylinderGeometry(r, r, w, seg).rotateZ(Math.PI / 2), c, f, x, y, z);
+    const turned = (w, h, d, ry, rx, x, y, z, c, f) => T.add(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateY(ry), c, f, x, y, z);
+
+    // tracks: a belt round wheels, with an aluminium bar across it every 27 cm
+    const W = { p15: 1.4, pb170: 1.35, pb100: 1.05 }[base] || 1.55, gap = small ? 0.5 : 0.55, zf = small ? 2.0 : base === 'p15' ? 1.95 : 2.25, zr = -zf - 0.05, X = gap + W / 2;
+    const rim = [[zr + 0.65, 0.4, 0.36], [zf - 0.7, 0.4, 0.36], [zf, base === 'p15' ? 0.58 : 0.68, base === 'p15' ? 0.32 : 0.36], [zr, 0.7, 0.38]].flatMap(([z, y, r]) => Array.from({ length: 20 }, (_, k) => [z + r * Math.cos(k * 0.314), y + r * Math.sin(k * 0.314)]));
+    let at = rim.reduce((a, p) => (p[1] < a[1] ? p : a)); const first = at, belt = [];
+    do {                                                       // once round the outside of the wheels
+      belt.push(at); let next = rim[0];
+      for (const p of rim) { const c = (next[0] - at[0]) * (p[1] - at[1]) - (next[1] - at[1]) * (p[0] - at[0]); if (next === at || c < 0 || (c === 0 && Math.hypot(p[0] - at[0], p[1] - at[1]) > Math.hypot(next[0] - at[0], next[1] - at[1]))) next = p; }
+      at = next;
+    } while (at !== first && belt.length < 90);
+    const round = belt.map((p, i) => { const q = belt[(i + 1) % belt.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); }), L = round.reduce((a, b) => a + b, 0), n = Math.round(L / 0.27);
+    for (let k = 0; k < n; k++) {
+      let s = (k * L) / n, i = 0; while (s > round[i]) s -= round[i++];
+      const p = belt[i], q = belt[(i + 1) % belt.length], u = s / round[i], z = p[0] + (q[0] - p[0]) * u, y = p[1] + (q[1] - p[1]) * u, a = Math.atan2(q[1] - p[1], q[0] - p[0]), nz = Math.sin(a), ny = -Math.cos(a);
+      two((d) => {
+        turned(W * 0.94, 0.035, (L / n) * 1.04, 0, -a, d * X, y, z, 0x17191c, 'rubber');
+        turned(W, 0.11, 0.06, 0, -a, d * X, y + ny * 0.06, z + nz * 0.06, ALU, 'metal');
+      });
+    }
+    two((d) => {
+      for (let k = 0; k < 4; k++) { const z = zr + 0.65 + (k * (zf - zr - 1.35)) / 3; wheel(d * (X + W * 0.2), 0.42, z, 0.35, W * 0.42, 0x202327); wheel(d * (X + W * 0.2), 0.42, z, 0.17, W * 0.44, 0x868d94, 'metal', 8); }
+      wheel(d * (X + W * 0.2), base === 'p15' ? 0.58 : 0.68, zf, 0.3, W * 0.42, 0x202327); wheel(d * (X + W * 0.2), 0.7, zr, 0.35, W * 0.42, old ? 0xc98a1a : 0x3a3f45, 'dark', 9);
+    });
+    T.box(gap * 2 - 0.06, 0.62, zf - zr - 0.3, 0, 0.8, 0, DARK, 'dark');
+
+    // the cab: glass all round between dark posts, on a painted nose
+    const cab = (body, glass, roof, w, c, posts, taper = 0.07) => {
+      hull(body, w, c, 'paint', 0, taper); hull(glass, w - 0.06, GLASS, 'glass', 0, taper); hull(roof, w + 0.08, old ? c : DARK, old ? 'paint' : 'dark', 0, taper);
+      for (const [p, q, r] of posts) two((d) => T.limb([d * (w / 2 - 0.05) * (1 - taper * Math.max(0, p[1] - 1.6)), p[1], p[0]], [d * (w / 2 - 0.05) * (1 - taper * Math.max(0, q[1] - 1.6)), q[1], q[0]], r, r, old ? c : DARK, old ? 'paint' : 'dark', 4));
+    };
+    const mirrors = (w, y, z) => two((d) => { T.limb([d * w / 2, y + 0.3, z], [d * (w / 2 + 0.38), y + 0.22, z + 0.22], 0.025, 0.025, DARK, 'dark', 4); T.box(0.07, 0.46, 0.24, d * (w / 2 + 0.4), y, z + 0.22, DARK, 'dark'); });
+    const lamps = (y, z, w, k) => { T.box(w, 0.13, 0.12, 0, y, z - 0.07, DARK, 'dark'); for (let i = 0; i < k; i++) T.add(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 8).rotateX(Math.PI / 2), 0xe9eef2, 'glass', ((i + 0.5) / k - 0.5) * w * 0.94, y, z + 0.01); };
+    const G = this.GROOMER[base];
+    if (base === 'p15') {
+      // orange covers over the tracks with a ribbed nose, a grey cab in the middle, a ribbed grey bonnet behind
+      two((d) => {
+        hull([[-2.45, 1.12], [-2.45, 1.22], [1.2, 1.26], [2.9, 0.78], [2.75, 0.45], [2.45, 0.8], [1.2, 1.14]], W + 0.18, paint, 'paint', d * X);
+        const x = d * (X + W / 2 + 0.07);
+        for (let k = 0; k < 6; k++) T.box(0.05, 0.62, 0.1, x, 0.78, -2.25 + k * 0.82, paint); T.box(0.06, 0.1, 4.5, x, 0.5, -0.15, paint);
+        for (let k = 0; k < 6; k++) turned(W * 0.9, 0.05, 0.06, 0, 0.27, d * X, 1.24 - k * 0.065, 1.35 + k * 0.23, 0xe8682c, 'paint');
+      });
+      hull([[-2.3, 1.0], [-2.3, 1.42], [-0.3, 1.5], [-0.3, 1.0]], 1.25, 0x9d9f9c); for (let k = 0; k < 9; k++) T.box(1.05, 0.03, 0.07, 0, 1.47 + k * 0.008, -2.1 + k * 0.2, 0x7f8280, 'galv');
+      cab([[-0.35, 1.0], [1.12, 1.0], [1.05, 1.6], [-0.35, 1.6]], [[-0.33, 1.58], [1.04, 1.58], [0.72, 2.42], [-0.28, 2.46]], [[-0.38, 2.42], [0.8, 2.38], [0.74, 2.5], [-0.34, 2.56]], 1.5, 0xa9aaa4, [[[1.02, 1.6], [0.72, 2.42], 0.05], [[0.3, 1.6], [0.28, 2.44], 0.05], [[-0.3, 1.6], [-0.28, 2.46], 0.06]], 0.12);
+      two((d) => { T.limb([d * 0.62, 1.22, 1.06], [d * 0.62, 1.42, 1.0], 0.02, 0.02, DARK, 'dark', 4); T.add(new THREE.CylinderGeometry(0.11, 0.09, 0.1, 9).rotateX(Math.PI / 2), 0xe9eef2, 'glass', d * 0.62, 1.42, 1.0); });
+      // a beam on two arms and a grader behind it
+      two((d) => { T.limb([d * 0.5, 0.85, zr], [d * 1.1, 0.35, -3.6], 0.05, 0.05, 0x6b7177, 'galv'); T.limb([d * 1.1, 0.35, -3.6], [d * 1.1, 0.2, -4.4], 0.04, 0.04, 0x6b7177, 'galv'); });
+      T.box(4.5, 0.32, 0.16, 0, 0.18, -3.6, 0x8a5a34, 'cloth'); T.box(4.5, 0.2, 0.3, 0, 0.12, -4.4, 0x6b7177, 'galv');
+    } else {
+      if (base === 'pb170') {
+        // a square cab, black grille, a flat bed with a rail round it
+        cab([[0.25, 1.08], [2.3, 1.08], [2.34, 1.66], [0.25, 1.66]], [[0.28, 1.64], [2.32, 1.64], [2.05, 2.68], [0.3, 2.7]], [[0.18, 2.66], [2.12, 2.62], [2.08, 2.8], [0.22, 2.86]], 2.3, paint, [[[2.31, 1.66], [2.06, 2.66], 0.07], [[1.25, 1.66], [1.2, 2.68], 0.06], [[0.32, 1.66], [0.32, 2.7], 0.1]], 0.05);
+        T.box(1.9, 0.26, 0.06, 0, 1.3, 2.34, DARK, 'dark'); for (let k = 0; k < 3; k++) T.box(1.3, 0.025, 0.03, 0, 1.21 + k * 0.08, 2.38, 0x565c62, 'dark'); T.add(new THREE.TorusGeometry(0.1, 0.015, 4, 12), ALU, 'metal', 0, 1.3, 2.4);
+        two((d) => T.box(0.22, 0.16, 0.05, d * 1.0, 1.3, 2.35, 0xf09a2a, 'glass'));
+        T.box(2.5, 0.12, 2.6, 0, 1.2, -1.15, 0x5d646b, 'galv');
+        two((d) => { for (let k = 0; k < 4; k++) T.limb([d * 1.2, 1.25, -2.4 + k * 0.85], [d * 1.2, 1.6, -2.4 + k * 0.85], 0.025, 0.025, DARK, 'dark', 4); T.limb([d * 1.2, 1.6, -2.4], [d * 1.2, 1.6, 0.15], 0.025, 0.025, DARK, 'dark', 4); });
+        T.limb([-1.2, 1.6, -2.4], [1.2, 1.6, -2.4], 0.025, 0.025, DARK, 'dark', 4);
+        T.box(1.5, 0.5, 0.9, 0, 1.5, -0.45, 0x2b2f34, 'dark');
+        mirrors(2.3, 2.05, 2.0); lamps(2.84, 1.92, 1.7, 2);
+      } else if (!wolf) {
+        // PistenBully: red nose and cheeks, big sloping windscreen, louvres behind the cab, a low flat tail
+        const w = small ? 2.1 : 2.45, k = small ? -0.06 : 0;
+        cab([[-0.35, 1.05], [2.2, 1.05], [2.52, 1.28], [2.44, 1.66], [0.1, 1.95], [-0.35, 1.95]], [[0.12, 1.6], [2.43, 1.6], [1.92, 2.72 + k], [0.3, 2.78 + k]], [[-0.02, 2.74 + k], [2.0, 2.7 + k], [1.9, 2.86 + k], [0.1, 2.95 + k]], w, paint, [[[2.42, 1.62], [1.93, 2.72], 0.07], [[0.98, 1.72], [0.96, 2.78], 0.045], [[0.12, 1.9], [0.24, 2.8], 0.14]], 0.09);
+        two((d) => hull([[0.3, 1.9], [0.3, 2.72], [-0.12, 2.6], [-0.75, 1.95]], 0.16, paint, 'paint', d * (w / 2 - 0.16)));
+        hull([[0.05, 1.1], [0.05, 2.5], [-0.35, 2.4], [-1.0, 1.86], [-2.55, 1.5], [-2.6, 1.1]], w - 0.5, 0x25282d, 'dark');
+        two((d) => { hull([[-0.3, 1.08], [-0.3, 1.9], [-1.15, 1.66], [-1.5, 1.08]], 0.2, paint, 'paint', d * (w / 2 - 0.12)); for (let i = 0; i < 5; i++) turned(0.05, 0.05, 0.62 - i * 0.05, 0, 0.42, d * (w / 2 - 0.0), 1.2 + i * 0.11, -0.78 + i * 0.03, DARK, 'dark'); });
+        two((d) => hull([[-1.4, 1.12], [-1.5, 1.42], [-2.75, 1.3], [-2.75, 1.12]], small ? 0.7 : 1.0, 0x2b2f34, 'dark', d * (small ? 0.75 : 1.0)));
+        T.limb([-w / 2 + 0.3, 1.8, -0.55], [-w / 2 + 0.3, 2.85, -0.45], 0.075, 0.075, 0xc3c8cd, 'metal', 8);                    // exhaust
+        T.box(w * 0.86, 0.1, 0.05, 0, 1.46, 2.5, 0x8f1512); two((d) => T.box(0.42, 0.13, 0.06, d * (w / 2 - 0.3), 1.34, 2.49, 0xdfe6ec, 'glass'));
+        mirrors(w, 2.0, 2.05); lamps(2.95 + k, 1.84, w * 0.8, 6); lamps(2.93 + k, 0.02, w * 0.7, 4);
+      } else {
+        // Leitwolf: a dark cab leaning forward, silver flanks that rise to its shoulders and fall away to the tail
+        cab([[0.2, 1.05], [2.35, 1.05], [2.62, 1.4], [2.45, 1.72], [0.2, 1.8]], [[0.1, 1.7], [2.46, 1.68], [1.62, 2.86], [0.05, 2.9]], [[-0.3, 2.62], [0.0, 2.84], [1.72, 2.82], [1.6, 2.98], [0.05, 3.02], [-0.35, 2.72]], 2.35, 0x2a2e33, [[[2.44, 1.7], [1.63, 2.86], 0.08], [[1.05, 1.76], [0.8, 2.88], 0.05], [[0.15, 1.8], [0.0, 2.9], 0.15]], 0.11);
+        two((d) => hull([[2.4, 1.12], [2.5, 1.42], [0.85, 1.78], [0.0, 2.32], [-0.45, 2.2], [-1.6, 1.85], [-2.75, 1.42], [-2.7, 1.2], [-0.5, 1.1]], 0.5, paint, 'paint', d * 1.02, 0.12, 1.3));
+        two((d) => { T.box(0.03, 0.12, 0.5, d * 1.28, 1.52, 0.2, DARK, 'dark'); T.box(0.03, 0.05, 1.3, d * 1.285, 1.3, -1.4, 0x7d848b, 'galv'); });
+        hull([[0.1, 1.1], [0.0, 2.3], [-0.5, 2.15], [-1.7, 1.78], [-2.8, 1.36], [-2.8, 1.1]], 1.6, 0x2a2e33, 'dark');
+        for (let k = 0; k < 5; k++) T.box(1.3, 0.04, 0.1, 0, 2.02 - k * 0.09, -0.85 - k * 0.26, 0x43494f, 'dark');
+        T.limb([-0.85, 1.7, -0.7], [-0.85, 2.7, -0.62], 0.07, 0.07, 0xc3c8cd, 'metal', 8);
+        two((d) => T.box(0.36, 0.13, 0.05, d * 0.9, 1.48, 2.56, 0xe9eef2, 'glass'));
+        mirrors(2.35, 2.1, 2.0); lamps(3.02, 1.6, 1.8, 6); lamps(2.95, -0.22, 1.5, 4);
+      }
+      // the blade: a curved plate with a grid on top, wings turned forward, on two arms
+      const bw = small ? 3.6 : old ? 4.2 : 5.0, z0 = zf + (small ? 1.15 : 1.35), bc = wolf ? 0x33373c : 0x23262b;
+      const plate = [[z0 + 0.2, 0.05], [z0 + 0.02, 0.38], [z0, 0.72], [z0 + 0.12, 1.04], [z0 + 0.04, 1.06], [z0 - 0.09, 0.74], [z0 - 0.07, 0.36], [z0 + 0.12, 0.03]];
+      hull(plate, bw, bc, 'dark'); T.box(bw, 0.07, 0.1, 0, 0.06, z0 + 0.17, old ? 0x868d94 : 0xb23a2c, 'metal');
+      two((d) => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(plate.map(([z, y]) => new THREE.Vector2(z - z0, y))), { depth: 0.75, bevelEnabled: false }); g.rotateY(-Math.PI / 2); g.translate(d > 0 ? 0.75 : 0, 0, 0); g.rotateY(-d * 0.6); T.add(g, bc, 'dark', d * bw / 2, 0, z0); });
+      for (let k = 0; k <= Math.round(bw / 0.28); k++) T.box(0.03, 0.34, 0.03, -bw / 2 + k * (bw / Math.round(bw / 0.28)), 1.22, z0 + 0.12, bc, 'dark'); for (const y of [1.22, 1.4]) T.box(bw, 0.04, 0.05, 0, y, z0 + 0.12, bc, 'dark');
+      two((d) => { T.limb([d * 0.42, 0.72, zf - 0.3], [d * 0.62, 0.45, z0 - 0.05], 0.09, 0.08, DARK, 'dark', 6); T.limb([d * 0.3, 1.02, zf - 0.1], [d * 1.0, 0.75, z0 - 0.05], 0.05, 0.05, 0x9aa1a8, 'metal', 6); });
+      T.box(1.5, 0.5, 0.18, 0, 0.55, z0 - 0.2, DARK, 'dark');
+      // the tiller: a covered shaft with the comb that leaves the corduroy trailing behind it, a flap at each end
+      const tw = small ? 3.9 : old ? 4.4 : 5.4, z1 = zr - 0.95, tc = old ? 0xd9a514 : wolf ? 0x2a2e33 : 0x33373c, fc = old ? 0xd9a514 : wolf ? 0xb3231c : 0x3a3f45;
+      two((d) => { T.limb([d * 0.4, 0.95, zr + 0.35], [d * 0.5, 0.62, z1 + 0.1], 0.08, 0.08, DARK, 'dark', 6); T.limb([d * 0.25, 1.15, zr + 0.4], [d * 0.8, 0.66, z1 - 0.1], 0.045, 0.045, 0x9aa1a8, 'metal', 6); });
+      hull([[z1 + 0.12, 0.16], [z1 + 0.1, 0.52], [z1 - 0.18, 0.66], [z1 - 0.52, 0.5], [z1 - 0.58, 0.16]], tw, tc, old ? 'paint' : 'dark');
+      hull([[z1 - 0.5, 0.42], [z1 - 0.54, 0.3], [z1 - 1.42, 0.02], [z1 - 1.42, 0.08]], tw, fc, old ? 'paint' : 'dark');
+      for (let k = 0; k < Math.round(tw / 0.36); k++) turned(0.05, 0.05, 0.95, 0, -0.36, (k + 0.5) * 0.36 - tw / 2, 0.27, z1 - 0.95, wolf ? 0x8a1913 : 0x16181b, 'dark');
+      two((d) => T.box(0.09, 0.5, 1.3, d * (tw / 2 + 0.05), 0.3, z1 - 0.45, fc, 'paint'));
+    }
+    T.ball(0.1, ...G.beacon, 0xf28a18, 'glass', 1, 1.25, 1); T.limb([G.beacon[0], G.beacon[1] - 0.2, G.beacon[2]], [G.beacon[0], G.beacon[1] - 0.06, G.beacon[2]], 0.05, 0.05, DARK, 'dark', 6);
+    if (base !== kind) {                                     // the winch's drum on the tail; the boom above it turns (boom())
+      wheel(0, 1.78, -1.75, 0.46, 1.0, 0x41474d, 'galv', 14); two((d) => wheel(d * 0.54, 1.78, -1.75, 0.56, 0.07, wolf ? 0xb3231c : 0x8b9299, 'paint', 16));
+      T.box(1.5, 0.16, 1.5, 0, 1.32, -1.75, DARK, 'dark');
+    }
+    return T.done();
+  },
+  // the winch's boom, turning on the drum (its origin): a frame leaning out over +z, the cable leaves the wheel at its tip
+  boom(kind) {
+    const T = new Tint(), c = kind === 'leitwolfw' ? 0x9aa1a8 : 0xc4211b, f = kind === 'leitwolfw' ? 'galv' : 'paint', TIP = this.BOOM_TIP;
+    const P = (d, u) => [d * (0.62 - 0.36 * u), 0.1 + (TIP[0] - 0.1) * u, -0.55 + (TIP[1] + 0.55) * u];
+    for (const d of [-1, 1]) {
+      T.limb(P(d, 0), P(d, 0.55), 0.09, 0.08, c, f, 6); T.limb(P(d, 0.5), P(d, 1), 0.08, 0.06, c, f, 6);
+      T.limb([d * 0.62, 0.1, 0.55], P(d, 0.6), 0.055, 0.055, c, f, 6);
+    }
+    for (const u of [0.3, 0.62, 0.9]) T.limb(P(-1, u), P(1, u), 0.05, 0.05, c, f, 6);
+    T.limb(P(-1, 0.3), P(1, 0.62), 0.035, 0.035, c, f, 5); T.limb(P(1, 0.62), P(-1, 0.9), 0.035, 0.035, c, f, 5);
+    T.add(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 14).rotateZ(Math.PI / 2), 0xb3231c, 'paint', 0, TIP[0], TIP[1]);
+    T.add(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 16), 0x2a2e33, 'dark', 0, 0.02, 0);
+    return T.done();
+  },
+  BOOM_TIP: [1.8, 1.7],                                     // [up, out] from the drum
 
   // ---------- spruces ----------
   // r of the vertex colour: how dark this part of the crown is; g: how much snow lies on it; b: trunk.

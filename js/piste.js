@@ -176,10 +176,13 @@ const Piste = {
   // The surface of a run, cut from the ground's own triangles so that it lies exactly on them. Each point knows its
   // place across the run; the material draws the edges from that and fades out past them, so they are never jagged.
   // `tint`: a colour (hex) or one per point of the line. `others`: fields of the runs it meets, whose edges go on through it.
-  skin(dense, width, tint, others = [], kind = 'snow', f = this.field(dense, width)) {
-    const pos = [], nor = [], at = [], col = [], idx = [], id = new Int32Array(f.w * f.h).fill(-1), c = new THREE.Color();
+  skin(dense, width, tint, others = [], kind = 'snow', f = this.field(dense, width), mat = this.material(kind)) {
+    const pos = [], nor = [], at = [], row = [], col = [], idx = [], cum = new Path(dense).cum, id = new Int32Array(f.w * f.h).fill(-1), c = new THREE.Color();
     const colour = Array.isArray(tint) ? tint.map((h) => c.set(h).toArray()) : null, plain = colour ? null : c.set(tint).toArray();
-    const add = (x, y, z, nx, ny, nz, o, e, ext, cover, k) => { pos.push(x, y, z); nor.push(nx, ny, nz); at.push(o, e, ext, cover); col.push(...(plain || colour[k])); return pos.length / 3 - 1; };
+    const add = (x, y, z, nx, ny, nz, o, e, ext, cover, k) => {
+      const a = dense[k], b = dense[k + 1] || a, dx = b.x - a.x, dz = b.z - a.z, t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      pos.push(x, y, z); nor.push(nx, ny, nz); at.push(o, e, ext, cover); row.push(b === a ? cum[k] : cum[k] + t * (cum[k + 1] - cum[k])); col.push(...(plain || colour[k])); return pos.length / 3 - 1;
+    };
     const vert = (i, j) => {
       const q = j * f.w + i;
       if (id[q] >= 0) return id[q];
@@ -214,32 +217,39 @@ const Piste = {
       }
     }
     const geo = new THREE.BufferGeometry();
-    for (const [name, v, n] of [['position', pos, 3], ['normal', nor, 3], ['aPlace', at, 4], ['aTint', col, 3]]) geo.setAttribute(name, new THREE.Float32BufferAttribute(v, n));
+    for (const [name, v, n] of [['position', pos, 3], ['normal', nor, 3], ['aPlace', at, 4], ['aRow', row, 1], ['aTint', col, 3]]) geo.setAttribute(name, new THREE.Float32BufferAttribute(v, n));
     geo.setIndex(idx);
-    const mesh = new THREE.Mesh(geo, this.material(kind)); mesh.renderOrder = kind === 'draft' ? -1 : kind === 'path' ? -3 : -2; mesh.receiveShadow = true;
+    const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = kind === 'draft' ? -1 : kind === 'path' ? -3 : -2; mesh.receiveShadow = true;
     return mesh;
   },
 
   // Groomed snow in the groomer's passes, with ribs across the slope close up and an edge line in the run's colour.
-  // From far away the whole run takes on some of its colour, so the map stays easy to read.
+  // From far away the whole run takes on some of its colour, so the map stays easy to read. Guests cut the ribs up into bumps.
   //   snow: a finished run · draft: one being drawn, coloured by steepness · plan: a blueprint · path: a trodden footpath
+  // How a finished run's snow looks just now (see Groom.paint): a material of its own, but the same program for all.
+  //   uSnow: how cut up, strips across, groomers side by side, new snow · uWork: their pass, how far they are on it, where the run starts in it, up or down · uWide: the run's width
+  look() {
+    const u = { uSnow: { value: new THREE.Vector4(0, 3, 1, 0) }, uWork: { value: new THREE.Vector4(0, -1, 0, 1) }, uWide: { value: RUN_WIDTH } };
+    return Object.assign(u, { mat: this.material('snow', u) });
+  },
   _mat: {},
-  material(kind) {
-    if (this._mat[kind]) return this._mat[kind];
+  material(kind, look = null) {
+    if (this._mat[kind] && !look) return this._mat[kind];
     // drawn with the solid things, right after the ground, so that skis and boots are never painted over
     const m = new THREE.MeshLambertMaterial({ ...INKED, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     m.userData.shared = true;
     const near = { snow: '0.05', draft: '0.42', plan: '0.75', path: '1.0' }[kind], far = { snow: '0.34', draft: '0.55', plan: '0.75', path: '1.0' }[kind];
-    m.customProgramCacheKey = () => 'piste-' + kind;
+    m.customProgramCacheKey = () => 'piste-' + kind + (look ? '+' : '');
     m.onBeforeCompile = (sh) => {
       Terrain.groundLook(sh, kind === 'path' ? 0.8 : 0.35);
-      sh.vertexShader = 'attribute vec4 aPlace;\nattribute vec3 aTint;\nvarying vec4 vPlace;\nvarying vec3 vTint;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPlace = aPlace; vTint = aTint;');
-      sh.fragmentShader = 'varying vec4 vPlace;\nvarying vec3 vTint;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      if (look) for (const k of ['uSnow', 'uWork', 'uWide']) sh.uniforms[k] = look[k];
+      sh.vertexShader = 'attribute vec4 aPlace;\nattribute float aRow;\nattribute vec3 aTint;\nvarying vec4 vPlace;\nvarying float vRow;\nvarying vec3 vTint;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPlace = aPlace; vRow = aRow; vTint = aTint;');
+      sh.fragmentShader = 'varying vec4 vPlace;\nvarying float vRow;\nvarying vec3 vTint;\n' + sh.fragmentShader.replace('void main() {', (look ? this.SNOW : '') + 'void main() {').replace('#include <color_fragment>', `#include <color_fragment>
   {
     float o = vPlace.x, px = clamp(fwidth(o), 0.001, 50.0), away = length(vViewPosition);
     float e = vPlace.y${kind === 'path' ? ' + (tNoise(vXZ / 9.0) - 0.5) * 1.4' : ''};
     vec3 c = vec3(1.0);
-    ${kind === 'path' ? '' : `
+    ${kind === 'path' ? '' : look ? 'c = groomed(o, px);' : `
     float u = o / 5.6 + 64.0, s = fract(u);
     c *= 1.0 + (mod(floor(u), 2.0) - 0.5) * 0.04 * (1.0 - smoothstep(1.2, 4.0, px));
     c *= 1.0 - 0.09 * (1.0 - smoothstep(0.08, 0.3 + px, min(s, 1.0 - s) * 5.6)) * (1.0 - smoothstep(0.3, 1.2, px));
@@ -252,8 +262,31 @@ const Piste = {
     diffuseColor.a = ${kind === 'plan' ? '0.5 * ' : ''}smoothstep(-0.9, 0.7, e) * (1.0 - smoothstep(0.0, 7.0, vPlace.z));
   }`);
     };
-    return (this._mat[kind] = m);
+    return look ? m : (this._mat[kind] = m);
   },
+
+  // the snow of a finished run: the groomers' strips and ribs where it is smooth, heaps with scraped snow between where it is cut up
+  SNOW: `uniform vec4 uSnow;
+uniform vec4 uWork;
+uniform float uWide;
+float heaps(vec2 p) { return tNoise(p) * 0.68 + tNoise(p * 2.2 + 5.3) * 0.32; }
+vec3 groomed(float o, float px) {
+  float u = clamp((o / uWide + 0.5) * uSnow.y, 0.001, uSnow.y - 0.001), n = floor(u), s = fract(u), pass = floor(n / uSnow.z);
+  float done = pass < uWork.x ? 1.0 : pass > uWork.x ? 0.0 : step(uWork.z + uWork.w * vRow, uWork.y - (n - pass * uSnow.z) * 26.0);
+  float rough = uSnow.x * (1.0 - done), deep = uSnow.w * (1.0 - done), ribs = 1.0 - smoothstep(0.03, 0.3, rough + deep);
+  vec3 c = vec3(1.0);
+  c *= 1.0 + (mod(n, 2.0) - 0.5) * 0.045 * ribs * (1.0 - smoothstep(1.2, 4.0, px));
+  c *= 1.0 - 0.09 * ribs * (1.0 - smoothstep(0.08, 0.3 + px, min(s, 1.0 - s) * uWide / uSnow.y)) * (1.0 - smoothstep(0.3, 1.2, px));
+  c *= 1.0 + 0.05 * ribs * cos(o * 12.6) * (1.0 - smoothstep(0.06, 0.2, px));
+  float bumps = smoothstep(0.1, 0.95, rough) * (1.0 - 0.5 * deep) * (1.0 - smoothstep(1.5, 6.0, px));
+  if (bumps > 0.01) {
+    vec2 q = vXZ / 6.0; float h = heaps(q), x = heaps(q + vec2(0.18, 0.0)) - h, z = heaps(q + vec2(0.0, 0.18)) - h;
+    c *= 1.0 + bumps * clamp((x + z) * 1.9, -0.34, 0.2);
+    c *= mix(vec3(1.0), vec3(0.88, 0.92, 0.98), bumps * (1.0 - smoothstep(0.25, 0.55, h)));
+  }
+  return c * (1.0 - 0.05 * rough);
+}
+`,
 
   // Marker poles down both edges, orange-topped on the right as in the Alps, every other one with a disc in the run's colour.
   posts(r, others) {

@@ -278,7 +278,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
 **Camera:** drag to rotate, right-drag to pan, and scroll to zoom toward the cursor. WASD or the arrow keys move, Q/E turn, and double-click (in View mode) flies there.
 
-Keys: `1`–`7` pick tools, `H` toggles height lines (a thin line every 50 m, bold every 250 m), `Esc` cancels, `Enter` ends a run and builds it, `Backspace` takes back the last click of a run, `[` `]` change the tree brush size, `Space` pauses, `T` switches to real time and back.
+Keys: `1`–`8` pick tools, `H` toggles height lines (a thin line every 50 m, bold every 250 m), `Esc` cancels, `Enter` ends a run and builds it, `Backspace` takes back the last click of a run, `[` `]` change the tree brush size, `Space` pauses, `T` switches to real time and back.
 
 Speed: **Real** runs the game clock at real time (one second per second), so the cable cars, gondolas and sheaves move as they really would; **Slow** is 5 times real time; **1×** is 30 times real time, **2×** and **4×** faster still.
 
@@ -294,7 +294,15 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 - A bridge can be up to 320 m long and always runs slightly downhill, so the far side has to be a little lower than the near one. The panel shows its length and price while you draw: €2 000 per metre, plus €800 per metre of pier.
 - Trees under a high deck stay, the digging stops at the abutments, and no run can branch off on the bridge itself. A bridge can't be built where an existing lift is in the way.
 
-**Looks:** people, trees, buildings, stations and carriers are built in code (`js/looks.js`, `js/lifts.js`), with shadows and snow on roofs. Pistes (`js/piste.js`) lie on the snow itself, groomed in lanes with fine ribs close up, edged in their colour and marked with poles, the right-hand ones topped in orange. Carriers and people further than about 200 m away are drawn as plainer models, which look the same from there. If the game stays slow (under about 22 frames a second), shadows switch themselves off.
+**Grooming** (🚜, key `8`): every guest cuts a piste up a little, steep and narrow ones soonest, and new snow falls on top. Cut-up snow turns into bumps, which beginners hate, intermediates and experts mind and freeriders like. After closing time your groomers drive out and lay the pistes smooth again.
+- A new resort starts with one old Prinoth P15. Buy more in the panel: seven real types from the 1960s to today, faster ones for more money. Selling brings half the price back. By day they stand by your busiest lodge.
+- Each works up to 7 hours a night, up to three side by side, and costs €220 for every hour it is out. New snow means more work: 40 cm doubles it. The panel says how many pistes they get done tonight, by when, and what is missing.
+- Black pistes need a groomer with a winch, which hangs on a cable from the top.
+- The panel lists your pistes with their snow (fresh corduroy, smooth, cut up, bumpy, moguls). Take the tick off one to leave it to the bumps. The same switch is in a piste's own panel.
+- When a day is over, **Watch the groomers at work** lets you stay for the night: **Next groomer** goes along with the next team, **Next day** ends the night.
+- Resorts from before there were groomers get as many as their pistes need, free of charge.
+
+**Looks:** people, trees, buildings, groomers, stations and carriers are built in code (`js/looks.js`, `js/lifts.js`), with shadows and snow on roofs. Pistes (`js/piste.js`) lie on the snow itself, groomed in lanes with fine ribs close up, edged in their colour and marked with poles, the right-hand ones topped in orange. Carriers and people further than about 200 m away are drawn as plainer models, which look the same from there. If the game stays slow (under about 22 frames a second), shadows switch themselves off.
 
 **Seeing the ground:** **◐ Relief** (key `R`, on by default) shades the terrain as if lit from the north-west, whatever way you look, tints shady slopes cool blue and gives the snow a fine grain, so slopes and hollows read even on white snow. **≋ Height lines** (key `H`) draws contours every 10 m, every 5 m close up, stronger every 50 m and bold every 250 m; the finer lines fade in as you zoom in.
 

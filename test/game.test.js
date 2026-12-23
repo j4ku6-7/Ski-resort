@@ -13,7 +13,7 @@ const browser = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
 };
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/game.js'])
+for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
 globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {} };
@@ -1100,6 +1100,60 @@ function gorgeLine() {
   }
   return null;
 }
+
+test('guests cut the pistes up, and groomers lay them smooth at night as far as their shift and their winches go', () => {
+  boot(sample().save);
+  const { Groom, SHIFT, FIXED_OP } = vm.runInThisContext('({ Groom, SHIFT, FIXED_OP })'), runs = Net.runs.filter((r) => !r.planned), r = runs[0], was = { diff: r.diff, width: r.width };
+  // an older save gets as many groomers as its pistes need
+  assert.ok(Game.gotCats && Game.cats.length); assert.equal(Groom.short(Groom.plan(0)).left.length, 0);
+  // steep and narrow pistes wear faster; beginners mind the bumps most, freeriders like them
+  const worn = (diff, width, n = 3000) => { Object.assign(r, { diff, width, wear: 0 }); for (let k = 0; k < n; k++) Groom.ski(r); return r.wear; };
+  assert.ok(worn(0, 34) < worn(1, 34) && worn(1, 34) < worn(2, 34) && worn(1, 34) < worn(1, 20)); assert.ok(worn(2, 16, 1e5) <= 1);
+  assert.ok(Groom.feel(r, 0) < Groom.feel(r, 2) && Groom.feel(r, 2) < 0 && Groom.feel(r, 3) > 0);
+  Object.assign(r, was);
+  // without a winch the black ones stay as they are, and one old groomer doesn't get far
+  runs[1].diff = 2; for (const x of Net.chains().find((c) => c.includes(runs[1]))) x.diff = 2;
+  Game.cats = [{ type: 'pb600' }, { type: 'pb600' }];
+  const plan = Groom.plan(0), ends = plan.teams.flatMap((t) => t.jobs.map((j) => j.to));
+  assert.equal(plan.done.get(runs[1]), 0); assert.ok(Groom.short(plan).steep.length); assert.ok(Math.max(...ends) <= SHIFT);
+  Game.cats = [{ type: 'pb600w' }]; assert.ok(Groom.plan(0).done.get(runs[1]) > 0.99);
+  Game.cats = [{ type: 'p15' }];
+  const slow = Groom.plan(30); assert.ok(slow.teams[0].at <= SHIFT && Groom.short(slow).left.length > 0);
+  // in the morning: smooth where they were, cut up and under new snow where not
+  for (const x of runs) Object.assign(x, { wear: 0.5, skied: 9 });
+  Groom.morning(slow);
+  for (const x of runs) { const d = slow.done.get(x); assert.ok(d > 0.999 ? x.wear < 0.01 : d === 0 ? x.wear > 0.5 && x.cover > 0.9 : x.wear < 1, x.name); assert.equal(x.skied, 0); }
+  // a piste left to the bumps is left out, and all this outlives a reload
+  Groom.leave(runs[2], true); assert.ok(!Groom.plan(0).done.has(runs[2]));
+  Game.cats = []; const free = Game.dailyCost(), had = Game.money; Groom.buy('leitwolfw'); Groom.buy('p15'); assert.ok(Game.dailyCost() > free && Game.money < had);
+  Groom.sell('p15'); runs[0].wear = 0.42;
+  const b = copy(Game.serialize()); boot(b);
+  assert.deepEqual(Game.cats.map((c) => c.type), ['leitwolfw']); assert.equal(Game.gotCats, false);
+  assert.ok(Net.runs[0].wear > 0.41 && Net.runs[0].wear < 0.43 && Net.runs[2].natural && FIXED_OP > 0);
+});
+
+test('groomers stay on their piste all night, side by side, and park clear of buildings and pistes', () => {
+  boot(sample().save);
+  const { Groom, SHIFT, CAT_GAP } = vm.runInThisContext('({ Groom, SHIFT, CAT_GAP })');
+  Game.cats = ['pb600', 'pb600', 'leitwolf', 'pb600w'].map((type) => ({ type }));
+  const yard = Groom.yard(), fps = Net.footprints();
+  assert.equal(yard.length, 4);
+  yard.forEach((p, i) => { assert.ok(!Net.within(fps, p.x, p.z, 2) && !Net.nearestRunPoint(p.x, p.z, 5), 'spot ' + i); for (const q of yard.slice(0, i)) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 12); });
+  const plan = Groom.plan(5); Groom.lay(plan);
+  let worked = 0;
+  for (const t of plan.teams) t.cats.forEach((c, i) => {
+    let last = null;
+    for (let s = 0; s <= SHIFT; s += 20) {
+      const p = Groom.spot(t, i, s, {});
+      if (!p) continue;
+      assert.ok([p.x, p.z, p.dx, p.dz].every(Number.isFinite));
+      if (p.job) { worked++; const n = p.job.path.at(p.d, {}); assert.ok(Math.hypot(p.x - n.x, p.z - n.z) < p.job.width / 2, 'on the piste'); }
+      last = p;
+    }
+    assert.ok(last || !t.jobs.length);
+  });
+  assert.ok(worked > 100 && CAT_GAP < SHIFT);
+});
 
 test('a run crosses a gorge on a bridge, also after terraforming, a junction, and saving and loading', () => {
   const spansOf = vm.runInThisContext('bridgeSpans');
