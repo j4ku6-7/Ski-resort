@@ -354,7 +354,7 @@ test("in the stations the rope drops away from the open grips: to a lower bullwh
     for (const r of ropes) assert.ok(Math.abs(drop(r) - want) < 1e-6, `${type}: its rope drops ${drop(r)} m, not ${want}`);
     if (T.model === 'funitel') continue;
     // seen from a carrier the rope slides from its grip to the bullwheel: nothing of the carrier may hang there
-    const [, A, B] = ropes[0], to = [across(A) - across(B), B.y - A.y], pos = Lifts.carrierGeometry(T.model).attributes.position, len = Math.hypot(...to);
+    const A = ropes[0][0], B = ropes[0][10], to = [across(A) - across(B), B.y - A.y], pos = Lifts.carrierGeometry(T.model).attributes.position, len = Math.hypot(...to);
     assert.ok(to[0] > 0.9, `${type}: the rope draws in beside the carriers`);
     if (T.saddles) continue;
     for (let i = 0; i < pos.count; i++) {

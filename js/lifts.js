@@ -188,6 +188,8 @@ const mod = (x, m) => ((x % m) + m) % m;
 const T_FUNI_RX = 3.1;
 // the upright wheels that lead a funitel's ropes down in its stations: their radius, how far beside the line's ropes, and how far under them, they stand
 const FUNI_WHEEL = { R: 4.5, out: 0.7, dip: 0.5 };
+// the trains of four rollers that bend a chairlift's or gondola's rope down in its stations: their radius, how far apart, and over what length (±) they bend it
+const ROLLERS = { r: 0.5, gap: 1.15, half: 1.725 };
 const AUTO_LEAN = 20;                      // the most an automatic pylon leans (degrees)
 const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4;
 const SHEAVE_MODES = { auto: 'Automatic', support: 'Bottom (support)', hold: 'Top (hold-down)', both: 'Top and bottom' };
@@ -2688,15 +2690,16 @@ const Lifts = {
   // the rail the grips roll on, and where there is room a railed gallery for the mechanics above. Round the turn some
   // makers use a chain with pushing dogs in a ring instead of tyres.
   chained(l) { return l.T.model === 'cabin6' || ['leitner', 'tatra', 'wedge', 'zermatt', 'austria'].includes(this.stationStyle(l)); },
+  beamKey(style) { return ['dline', 'unig', 'hood', 'building'].includes(style) ? 'pad' : 'galv'; },
   _works(parts, l, w) {
     const T = l.T, I = this._I || (this._I = new THREE.Matrix4()), g = T.gauge, S = w.S, q = {}, turn = w.zf == null, style = this.stationStyle(l), funi = T.model === 'funitel';
     const c = turn ? this.turnAt(T) : 0, chain = turn && this.chained(l) && !funi, open = ['classic', 'building', 'wedge'].includes(style);
     const R = 0.62, yc = (T.saddles ? 0.88 : 0.34) + R, rows = funi ? [2.4, -2.4] : [T.saddles ? 0 : -0.5], i0 = rows[0];        // the tyres roll on the grips' (or the carriages') top plates
-    const beam = funi ? 'marker' : ['dline', 'unig', 'hood', 'building'].includes(style) ? 'pad' : 'galv';
+    const beam = funi ? 'marker' : this.beamKey(style);
     const P = (s, i, y) => { this.wayAt(w, clamp(s, 0, S), q); return [q.x + Math.cos(q.yaw) * i, q.y + y, q.z - Math.sin(q.yaw) * i]; };   // i: towards the middle of the station
     const marks = (a, b) => { const m = [a]; for (let s = a; s < b - 0.01;) { const bend = turn ? s > c - 0.1 && s < S - c - 0.1 : Math.abs(s - S / 2) < 14; s = Math.min(b, bend ? s + (turn ? (Math.PI * g) / 26 : 1.6) : turn && s < c ? Math.min(c, s + 5) : s + 5); m.push(s); } return m; };
     const rail = (key, a, b, i, y, wd, h) => { const m = marks(a, b); for (let k = 0; k + 1 < m.length; k++) this._rail(parts, key, I, P(m[k], i, y), P(m[k + 1], i, y), wd, h); };
-    const s0 = funi ? 3.4 : 0.7;                                     // (a funitel's long carriages have to come level first)
+    const s0 = funi ? 3.4 : 1.2;                                     // (a funitel's long carriages have to come level first)
     for (const [a, b] of chain ? [[s0, c - 0.4], [S - c + 0.4, S - s0]] : [[s0, S - s0]]) {
       const n = Math.max(1, Math.round((b - a) / 1.42));
       for (const i of rows) {
@@ -2706,17 +2709,17 @@ const Lifts = {
     }
     // what the grips roll on: a rail beside them, both track rails for a 3S carriage; a funitel cabin's floor runs on two rails in the deck
     if (T.saddles) for (const i of T.ropes.filter((_, k) => k !== T.haulRope)) rail('galv', turn ? 3 : 0, turn ? S - 3 : S, i, -0.24, 0.3, 0.42);
-    else if (!funi) rail('galv', 2.6, S - 2.6, -0.34, -0.27, 0.16, 0.16);
+    else if (!funi) rail('galv', 2.6, S - 2.6, -0.34, -0.32, 0.16, 0.16);
     if (funi && turn) for (const i of [-1.7, 1.7]) rail('dark', 3, S - 3, i, this.carBox(T.model).y0 - 0.2, 0.22, 0.14);
     const bar = (key, s, pts, wd) => { for (let k = 1; k < pts.length; k++) this._rail(parts, key, I, P(s, ...pts[k - 1]), P(s, ...pts[k]), wd, wd); };
     let last = -9;
     for (const s of T.saddles ? [] : marks(1.5, S - 1.5)) {          // what carries them
       if (s - last < 4.4) continue;
       if (funi) bar('steel', s, [[2.9, yc], [2.9, yc + 1], [-1.9, yc + 1], [-1.9, yc]], 0.24);
-      else {                                                         // the rail on arms round the rope: over them behind the mouth, under them further in, and nowhere through them
-        const e = s < S / 2, r = this.ropeDown(T, turn ? 0 : e ? w.zf : w.zt), d = e ? s : S - s, y = ((d - r.a) / (r.b - r.a)) * this.wheelDY(T);
-        if ((y < -0.25 && y > -1) || Math.abs(d - r.a) < 1.3 || Math.abs(d - r.b) < 1.1) continue;
-        bar('dark', s, [[-0.42, -0.43], [1.5, -0.43], [1.5, yc], [0, yc]], 0.15);
+      else {                                                         // the grips' rail on arms from the girder: under the rope at first, over it once it is low enough
+        const e = s < S / 2, r = this.ropeDown(T, turn ? 0 : e ? w.zf : w.zt), d = e ? s : S - s, y = this.ropePart(r, d) * this.wheelDY(T), low = y > -1 ? y - 0.5 : -0.48;
+        if (Math.abs(d - r.a) < 2.5) continue;
+        bar('dark', s, [[-0.34, -0.4], [-0.34, low], [1.5, low], [1.5, yc], [0, yc]], 0.15);
       }
       last = s;
     }
@@ -3264,21 +3267,26 @@ const Lifts = {
   // how far a lift's carriers reach below the rope, as drawn (metres)
   hangOf(T) { return (T.hang || 1) * carScale(T.model); },
   // In a detachable lift's station the haul rope leaves the open grips, after technical drawings and photos:
-  // - chairs and gondolas (Doppelmayr, EP 0 355 084 A1, fig. 1): over a wheel behind the mouth, down under the carriers'
-  //   rail, under a second wheel and level to the bullwheel, which lies 0.85 m lower and is narrower than the track;
+  // - chairs and gondolas (Doppelmayr, EP 0 355 084 A1, fig. 1): over rollers behind the mouth, down under the carriers'
+  //   rail, under more rollers and level to the bullwheel, which lies 0.85 m lower and is narrower than the track;
   // - 3S (EP 1 227 022): sideways, level, under the inner rail; only rollers standing upright lead it;
   // - funitels (EP 0 399 919; Verbier, Val Thorens): both ropes of a track over big upright wheels beside the cabins and
   //   straight down, to the machines in the basement.
   wheelR(T) { return this.detachable(T) ? T.gauge - 1 : T.gauge; },
   wheelDY(T) { return !this.detachable(T) ? 0 : T.saddles ? this.ropeDY(T, T.haulRope) : -2.1; },
-  // how far behind the place where the grips let go the rope passes its two wheels (a, b) and reaches the bullwheel's middle
+  // how far behind the place where the grips let go the rope is bent down (a) and level again (b), and reaches the bullwheel's middle
   // (len). mid: at a mid-station, letGo's distance: there the two sections' bullwheels stand back to back
   ropeDown(T, mid = 0) {
     const R = this.wheelR(T), len = mid ? mid - R - 1.2 : this.turnAt(T);
-    return { len, a: T.model === 'funitel' ? FUNI_WHEEL.R + 1 : 0.1 * len, b: Math.min(0.77 * len, len - 0.7 * R) };
+    return { len, a: T.model === 'funitel' ? FUNI_WHEEL.R + 1 : Math.max(0.1 * len, ROLLERS.half + 0.2), b: Math.min(0.77 * len, len - 0.7 * R) };
+  },
+  // how much of its way down and in the rope (q: its ropeDown) has done w metres in, 0 to 1
+  ropePart(q, w) {
+    const h = ROLLERS.half, bend = (t) => (t <= -h ? 0 : t >= h ? t : (t + h) ** 2 / (4 * h));
+    return (bend(w - q.a) - bend(w - q.b)) / (q.b - q.a);
   },
   // those wheels, in station frame F (o: which way is in)
-  _haulWheel(parts, F, T, o, mid = 0) {
+  _haulWheel(parts, F, T, o, style, mid = 0) {
     const H = this.stationH(T), g = T.gauge, dy = this.wheelDY(T), q = this.ropeDown(T, mid), z = (w) => o * (w - mid);
     if (T.model !== 'funitel') this._bullwheel(parts, F, this.wheelR(T), 0, H + dy, z(q.len), 'bully');
     for (const sx of [-1, 1]) {
@@ -3291,9 +3299,16 @@ const Lifts = {
         arm('dark', [x - 0.6, y, q.a], [x + 0.6, y, q.a], 0.5);
       } else if (T.saddles) for (const w of [-0.9, 0, 0.9]) {
         this._spin('sheave', F, [sx * (g - 0.55), H + dy, z(q.a + w)], 0.4, 'y', -fwd * sx); arm('steel', [g - 0.55, dy - 0.9, q.a + w], [g - 0.55, dy - 0.2, q.a + w], 0.14);
-      } else for (const [w, x, y, r, side] of [[q.a, g, -1, 0.85, 1], [q.b, g - 1, dy + 0.8, 0.65, -1]]) {
-        this._spokedWheel(parts, F, [sx * x, H + y, z(w)], r, 'x', undefined, fwd * side);
-        arm('steel', [x - 0.05, y, w], [g - 1.65, y, w], 0.26); arm('steel', [g - 1.65, y - 0.13, w], [g - 1.65, 1, w], 0.26); arm('steel', [g - 1.65, 0.9, w], [g, 0.9, w], 0.26);
+      } else {
+        // the station's girder, and fixed to it four rollers under the rope and four on top of it, in pairs on a balancer
+        this._rail(parts, this.beamKey(style), F, [sx * (g - 1.55), H - 0.75, z(0.5)], [sx * (g - 1.55), H - 0.75, z(q.b + 2.6)], 0.2, 0.6);
+        for (const [at, side] of [[q.a, 1], [q.b, -1]]) {
+          const c = [-1.5, -0.5, 0.5, 1.5].map((k) => { const w = at + k * ROLLERS.gap, u = this.ropePart(q, w); return [g - u, dy * u - side * (ROLLERS.r + 0.1), w]; });
+          const beside = (p, r, by) => p.map((v, k) => (v + r[k]) / 2 - (k ? 0 : by)), m = [beside(c[0], c[1], 0.52), beside(c[2], c[3], 0.52)];
+          for (const p of c) { this._spin('sheave', F, [sx * p[0], H + p[1], z(p[2])], ROLLERS.r, 'x', fwd * side); arm('dark', p, beside(p, p, 0.4), 0.14); }
+          for (const k of [0, 2]) arm('steel', beside(c[k], c[k], 0.36), beside(c[k + 1], c[k + 1], 0.36), 0.26);
+          arm('galv', ...m, 0.32); arm('galv', beside(...m, 0), [g - 1.55, -0.75, at], 0.32);
+        }
       }
     }
   },
@@ -3505,12 +3520,12 @@ const Lifts = {
     if (T.saddles) this._mouthPier(parts, F, T, o, this._dy);
     if (style !== 'classic') {
       this._shell(this._recolored(parts, this.stationStyle(l), T), F, T, style, o, -8, L - 8, { front: true, back: false });
-      this._haulWheel(parts, F, T, o);
+      this._haulWheel(parts, F, T, o, style);
       this._core(parts, F, T, o, c, drive, ['building', 'wedge'].includes(style) ? this.deckY(T) - 0.8 : null);
       return;
     }
     this._hall(parts, F, T, W, L, zc, o);
-    this._haulWheel(parts, F, T, o);
+    this._haulWheel(parts, F, T, o, 'classic');
     this._core(parts, F, T, o, c, drive, 1.2);
     this._deckOn(parts, F, T, o, Math.max(W / 2 - 1.2, g + this.carBox(T.model).hw + 0.5), -6, L - 10, 1.2);                                              // boarding deck at the carriers' floor
     if (drive) {
@@ -4417,7 +4432,7 @@ const Lifts = {
       this._box(parts, 'accent', F1, 10.6, 0.8, 8.6, W / 2 + 6, 7.2, -R.out * 0.4);
     }
     // the equipment, in each wing's own frame
-    this._haulWheel(parts, F1, T, 1, this.letGo(low)); this._haulWheel(parts, F2, T, -1, this.letGo(up));     // (each section's rope is drawn with it)
+    this._haulWheel(parts, F1, T, 1, style, this.letGo(low)); this._haulWheel(parts, F2, T, -1, style, this.letGo(up));     // (each section's rope is drawn with it)
     const base = ['building', 'wedge'].includes(style) ? this.deckY(T) - 0.8 : style === 'classic' ? 1.2 : null, cols = [4 - R.out, Math.min(-R.out * 0.6, zj - this.wheelR(T) - 1.6)];
     this._core(parts, F1, T, 1, zj, false, base, cols); this._core(parts, F2, T, -1, zj, true, base, cols);
   },
@@ -4665,7 +4680,8 @@ const Lifts = {
         }
         continue;
       }
-      const y0 = yt + (T.saddles ? this.wheelDY(T) : 0), y1 = yt + this.wheelDY(T), way = (sg) => [W(s(0), sg * g, y0), W(s(q.a), sg * g, y0), W(s(q.b), sg * R, y1)], turn = [];
+      const y0 = yt + (T.saddles ? this.wheelDY(T) : 0), y1 = yt + this.wheelDY(T), turn = [];
+      const bend = [-1, -0.5, 0, 0.5, 1].map((k) => k * ROLLERS.half), way = (sg) => [0, ...bend.map((w) => q.a + w), ...bend.map((w) => q.b + w)].map((w) => { const u = this.ropePart(q, w); return W(s(w), sg * (g - u * (g - R)), y0 + u * (y1 - y0)); });
       for (let k = 0; k <= 24; k++) { const f = (k / 24) * Math.PI; turn.push(W(s(q.len) + o * R * Math.sin(f), R * Math.cos(f), y1)); }
       out.push(Object.assign([...way(1), ...turn, ...way(-1).reverse()], { top }));
     }
