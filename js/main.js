@@ -859,7 +859,7 @@ const App = {
       else if (h) {
         const plan = Net.liftPlan(this.liftType, d.a, h, this.planMode, this.manualPylons);
         const pa = plan.a, pb = plan.b;
-        const { pts } = Lifts.previewGeometry(T, pa, Net.pointY(pa), pb, Net.pointY(pb), plan.manual ? [] : null);
+        const { pts } = Lifts.previewGeometry(T, pa, Net.pointY(pa), pb, Net.pointY(pb), plan.manual ? [] : null, plan.wing);
         this.liftLine.geometry.dispose();
         this.liftLine.geometry = new THREE.BufferGeometry();
         this.liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
@@ -1381,7 +1381,7 @@ const App = {
 
   openPylons(l) {
     if (l.T.kind === 'belt') return UI.toast('A magic carpet has no pylons.');
-    const T = l.T, start = (l.customTowers || Lifts.autoTowers(T, l.a, l.a.y, l.b, l.b.y)).map((t) => ({ ...t }));
+    const T = l.T, start = (l.customTowers || Lifts.autoTowers(T, l.a, l.a.y, l.b, l.b.y, Lifts.wings(l))).map((t) => ({ ...t }));
     this.edit = {
       l, origCustom: l.customTowers ? l.customTowers.map((t) => ({ ...t })) : null,
       origValue: Lifts.towersValue(T, start, Lifts.pylonType(l)), towers: start, sel: null, hover: null, ghost: null, profScale: null,
@@ -1412,7 +1412,8 @@ const App = {
     if (hit) {
       const rx = hit.x - l.a.x, rz = hit.z - l.a.z, s = rx * d.ux + rz * d.uz, perp = Math.abs(rx * d.px + rz * d.pz);
       this.editS = s;
-      if (perp < 55 && s > 12 && s < hl - 12) {
+      const [lo, hi] = Lifts.pylonRange(l);
+      if (perp < 55 && s > lo && s < hi) {
         let bd = 20;
         e.towers.forEach((t, i) => { const dd = Math.abs(t.s - s); if (dd < bd) { bd = dd; hov = i; } });
         if (hov === null) ghost = s;
@@ -1694,13 +1695,14 @@ const App = {
       const p = at(ev);
       if (this.profDrag != null) {
         const t = e.towers[this.profDrag];
-        t.s = clamp(p.s, 12, p.v.hl - 12); t.h = Math.round(p.h);
+        t.s = clamp(p.s, ...Lifts.pylonRange(this.edit.l)); t.h = Math.round(p.h);
         if (!this.profRaf) this.profRaf = requestAnimationFrame(() => { this.profRaf = 0; this.applyPylons(); });
         return;
       }
       const hov = near(p);
       e.hover = hov;
-      this.profGhost = hov == null && p.s > 12 && p.s < p.v.hl - 12 ? { s: p.s, h: Math.round(p.h) } : null;
+      const [lo, hi] = Lifts.pylonRange(this.edit.l);
+      this.profGhost = hov == null && p.s > lo && p.s < hi ? { s: p.s, h: Math.round(p.h) } : null;
       this.drawPylonOverlay();
     });
     cv.addEventListener('pointerleave', () => { if (this.edit && this.profDrag == null) { this.profGhost = null; this.edit.hover = null; this.drawPylonOverlay(); } });
@@ -1709,7 +1711,8 @@ const App = {
       const p = at(ev);
       if (ev.button === 2) { const i = near(p); if (i != null) { e.sel = i; this.removePylon(); } return; }
       let i = near(p);
-      if (i == null && p.s > 12 && p.s < p.v.hl - 12) { e.towers.push({ s: p.s, h: Math.round(p.h) }); i = e.towers.length - 1; }
+      const [lo, hi] = Lifts.pylonRange(e.l);
+      if (i == null && p.s > lo && p.s < hi) { e.towers.push({ s: p.s, h: Math.round(p.h) }); i = e.towers.length - 1; }
       if (i == null) return;
       const changed = e.sel !== i;
       e.sel = i; this.profDrag = i; this.profGhost = null;
@@ -1829,7 +1832,7 @@ const App = {
       if (ev.target.value) e.towers[e.sel].type = ev.target.value; else delete e.towers[e.sel].type;
       this.applyPylons();
     };
-    $('#pp-auto').onclick = () => { const e = this.edit, l = e.l; e.towers = Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y); e.sel = null; this.applyPylons(); };
+    $('#pp-auto').onclick = () => { const e = this.edit, l = e.l; e.towers = Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y, Lifts.wings(l)); e.sel = null; this.applyPylons(); };
     $('#pp-cancel').onclick = () => { this.cancelPylons(); this.setTool('select'); };
     $('#pp-done').onclick = () => this.finishPylons();
     $('#lp-pylons').onclick = () => { const l = this.panelLift; if (l) this.openPylons(l); };
@@ -2136,8 +2139,8 @@ const App = {
     if (this.stroke.bend) return;                      // the preview follows the pointer in updateHover
     const h = this.hover, st = this.stroke;
     if (st.pylon != null) {
-      const e = this.edit, hl = Math.hypot(e.l.b.x - e.l.a.x, e.l.b.z - e.l.a.z);
-      if (this.editS != null) { e.towers[st.pylon].s = clamp(this.editS, 12, hl - 12); this.applyPylons(); }
+      const e = this.edit;
+      if (this.editS != null) { e.towers[st.pylon].s = clamp(this.editS, ...Lifts.pylonRange(e.l)); this.applyPylons(); }
       return;
     }
     if (!h) return;
@@ -2288,7 +2291,7 @@ const App = {
     this.updateCamera(dt);
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
-    Looks.watchSpeed(dt, this.sun.castShadow); Terrain.treeDetail(this.camera.position);
+    Looks.watchSpeed(dt, this.sun.castShadow); Terrain.treeDetail(this.camera.position); Lifts.eye = this.camera.position;
     this.renderer.render(this.scene, this.camera);
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }

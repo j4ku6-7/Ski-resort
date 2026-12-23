@@ -191,6 +191,53 @@ test('hangers and cabins pass every pylon without touching it', () => {
   assert.deepEqual([...hits], []);
 });
 
+test('carriers slow down and go round inside the stations, keep apart and never jump, and riders sit on them', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9; Game.windAt = () => 5; Game.time = 11 * 3600; Game.speed = 1 / 300; Game.skiers = [];
+  const { Lifts, LIFT_TYPES, CS } = vm.runInThisContext('({ Lifts, LIFT_TYPES, CS })');
+  const M = new THREE.Matrix4(), base = Net.nodes.find((n) => n.base), dt = 0.25;
+  const at = (mesh, i) => { mesh.getMatrixAt(i, M); return [M.elements[12], M.elements[13], M.elements[14]]; };
+  const all = (mesh) => Array.from({ length: mesh.count }, (_, i) => at(mesh, i));
+  const near = (p, list) => Math.min(...list.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])));
+  const line = (type, from, len, dir, spread) => {
+    for (let k = 0; k < 40; k++) {
+      const a = dir + (k % 2 ? 1 : -1) * (spread / 40) * k, to = { x: from.x + Math.cos(a) * len, z: from.z + Math.sin(a) * len };
+      const plan = Terrain.inside(to.x, to.z) && Net.liftPlan(type, { x: from.x, z: from.z, node: from }, to);
+      if (plan && plan.ok) return Net.buildLift(plan);
+    }
+    return null;
+  };
+  for (const type of ['chair2', 'chair4', 'chair6', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s', 'mid-station']) {
+    for (const l of [...Net.lifts]) Net.remove(l);
+    const mid = type === 'mid-station', T = LIFT_TYPES[mid ? 'chair4' : type], lifts = [line(mid ? 'chair4' : type, base, type === 'gondola3s' ? 1300 : 700, 0, 6.2)];
+    if (mid) lifts.push(line('chair4', lifts[0].b, 600, Math.atan2(lifts[0].dir.uz, lifts[0].dir.ux) + 0.3, 1.2));
+    assert.ok(lifts.every(Boolean), type + ': no line found');
+    if (mid) assert.equal(Lifts.partnerAbove(lifts[0]), lifts[1], 'the two sections share a mid-station');
+    for (const l of lifts) { l.opt.open = true; l.fill = null; }
+    const seat = () => { for (const l of lifts) { while (l.queue.length < 8) l.queue.push({ state: 'queue', skill: 1, happy: 80, done: 0, want: 5 }); Game.stepLift(l, dt); } };
+    const v = Lifts.speed(lifts[0]), mesh = Game.carMeshes[T.model], box = Lifts.carBox(T.model), det = Lifts.detachable(T), counts = new Set();
+    for (let k = 0; k < 400; k++) seat();
+    let prev = null, slowest = 1e9;
+    for (let k = 0; k < Lifts.interval(lifts[0]) / dt + 2; k++) {                // in one interval the carriers together cover the whole loop
+      seat(); Game.render();
+      const now = all(mesh); counts.add(now.length);
+      if (prev) for (const p of now) {
+        const d = near(p, prev); slowest = Math.min(slowest, d);
+        assert.ok(d < v * dt * 1.2 + 0.1, `${type}: a carrier jumped ${d.toFixed(2)} m, the rope moved ${(v * dt).toFixed(2)}`);
+      }
+      if (k % 8 === 0) for (let i = 0; i < now.length; i++) for (let j = 0; j < i; j++) {
+        const d = Math.hypot(now[i][0] - now[j][0], now[i][2] - now[j][2]);
+        assert.ok(d > 2 * box.hd, `${type}: two carriers ${d.toFixed(1)} m apart, each ${(2 * box.hd).toFixed(1)} long`);
+      }
+      if (!T.enclosed) for (const p of all(Game.people.sit)) assert.ok(near(p, now) < Math.hypot(3.4 * CS, box.hw), `${type}: a rider sits ${near(p, now).toFixed(1)} m from the nearest chair`);
+      prev = now;
+    }
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, `${type}: carriers come and go: ${[...counts]}`);
+    if (det) assert.ok(slowest < v * dt * 0.6, `${type}: no carrier slows down (${(slowest / dt).toFixed(1)} m/s)`);
+    if (!T.enclosed) assert.ok(Game.people.sit.count > 10, `${type}: riders are drawn`);
+  }
+});
 test('Poma poles pass the pylons without touching them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);
