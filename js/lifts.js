@@ -272,6 +272,7 @@ const Lifts = {
   // The real-life types a lift can be built as (l.opt.station, one per line), by lift family; the first is
   // the default. They change the looks (stations, cabins, spring boxes); what else differs is noted.
   STYLES: {
+    carpet: { open: 'Open belt beside a fence', tunnel: 'Covered belt (glazed tunnel)' },
     poma: { classic: 'Classic detachable Poma', tatra: 'Tatrapoma H (slim masts)', modern: 'Modern fixed platters (no magazine)' },
     tbar: { doppel: 'Doppelmayr T-bar', lattice: 'Old lattice T-bar (1960s–70s)', tatra: 'Tatrapoma T-bar' },
     station: { hood: 'Modern canopy', building: 'Station building', wedge: 'Glass wedge', classic: 'Classic hall',
@@ -281,6 +282,7 @@ const Lifts = {
   },
   stylesOf(T) {
     const S = this.STYLES;
+    if (T.kind === 'belt') return S.carpet;
     if (T.model === 'poma' || T.model === 'tbar' || T.model === 'tram') return S[T.model];
     if (T.kind !== 'aerial' || T.station3d === 'fixed') return {};
     return T.model === 'cabin3s' ? { ...S.station, ...S.cabin3s } : S.station;
@@ -1292,8 +1294,14 @@ const Lifts = {
       // footrests that swings down from the bail. The old double has a slatted seat and a slimmer frame.
       const seats = +model.slice(5), w = seats * 0.62 + 0.2, hw = w / 2, old = seats === 2, R = old ? 0.03 : 0.042, zb = -0.3, yt = -1.98, ys = -3.22;
       const bend = (pts, r, c, n = 40) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal'), n, r, 7, false), c, 0, 0, 0);
-      grip(); hangTube(2.02); box(0.16, 0.2, 0.24, 0, -2.0, -0.08, DARK);                                        // joint with its damper
-      seg3([0, -2, -0.05], [0, yt, zb], 0.05, PAINT);
+      const yj = seats === 6 ? yt + 0.28 : -2;
+      grip(); hangTube(-yj + 0.02); box(0.16, 0.2, 0.24, 0, yj, -0.08, DARK);                                    // joint with its damper
+      seg3([0, yj, -0.05], [0, seats === 6 ? yj : yt, zb], 0.05, PAINT);
+      if (seats === 6) {                                 // a bubble chair's wide yoke: a flat triangle out to rubber mounts on the bail's shoulders
+        const a = hw - 0.5, tri = new THREE.Shape([[-a, yt], [-a, yt + 0.12], [-0.14, yt + 0.4], [0.14, yt + 0.4], [a, yt + 0.12], [a, yt], [0, yt + 0.14]].map((p) => new THREE.Vector2(...p)));
+        part(new THREE.ExtrudeGeometry(tri, { depth: 0.12, bevelEnabled: false }), DARK, 0, 0, zb - 0.06);
+        for (const s of [-1, 1]) box(0.2, 0.22, 0.22, s * a, yt + 0.03, zb, DARK);
+      }
       const half = (s) => [[0, yt, zb], [s * (hw - 0.42), yt, zb], [s * (hw - 0.12), yt - 0.09, zb], [s * hw, yt - 0.38, zb], [s * hw, ys + 0.32, zb - 0.02], [s * hw, ys + 0.02, zb + 0.08], [s * hw, ys - 0.06, 0.1], [s * hw, ys - 0.05, 0.36]];
       for (const s of [-1, 1]) {
         bend(half(s), R, PAINT);
@@ -3372,7 +3380,7 @@ const Lifts = {
     const y = this.deckY(T), g = T.gauge, half = T.enclosed ? this.carBox(T.model).hw + 0.35 : 0;
     this._floorSlab(parts, 'wood', F, T, o, -hw, hw, y - 0.35, y, w0 + 2, w1);
     for (const sx of [-1, 1]) {
-      for (let w = w0 + 3; w <= w1; w += 5) { this._strut(parts, 'frame', F, [sx * (hw - 0.4), Math.min(floor, this._floor(F, sx * (hw - 0.4), o * w)), o * w], [sx * (hw - 0.4), y - 0.35, o * w], 0.35); this._strut(parts, 'galv', F, [sx * (hw - 0.15), y, o * w], [sx * (hw - 0.15), y + 1.1, o * w], 0.1); }
+      for (let w = w0 + 3; w <= w1; w += 5) { this._strut(parts, 'frame', F, [sx * (hw - 0.18), Math.min(floor, this._floor(F, sx * (hw - 0.18), o * w)), o * w], [sx * (hw - 0.18), y - 0.35, o * w], 0.35); this._strut(parts, 'galv', F, [sx * (hw - 0.15), y, o * w], [sx * (hw - 0.15), y + 1.1, o * w], 0.1); }
       for (const h of [0.55, 1.1]) this._strut(parts, 'galv', F, [sx * (hw - 0.15), y + h, o * (w0 + 3)], [sx * (hw - 0.15), y + h, o * w1], 0.09);
       if (half) for (const i of [-half, half]) this._strut(parts, 'edge', F, [sx * g + i, y + 0.02, o * (w0 + 3)], [sx * g + i, y + 0.02, o * bends], 0.1);
     }
@@ -3507,7 +3515,9 @@ const Lifts = {
     const vert = (w, [x, y]) => {
       const a = nA > 0 && w < hA + nA, b = !a && nB > 0 && w > hB - nB, u = a ? (w - hA) / nA : b ? (hB - w) / nB : 1, e = a ? eA : eB;
       const s = u < 1 ? share(e, u) : 1, lean = u < 1 ? e.rake * Math.max(0, y) * (1 - u) * (a ? -1 : 1) : 0;
-      return [hw * x * (c.hall && y <= 0 ? 1 : Math.sqrt(s)), base + (y > 0 ? y * s : y), o * (w + lean)];
+      let X = hw * x * (c.hall && y <= 0 ? 1 : Math.sqrt(s));
+      if (c.keep && y < 1 && x) X = Math.sign(x) * Math.max(Math.abs(X), Math.min(c.keep, hw * Math.abs(x)));      // the skirt stays clear of the grips
+      return [X, base + (y > 0 ? y * s : y), o * (w + lean)];
     };
     const quad = (key, a, b, d, e) => (tris[key] || (tris[key] = [])).push(...a, ...b, ...d, ...a, ...d, ...e, ...a, ...d, ...b, ...a, ...e, ...d);   // both faces
     const ws = [hA], nk = c.chamfer ? 1 : 8;
@@ -3568,12 +3578,14 @@ const Lifts = {
     }
     // boarding deck at the carriers' floor: around the cabins' path, with railings
     const xi = g - 3.6, xo = g + 3.6, d0 = wA + 4, d1 = wB - 6;
-    box('concrete', -xi, xi, fy - 0.8, fy, d0, d1);
-    for (const sx of [-1, 1]) box('concrete', sx * xi, sx * xo, fy - 0.8, fy - 0.02, opts.joint === 'front' ? d0 : wA + 12, d1);      // the lanes, clear of carriers still coming in at a slant
+    // up to dl the lanes are open, as wide as the carriers, which still come in at a slant there
+    const dl = opts.joint === 'front' ? d0 : wA + 12, lane = Math.max(3.6, this.carBox(T.model).hw + 0.5);
+    box('concrete', lane - g, g - lane, fy - 0.8, fy, d0, dl); box('concrete', -xi, xi, fy - 0.8, fy, dl, d1);
     for (const sx of [-1, 1]) {
-      box('concrete', sx * xo, sx * hw, fy - 0.8, fy, d0, d1);
-      box('edge', sx * xo, sx * (xo + 0.5), fy, fy + 0.06, d0, d1);
-      box('edge', sx * (xi - 0.5), sx * xi, fy, fy + 0.06, d0, d1);
+      box('concrete', sx * xi, sx * xo, fy - 0.8, fy - 0.02, dl, d1);
+      box('concrete', sx * (g + lane), sx * hw, fy - 0.8, fy, d0, dl); box('concrete', sx * xo, sx * hw, fy - 0.8, fy, dl, d1);
+      box('edge', sx * (g + lane), sx * (g + lane + 0.5), fy, fy + 0.06, d0, dl); box('edge', sx * xo, sx * (xo + 0.5), fy, fy + 0.06, dl, d1);
+      box('edge', sx * (g - lane - 0.5), sx * (g - lane), fy, fy + 0.06, d0, dl); box('edge', sx * (xi - 0.5), sx * xi, fy, fy + 0.06, dl, d1);
       for (let w = d0; w <= d1; w += 4) this._strut(parts, 'galv', F, [sx * (hw - 0.3), fy, o * w], [sx * (hw - 0.3), fy + 1.1, o * w], 0.1);
       this._strut(parts, 'galv', F, [sx * (hw - 0.3), fy + 1.1, o * d0], [sx * (hw - 0.3), fy + 1.1, o * d1], 0.12);
     }
@@ -3581,7 +3593,7 @@ const Lifts = {
     const cover = this.COVERS[style] || (style === 'solar' && this._solarHall(T, hw, fy)), bx = Math.max(xo + 0.9, g + this.carBox(T.model).hw + 0.6);      // (bx: the operator's booth, clear of wide chairs)
     if (style === 'hood' || cover) {
       // piers under the deck, a stair up to it, the main girder on central columns
-      for (const sx of [-1, 1]) for (const w of [d0 + 2, (d0 + d1) / 2, d1 - 2]) box('concrete', sx * (hw - 2.5), sx * (hw - 0.8), low, fy - 0.8, w - 0.9, w + 0.9);
+      for (const sx of [-1, 1]) for (const w of [d0 + 2, (d0 + d1) / 2, d1 - 2]) box('concrete', sx * Math.max(hw - 2.5, g + lane), sx * (hw - 0.8), low, fy - 0.8, w - 0.9, w + 0.9);
       const steps = Math.max(1, Math.ceil(fy / 0.55)), rise = fy / steps, sx = -1;
       if (opts.joint !== 'front') for (let k = 0; k < steps; k++) box('concrete', sx * (hw + 0.2), sx * (hw + 3.4), low, rise * (k + 1), d0 + 0.9 * k, d0 + 0.9 * (k + 1));
       if (opts.joint !== 'front') this._strut(parts, 'galv', F, [sx * (hw + 3.3), 1.1, o * d0], [sx * (hw + 3.3), fy + 1.1, o * (d0 + 0.9 * steps)], 0.12);
@@ -3604,7 +3616,7 @@ const Lifts = {
           for (const [c2, by] of [[cover, 0], [{ ...cover, sec: cover.sec.map(([x, y, key]) => [x, y, key === 'solar' ? 'timber' : key]).slice(cover.lined) }, 0.5]]) this._cover(parts, F, o, c2, hA + by, hB - by, 1 - by / hw, H - by, opts.joint, !opts.back);
           for (const sx of [-1, 1]) for (let w = hA + 6; w < hB; w += 6) for (let q = 2; q < cover.sec.length; q++) { const [xa, ya] = cover.sec[q - 1], [xb, yb] = cover.sec[q]; this._strut(parts, 'timber', F, [sx * (xa - 0.7), H + ya - 0.7, o * w], [sx * Math.max(0, xb - 0.7), H + yb - 0.7, o * w], 0.5); }   // glulam frames
         } else
-        this._cover(parts, F, o, cover, hA, hB, hwH, base + (T.saddles ? 0.8 : 0), opts.joint, !opts.back);
+        this._cover(parts, F, o, { ...cover, keep: g + ext + 2 }, hA, hB, hwH, base + (T.saddles ? 0.8 : 0), opts.joint, !opts.back);
         for (const sx of [-1, 1]) for (const w of [bA + 4, (bA + bB) / 2, bB - 4]) this._strut(parts, 'steel', F, [sx * (g - 3), gy1, o * w], [sx * (hwH - 1), base + 0.3, o * w], 0.45);
         if (opts.joint === 'front') return;
         box('glassy', bx, bx + 2.5, fy, fy + 3.2, d0 + 6, d0 + 10.5);              // operator's booth on the deck
@@ -4194,6 +4206,25 @@ const Lifts = {
         this._tube(parts, 'rubber', F, [-w, y(-w, p) - 0.1, at(p)], [w, y(w, p) - 0.1, at(p)], 0.45);
         this._strut(parts, 'accent', F, [-w - 0.2, y(-w, p) - 0.1, at(p) + o * 1.1], [w + 0.2, y(w, p) - 0.1, at(p) + o * 1.1], 0.9);
       }
+      // rubber mats either side; then a red slatted fence along it, or a tunnel of clear panels on steel hoops with boards along its foot
+      const tunnel = this.stationStyle(l) === 'tunnel', xo = w + 1.7, hoop = [[xo, 0], [xo, 2.4]];
+      for (let k = 1; k < 8; k++) hoop.push([xo * Math.cos((k * Math.PI) / 8), 2.4 + 4.2 * Math.sin((k * Math.PI) / 8)]);
+      hoop.push([-xo, 2.4], [-xo, 0]);
+      const mid = (p) => (y(-w, p) + y(w, p)) / 2 - 0.4, arch = (p, [x, h]) => [x, mid(p) + h, at(p)], panes = [];
+      for (let k = 0; k < line.length; k++) {
+        const p = line[k], q = line[k + 1];
+        if (tunnel) for (const u of q ? [0, 0.25, 0.5, 0.75] : [0]) {
+          const on = (h) => (u ? arch(p, h).map((v, j) => v + (arch(q, h)[j] - v) * u) : arch(p, h));
+          for (let i = 1; i < hoop.length; i++) this._strut(parts, 'galv', F, on(hoop[i - 1]), on(hoop[i]), 0.16);
+        }
+        else this._strut(parts, 'dark', F, [xo + 0.2, y(xo, p) - 1, at(p)], [xo + 0.2, y(xo, p) + 2.6, at(p)], 0.2);
+        if (!q) break;
+        for (const sx of [-1, 1]) this._plank(parts, 'rubber', F, [sx * (w + 0.95), y(sx * w, p) - 0.35, at(p)], [sx * (w + 0.95), y(sx * w, q) - 0.35, at(q)], 1.4, 0.12);
+        if (!tunnel) { for (const h of [0.5, 1.15, 1.8, 2.45]) this._plank(parts, 'marker', F, [xo, y(xo, p) + h, at(p)], [xo, y(xo, q) + h, at(q)], 0.12, 0.42); continue; }
+        for (const sx of [-1, 1]) this._plank(parts, 'timber', F, [sx * xo, mid(p) + 0.6, at(p)], [sx * xo, mid(q) + 0.6, at(q)], 0.14, 1.3);
+        for (let i = 1; i < hoop.length; i++) { const A = arch(p, hoop[i - 1]), B = arch(p, hoop[i]), C = arch(q, hoop[i]), D = arch(q, hoop[i - 1]); panes.push(...A, ...B, ...C, ...A, ...C, ...D, ...A, ...C, ...B, ...A, ...D, ...C); }
+      }
+      if (tunnel) { const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(panes, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((panes.length / 3) * 2), 2)); pg.computeVertexNormals(); parts.add('glass', pg, F); }
       this._operatorHut(parts, F, -9, -6);
       parts.build(g, mat);
       l.upPath = new Path(line.map((p) => ({ ...p, y: p.y + 0.8 })));
