@@ -680,6 +680,7 @@ const App = {
     const ndc = new THREE.Vector2(((this.mouse.x - r.left) / r.width) * 2 - 1, -((this.mouse.y - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.camera);
     const o = ray.ray.origin, d = ray.ray.direction;
+    this.ray = ray.ray;
     let prev = 0;
     for (let t = 0; t < 60000;) {
       const step = Math.max(4, t * 0.004);
@@ -1583,6 +1584,12 @@ const App = {
     const e = this.edit, l = e.l, d = l.dir, hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
     let hov = null, ghost = null;
     this.editS = null;
+    // pointing at the rope or a pylon itself counts too: seen from the side, the ground behind it is far off the line
+    if (this.mouse && this.ray) {
+      const o = this.ray.origin, v = this.ray.direction, t = ((l.a.x - o.x) * d.px + (l.a.z - o.z) * d.pz) / (v.x * d.px + v.z * d.pz), q = { x: o.x + v.x * t, z: o.z + v.z * t };
+      const at = (q.x - l.a.x) * d.ux + (q.z - l.a.z) * d.uz, y = o.y + v.y * t, pr = l.profileP.prof, k = pr.findIndex((p, i) => i && p.s >= at);
+      if (t > 0 && at > 0 && k > 0 && y > Terrain.height(q.x, q.z) - 2 && y < l.profileP.cableY(pr[k - 1], pr[k], at) + 12) hit = q;
+    }
     if (hit) {
       const rx = hit.x - l.a.x, rz = hit.z - l.a.z, s = rx * d.ux + rz * d.uz, perp = Math.abs(rx * d.px + rz * d.pz);
       this.editS = s;
@@ -1637,7 +1644,7 @@ const App = {
       const gy = Terrain.height(fx, fz), topY = inf ? inf.y : gy + t.h;
       const m = new THREE.Mesh(new THREE.SphereGeometry(T.gauge + 3, 14, 10), new THREE.MeshBasicMaterial({
         color: i === e.sel ? 0x35e0ff : i === e.hover ? 0xffcf5a : 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
-      m.position.set(x, topY + 2, z); m.renderOrder = 13; m.userData.handle = true; g.add(m);
+      m.position.set(x, topY + 2, z); m.renderOrder = 13; m.userData.handle = 0.1; g.add(m);   // close up it shrinks, to leave the wheels in view
       // guide line from the foot to the head, so the pylon (and its lean) reads even when tiny on screen
       const hp = (inf ? inf.heads : [{ s: hs, y: topY }]).flatMap((h) => [new THREE.Vector3(fx, gy, fz),
         new THREE.Vector3(l.a.x + l.dir.ux * h.s, h.y, l.a.z + l.dir.uz * h.s)]);
@@ -1656,7 +1663,7 @@ const App = {
     if (e.ghost != null) {
       const x = l.a.x + l.dir.ux * e.ghost, z = l.a.z + l.dir.uz * e.ghost, gy = Terrain.height(x, z);
       const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, T.towerH, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthTest: false }));
-      m.position.set(x, gy + T.towerH / 2, z); m.renderOrder = 13; m.userData.handle = true; g.add(m);
+      m.position.set(x, gy + T.towerH / 2, z); m.renderOrder = 13; m.userData.handle = 1; g.add(m);
     }
     this.editGroup = g; this.scene.add(g);
     this.pylonOrder = order;
@@ -2413,7 +2420,7 @@ const App = {
     const near = clamp(dist / 400, 0.5, 20);
     if (Math.abs(near - c.near) / c.near > 0.2) { c.near = near; c.updateProjectionMatrix(); }
     // pylon handles keep a readable on-screen size
-    if (this.editGroup) for (const m of this.editGroup.children) if (m.userData.handle) m.scale.setScalar(Math.max(1, c.position.distanceTo(m.position) / 350));
+    if (this.editGroup) for (const m of this.editGroup.children) if (m.userData.handle) m.scale.setScalar(Math.max(m.userData.handle, c.position.distanceTo(m.position) / 350));
   },
 
   // the sky, fog, sunlight and falling snow for today's weather
