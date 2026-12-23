@@ -15,7 +15,7 @@ const SAVES = path.resolve(process.env.SAVES_DIR || path.join(ROOT, 'saves'));
 const MAX_BODY = 8 * 1024 * 1024;
 const ID_RE = /^[0-9A-HJKMNP-TV-Z]{10}$/;     // Crockford base32, 10 characters
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+  '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
 // only the game itself is served, never the saves folder or tools
 const PUBLIC = ['index.html', 'css/', 'js/', 'vendor/', 'data/'];
 

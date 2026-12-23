@@ -1,6 +1,12 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 
+// the hints speak of a mouse and keys; this is how they read on a touch screen
+const fingerWords = (s) => s
+  .replace(/ · Esc to (cancel|finish)| — click to build| · click to grade it| Right-click removes a point\.|(, )?<span class="dim">\[ \][^<]*<\/span>/g, '')
+  .replace(/drag pylons to move them · .*/, 'drag pylons to move them')
+  .replace(/\bClick to (lay|move|build)\b/g, (_, w) => w[0].toUpperCase() + w.slice(1))
+  .replace(/\b(Click|click|Point at|point at|[Pp]oint(?= near| where))\b/g, (w) => (w[0] < 'a' ? 'Tap' : 'tap'));
 const UI = {
   // ask before doing something that can't be undone: Enter or the red button confirms, Esc cancels
   ask(title, body, ok, then) {
@@ -255,6 +261,7 @@ const App = {
 
   bindCloud() {
     const id = Cloud.id();
+    $('#cloud').hidden = Cloud.none;
     $('#cloud-id').textContent = Cloud.pretty(id);
     $('#cloud-copy').onclick = async () => {
       const txt = Cloud.pretty(Cloud.id());
@@ -446,6 +453,8 @@ const App = {
     controls.maxPolarAngle = 1.45; controls.minDistance = 40; controls.maxDistance = 16000;
     controls.zoomSpeed = 1.2;
     controls.screenSpacePanning = false;
+    controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.touch = matchMedia('(pointer: coarse)').matches;
     controls.update();
 
     const ringGeo = new THREE.RingGeometry(14, 20, 32).rotateX(-Math.PI / 2);
@@ -515,11 +524,20 @@ const App = {
   // ---------- input ----------
   bindInput() {
     const el = this.renderer.domElement;
-    let down = null;
+    let down = null, replay = false;
     // capture phase: runs before OrbitControls, so a drawing stroke can switch the camera off
     el.addEventListener('pointerdown', (e) => {
-      down = { x: e.clientX, y: e.clientY, b: e.button, moved: false };
-      this.mouse = { x: e.clientX, y: e.clientY }; this.updateHover();
+      if (replay) return;
+      this.touch = e.pointerType === 'touch';
+      if (this.touch) $('#hud').classList.add('fold');            // room for the map on a small screen
+      if (this.touch && !e.isPrimary) {                           // a second finger: the two move the camera, whatever the first one had begun
+        const first = down; down = null;
+        if (this.stroke) { this.dropStroke(); replay = true; el.dispatchEvent(new PointerEvent('pointerdown', first.e)); replay = false; }   // (OrbitControls hasn't seen the first one yet)
+        return;
+      }
+      down = { x: e.clientX, y: e.clientY, b: e.button, moved: false, e };
+      if (this.touch && !this.draws()) return;                    // it moves the map, or it is a tap: known when it ends
+      this.aim = null; this.mouse = { x: e.clientX, y: e.clientY }; this.updateHover();
       if (e.button === 0 && this.tool === 'station' && this.bendGrab) {
         this.stroke = { bend: this.bendGrab }; this.controls.enabled = false; this.updateHover();
       } else if (e.button === 0 && this.tool === 'pylons' && this.edit && this.edit.hover != null) {
@@ -535,21 +553,25 @@ const App = {
       }
     }, true);
     el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') { this.touch = false; this.aim = null; }
+      else if (!down || !e.isPrimary) return;
+      else { down.e = e; if (!this.draws()) return; }
       this.mouse = { x: e.clientX, y: e.clientY };
       this.updateHover();
       if (down && this.stroke) {
-        if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) down.moved = true;
+        if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > (this.touch ? 10 : 6)) down.moved = true;
         if (down.moved) this.strokeMove();
       }
     });
     addEventListener('pointerup', (e) => {
-      if (!down) return;
-      const still = !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6, click = down.b === 0 && e.button === 0 && still;
+      if (!down || !e.isPrimary) return;
+      const still = !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < (this.touch ? 10 : 6), click = down.b === 0 && e.button === 0 && still;
       if (down.b === 2 && still && this.tool === 'run' && this.draft.done) this.dropHandle();
       if (this.stroke) { this.controls.enabled = true; if (down.moved) this.strokeEnd(); else this.click(); this.stroke = null; }
-      else if (click) this.click();
+      else if (click) { if (this.touch && !this.draws()) this.tap(e); else this.click(); }
       down = null;
     });
+    addEventListener('pointercancel', (e) => { if (down && e.isPrimary) { down = null; this.dropStroke(); } });      // the phone took the finger for itself
     el.addEventListener('pointerleave', () => { this.mouse = null; this.updateHover(); });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     // zoom toward whatever is under the cursor (runs before OrbitControls' own dolly)
@@ -576,13 +598,17 @@ const App = {
     $('#next-day').onclick = () => { $('#summary').hidden = true; Game.nextDay(); Save.write(true); };
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
-    $('#to-menu').onclick = async () => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname); };
+    $('#to-menu').onclick = $('#update').onclick = async () => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname); };
     $('#export-save').onclick = () => {
       Save.write();
       const name = Save.exportFile();
       UI.toast(name ? `Saved ${name} to your downloads. On the other computer, choose "Import save file" in the menu.` : 'Nothing to save.');
     };
     $('#finish-run').onclick = () => this.finishRun();
+    $('#undo-run').onclick = () => this.undoRun();
+    $('#do-it').onclick = () => { const v = Net.version; this.click(); if (Net.version !== v) this.aim = null; this.updateHover(); };
+    $('#more').onclick = () => $('#topbar').classList.toggle('open');
+    for (const p of document.querySelectorAll('.side-panel')) p.addEventListener('pointerdown', (e) => $('#hud').classList.toggle('fold', e.target === p.firstElementChild && !$('#hud').classList.contains('fold')));
     $('#contours').onclick = () => this.toggleContours();
     $('#relief').onclick = () => this.toggleRelief();
     $('#earthworks').onclick = () => this.toggleEarthworks();
@@ -637,7 +663,39 @@ const App = {
     this.updateHover();
   },
 
+  // the tools with which a drag works on the ground; with all others a finger moves the map
+  draws() {
+    const t = this.tool;
+    return t === 'run' || t === 'cut' || t === 'pylons' || (t === 'flatten' && this.flatMode !== 'track') || (t === 'station' && !!this.stationLift && !!this.stationLift.T.bends);
+  },
+  // A finger doesn't hover. Where a click would spend money a tap therefore only points, which shows the plan and its
+  // price, and the button in the hint bar builds it. Everywhere else a tap is a click.
+  tap(e) {
+    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze';
+    this.aim = null; this.mouse = { x: e.clientX, y: e.clientY };
+    if (asks) this.aim = this.pickTerrain();
+    this.updateHover();
+    if (!asks) this.click();
+  },
+  // can what the tap points at be built?
+  aimOk() {
+    const t = this.tool, p = t === 'lift' ? this.liftPlanNow : t === 'food' ? this.foodPlanNow : t === 'move' ? this.moving && this.moving.plan
+      : t === 'flatten' ? this.trackPick && this.trackPlan : t === 'station' && this.stationS != null && Net.midStationPlan(this.stationLift, this.stationS);
+    return !!(this.aim && p && p.ok);
+  },
+  // a stroke that turned out to be something else
+  dropStroke() {
+    const st = this.stroke;
+    if (!st) return;
+    this.controls.enabled = true;
+    if (st.cut) this.strokeEnd();                                 // (these trees are down)
+    this.stroke = null;
+    if (st.flat) { this.flatPlan = null; this.showGround(null); } else if (st.from != null) this.undoRun();
+    this.updateHover();
+  },
+
   setTool(t) {
+    this.aim = null; $('#hud').classList.remove('fold');
     if (this.edit && t !== 'pylons') this.cancelPylons();
     if (this.moving && t !== 'move') this.endMove();
     if (t !== 'lift' && this.liftLine) this.liftLine.visible = false;   // the station tool draws its own preview
@@ -645,7 +703,7 @@ const App = {
     this.tool = t;
     this.trackPick = null;
     this.draft = t === 'lift' ? { a: null } : t === 'run' ? this.newDraft() : null;
-    if (t !== 'select') this.closeRunPanel();
+    if (t !== 'select') { this.closeRunPanel(); this.closeLiftPanel(); this.closeFoodPanel(); }     // (they'd lie over the tool's own panel)
     $('#lift-types').hidden = t !== 'lift';
     $('#food-types').hidden = t !== 'food';
     if (t === 'food') this.buildFoodPicker();
@@ -658,6 +716,7 @@ const App = {
     const drawing = t === 'run' || t === 'cut';
     Terrain.showSlopeMap(t === 'run' ? this.lay.diff : null);
     this.controls.mouseButtons.RIGHT = drawing ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    this.controls.touches.TWO = drawing || t === 'flatten' ? THREE.TOUCH.DOLLY_PAN : THREE.TOUCH.DOLLY_ROTATE;       // (there one finger draws)
     $('#slope-legend').hidden = t !== 'run';
     this.clearPreview();
     this.showGround(null);
@@ -675,6 +734,7 @@ const App = {
   },
 
   pickTerrain() {
+    if (this.aim) return this.aim;
     if (!this.mouse) return null;
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((this.mouse.x - r.left) / r.width) * 2 - 1, -((this.mouse.y - r.top) / r.height) * 2 + 1);
@@ -774,7 +834,7 @@ const App = {
 
   showTooltip(e) {
     const tt = $('#tooltip');
-    if (!e || !this.mouse) return;
+    if (!e || !this.mouse || this.touch) return;
     if (e.kind === 'lift') {
       const w = Net.lineInfo(e), h = w.head;            // a bent Poma shows as the one lift it is
       tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${h.windHold ? ` <span class="neg">🌬️ stopped by the wind (${Math.round(h.wind || 0)} km/h, limit ${h.T.windMax})</span>` : ''}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
@@ -801,8 +861,9 @@ const App = {
     const h = this.hover, t = this.tool, d = this.draft;
     let hint = '';
     const at = h ? `<span class="dim">${Math.round(Terrain.elev(h.y))} m · slope ${Math.round(Terrain.slope(h.x, h.z) * 100)}%</span>` : '';
-    $('#finish-run').hidden = true;
-    if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift, a run or a restaurant for its options.';
+    $('#finish-run').hidden = $('#undo-run').hidden = true;
+    if (t === 'select' && this.touch) hint = 'One finger moves the map. Two zoom, turn and tilt it. Tap a lift, a run or a restaurant for its options.';
+    else if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift, a run or a restaurant for its options.';
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
     else if (t === 'flatten' && this.flatMode === 'track') {
       // pick the drag lift under the pointer and show what grading its track takes
@@ -872,15 +933,17 @@ const App = {
     }
     else if (t === 'cut') {
       const n = h ? Terrain.treesNear([h], this.brush).length : 0;
-      hint = `Click or drag to fell trees · ${n} under the brush · <b>${money(n * TREE_COST)}</b> · <span class="dim">[ ] brush size · right-drag to rotate</span>` +
+      hint = (this.touch ? `Drag over trees to fell them · <b>${money(TREE_COST)}</b> each` : `Click or drag to fell trees · ${n} under the brush · <b>${money(n * TREE_COST)}</b> · <span class="dim">[ ] brush size · right-drag to rotate</span>`) +
         `<br><span class="dim">Forest left: ${Math.round(Game.forestLeft() * 100)}%. Clear more than 10% and the views suffer, so fewer visitors come.</span>`;
     }
     else if (t === 'lift') {
       const T = LIFT_TYPES[this.liftType];
       if (!d.a) hint = `<b>${T.name}</b>: click the bottom station, snapping to a lodge or run end. Pick another type on the right.`;
       else if (!h && d.from) hint = `Next section from ${d.from.name}'s top station: point where the new section should end · Esc to cancel`;
+      else if (!h) hint = `<b>${T.name}</b>: point where the top station should stand · Esc to cancel`;
       else if (h) {
         const plan = Net.liftPlan(this.liftType, d.a, h, this.planMode, this.manualPylons);
+        this.liftPlanNow = plan;
         const pa = plan.a, pb = plan.b;
         const { pts } = Lifts.previewGeometry(T, pa, plan.ya, pb, plan.yb, plan.manual ? [] : null, plan.wing);
         this.liftLine.geometry.dispose();
@@ -903,8 +966,12 @@ const App = {
     } else if (t === 'run') {
       this.queueRun();
       hint = this.runHint(h);
-      $('#finish-run').hidden = d.pts.length < 2 || d.done;
+      $('#finish-run').hidden = d.pts.length < 2 || (d.done && !this.touch); $('#undo-run').hidden = !this.touch || !d.undo.length;
+      $('#finish-run').textContent = d.done ? this.buildLabel() : `End it here${this.touch ? '' : ' ⏎'}`; $('#finish-run').disabled = d.done && !(d.plan && d.plan.ok);
     }
+    if (this.touch) hint = fingerWords(hint) + (t === 'run' || t === 'cut' || (t === 'flatten' && this.draws()) ? '<br><span class="dim">Two fingers move the map.</span>' : '');
+    $('#do-it').hidden = !this.aimOk();
+    if (this.aim) $('#do-it').textContent = t === 'move' ? (this.moving && this.moving.path ? 'Join here' : 'Move it here') : t === 'flatten' ? 'Grade it' : t === 'lift' && this.planMode ? 'Save the plan' : 'Build it here';
     if (t !== 'run' && t !== 'flatten') this.showGround(null);
     if (this.planMode && (t === 'lift' || t === 'run')) hint = '<b class="plan-tag">📐 PLANNING</b> nothing is paid until you build it from the Plans panel · ' + hint;
     $('#hint').innerHTML = hint + (at ? ' ' + at : '');
@@ -1464,7 +1531,7 @@ const App = {
   },
   showFoodTooltip(n) {
     const tt = $('#tooltip'), T = FOOD_TYPES[n.food.type];
-    if (!this.mouse) return;
+    if (!this.mouse || this.touch) return;
     tt.innerHTML = `<b>${T.icon} ${n.food.name} · ${T.name}</b><br>View ${stars(Game.viewOf(n))}${Game.scenic(n) ? ` · prices +${Math.round((Game.priceFactor(n) - 1) * 100)}%` : ''}<br>` +
       (T.deck ? `${fmt(Game.skiers.filter((s) => s.state === 'view' && s.trip && s.trip.deck === n).length)} on the platform now · ${fmt(n.food.visits || 0)} visits today<br>` : `${n.eating || 0} of ${T.seats} seats taken<br>`) +
       `${T.deck ? 'Telescopes' : 'Sales'} today ${money(n.food.today || 0)}${n.food.yesterday != null ? ` <span class="dim">(yesterday ${money(n.food.yesterday)})</span>` : ''} · costs ${money(T.op)}/day` +
@@ -2461,7 +2528,7 @@ const App = {
     this.updateCamera(dt);
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
-    Looks.watchSpeed(dt, this.sun.castShadow); Terrain.treeDetail(this.camera.position); Lifts.eye = this.camera.position;
+    Looks.watchSpeed(dt, this.sun.castShadow, this.renderer); Terrain.treeDetail(this.camera.position); Lifts.eye = this.camera.position;
     this.renderer.render(this.scene, this.camera); Terrain.drawn();
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }
@@ -2536,6 +2603,22 @@ const App = {
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();
   },
 };
+
+// The game as an installed app: from its https address the browser keeps it on the device (sw.js), offered by a button in
+// the menu. A new version is fetched while the old one runs; the menu switches to it by itself, a running game on request.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const sw = navigator.serviceWorker;
+  let stored = !!sw.controller;                                    // (the first visit only stores the game)
+  sw.addEventListener('controllerchange', () => {
+    if (!stored) stored = true; else if ($('#hud').hidden) location.reload(); else $('#update').hidden = false;
+  });
+  sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const look = () => { if (!document.hidden) reg.update().catch(() => { /* offline */ }); };
+    addEventListener('visibilitychange', look); setInterval(look, 5 * 60000);
+  });
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); $('#install').hidden = false; $('#install').onclick = () => e.prompt(); });
+  addEventListener('appinstalled', () => { $('#install').hidden = true; });
+}
 
 addEventListener('DOMContentLoaded', () => {
   App.init();

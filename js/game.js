@@ -93,7 +93,7 @@ const TRIPS = {
 // view, the top of the highest lift), chosen on arrival by how famous it is. They head for it first
 // (lunch at lunchtime), enjoy it more than a passing guest would, and are disappointed if they can't get there.
 const HIGHLIGHT_CHANCE = 0.35, HIGHLIGHT_BONUS = 1.6;
-const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');      // (a space that lines don't break at)
 const money = (n) => (n < 0 ? '−€' : '€') + fmt(Math.abs(n));
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -3294,7 +3294,9 @@ const Cloud = {
   lastSync: null, onState: null, onConflict: null, playing: null,
   timers: {}, lastPush: {}, blocked: {}, inflight: {},
 
+  none: /\.github\.io$/.test(location.hostname || ''),      // the app's web address only hands out files: saves stay on the device
   server() {
+    if (this.none) return null;
     let s = null;
     try { s = localStorage.getItem('skiresort.server'); } catch { /* ignore */ }
     if (s) return s.replace(/\/+$/, '');
@@ -3304,7 +3306,7 @@ const Cloud = {
   found: null, count: 0, DETECT_PORTS: [8642, 8643, 8644],
   // opened as index.html: look for server.js running on this computer
   async detect() {
-    if (this.server()) return;
+    if (this.server() || this.none) return;
     for (const port of this.DETECT_PORTS) {
       try {
         const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 1200);

@@ -104,11 +104,13 @@ void main() {
     sun.position.set(tx, ty, tz).addScaledVector(dir, 2500);
     if (this._R !== R) { this._R = R; cam.left = cam.bottom = -R; cam.right = cam.top = R; cam.near = 200; cam.far = 5000; cam.updateProjectionMatrix(); sun.shadow.normalBias = R / 700; }
   },
-  // drops the shadows for good on a computer that can't keep up with them
-  watchSpeed(dt, on) {
-    if (!on || this.slow || this.keepShadows) return;
+  // on a computer or phone that can't keep up: drops the shadows for good, and then draws fewer pixels
+  watchSpeed(dt, on, renderer) {
+    if ((!on && !this.slow) || this.keepShadows) return;
     this._ft = (this._ft == null ? 0.02 : this._ft) * 0.98 + dt * 0.02;
-    if (this._ft > 0.045) this.slow = true;
+    if (this._ft <= 0.045) return;
+    if (!this.slow) this.slow = true; else if (renderer.getPixelRatio() > 1) renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - 0.5));
+    this._ft = 0.02;                                               // (see how it does now)
   },
 
   // ---------- materials ----------

@@ -4,6 +4,15 @@ A 3D ski-resort builder on real mountains, built with Three.js (vendored, no bui
 
 **Run:** open `index.html` in a browser. Everything is loaded with plain script tags, so double-clicking the file works.
 
+## The app (Android and computers)
+Served from an https address the game installs as an app: from GitHub Pages it is `https://j4ku6-7.github.io/Ski-resort/`. Open it in Chrome and press **⬇ Install the app** in the menu (or *Install app* in Chrome's own menu). It gets its own icon, opens full screen and works without a network.
+
+It keeps itself up to date. At every start, when you come back to it and every five minutes it looks for a new version and fetches the changed files only. In the menu it switches over by itself; in a running game a **⟳ New version** button appears, which saves first. Progress stays on the device; move it with a save file.
+
+**On a touch screen** one finger moves the map, two zoom, turn and tilt it. A tap on a lift, run or restaurant opens its options. Where building costs money, a tap only shows the plan and its price, and the button at the bottom builds it. With the tools that draw (ski run, cut trees, terraform) one finger draws and two move the map. A tap on a panel's title folds it away, and **⋯** in the top bar shows the rest of the figures and buttons.
+
+**After changing the game** run `node tools/app.js`: it lists the files and their hashes in `sw.js`, which is how installed apps notice the new version. A test fails if it was forgotten.
+
 ## Resorts
 Each card in the menu shows the resort's level, its vertical drop, how much of the map is gentle enough for blue runs, and how much is cliff.
 
