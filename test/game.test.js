@@ -305,6 +305,38 @@ test('carriers slow down and go round inside the stations, keep apart and never 
     if (!T.enclosed) assert.ok(Game.people.sit.count > 10, `${type}: riders are drawn`);
   }
 });
+
+test('the tyres in a station turn just as fast as the carriers under them move', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9; Game.windAt = () => 5;
+  const { Lifts } = vm.runInThisContext('({ Lifts })'), n = Net.nodes.find((x) => x.base), M = new THREE.Matrix4(), B = new THREE.Matrix4();
+  let l = null;
+  for (let a = 0; a < 6.28 && !l; a += 0.1) {
+    const to = { x: n.x + Math.cos(a) * 700, z: n.z + Math.sin(a) * 700 }, plan = Terrain.inside(to.x, to.z) && Net.liftPlan('chair6', { x: n.x, z: n.z, node: n }, to);
+    if (plan && plan.ok) l = Net.buildLift(plan);
+  }
+  l.opt.open = true; l.fill = null;
+  const { items, mesh } = l.spin.find((x) => x.key === 'tyre'), top = items.map((it, i) => ({ it, i })).filter(({ it }) => it.way.top);
+  const look = (dist) => {
+    l.dist = dist; Lifts.turnWheels(l, dist);
+    const at = []; Lifts.inside(Lifts.ways(l).top, (s) => at.push(s));
+    return { at, turn: (k) => { mesh.getMatrixAt(k, M); M.premultiply(B.copy(items[k].base).invert()); return Math.atan2(M.elements[6], M.elements[5]); } };
+  };
+  for (const [speed, density] of [[1, 1], [1, 0.6], [0.6, 1], [0.6, 0.6]]) {
+    l.opt.speed = speed; l.opt.density = density;
+    let seen = 0;
+    for (let k = 0; k < 40; k++) {
+      const d = 5000 + k * 0.7, p = look(d), S = Lifts.ways(l).top.S, before = p.at.map((s) => top.reduce((m, t) => (Math.abs(t.it.end - Math.min(s, S - s)) < Math.abs(m.it.end - Math.min(s, S - s)) ? t : m))), t0 = before.map((t) => p.turn(t.i)), q = look(d + 0.05);
+      if (q.at.length !== p.at.length) continue;                                  // one came in or went out
+      p.at.forEach((s, j) => {
+        if (Math.abs(before[j].it.end - Math.min(s, S - s)) > 0.25) return;       // only a chair right under a tyre
+        const carrier = (q.at[j] - s) / 0.05, turned = t0[j] - q.turn(before[j].i), tyre = (Math.atan2(Math.sin(turned), Math.cos(turned)) * before[j].it.R) / 0.05;
+        assert.ok(Math.abs(carrier - tyre) < 0.06, `speed ${speed}, density ${density}: ${s.toFixed(1)} m in, a chair goes ${carrier.toFixed(2)} m per metre of rope, the tyre over it ${tyre.toFixed(2)}`); seen++;
+      });
+    }
+    assert.ok(seen > 20);
+  }
+});
 test('a mid-station on a slope keeps its carriers out of the snow, and pylons from older saves are fitted to it', () => {
   const { Lifts } = vm.runInThisContext('({ Lifts })');
   const save = sample().save; save.lifts = []; save.runs = [];

@@ -2636,11 +2636,11 @@ const Lifts = {
     this._spins.push({ key, base, R, sign, tag: this._spinTag || null, bogie: this._spinBogie || null });   // tag: a sprung haul rope sheave {side, s}; bogie: the rocking pair it's on
     return true;
   },
-  // a drive tyre at p (world), rolling the carriers along in direction yaw; rate: its speed against the rope's
-  _tyre(p, yaw, R, rate) {
+  // a drive tyre at p (world), s m along way w, rolling the carriers along in direction yaw
+  _tyre(p, yaw, R, w, s) {
     if (!this._spins) return;
     const base = new THREE.Matrix4().makeTranslation(p[0], p[1], p[2]).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeScale(R, R, R));
-    this._spins.push({ key: 'tyre', base, R, sign: -rate, tag: null, bogie: null });
+    this._spins.push({ key: 'tyre', base, R, sign: -1, tag: null, bogie: null, way: w, end: Math.min(s, w.S - s), of: s < w.S / 2 ? w.from : w.to });
   },
   // unit wheels (radius 1, axle along x) with vertex colours: a rubber rim, bright spokes so it shows turning, a hub
   spinGeo(key) {
@@ -2686,10 +2686,9 @@ const Lifts = {
     const P = (s, i, y) => { this.wayAt(w, clamp(s, 0, S), q); return [q.x + Math.cos(q.yaw) * i, q.y + y, q.z - Math.sin(q.yaw) * i]; };   // i: towards the middle of the station
     const marks = (a, b) => { const m = [a]; for (let s = a; s < b - 0.01;) { const bend = turn ? s > c - 0.1 && s < S - c - 0.1 : Math.abs(s - S / 2) < 14; s = Math.min(b, bend ? s + (turn ? (Math.PI * g) / 26 : 1.6) : turn && s < c ? Math.min(c, s + 5) : s + 5); m.push(s); } return m; };
     const rail = (key, a, b, i, y, wd, h) => { const m = marks(a, b); for (let k = 0; k + 1 < m.length; k++) this._rail(parts, key, I, P(m[k], i, y), P(m[k + 1], i, y), wd, h); };
-    const v = T.speed, slow = 1.1, acc = Math.max(1, (v * v - slow * slow) / (2 * w.brake)), rate = (s) => Math.sqrt(Math.max(slow * slow, v * v - 2 * acc * Math.min(s, S - s))) / v;
     for (const [a, b] of chain ? [[0.7, c - 0.4], [S - c + 0.4, S - 0.7]] : [[0.7, S - 0.7]]) {
       const n = Math.max(1, Math.round((b - a) / 1.42));
-      for (let k = 0; k <= n; k++) { const s = a + ((b - a) * k) / n; const p = P(s, 0, yc); this._tyre(p, q.yaw, R, rate(s)); }
+      for (let k = 0; k <= n; k++) { const s = a + ((b - a) * k) / n; const p = P(s, 0, yc); this._tyre(p, q.yaw, R, w, s); }
       rail(beam, a - 0.4, b + 0.4, 0.5, yc - 0.12, 0.16, 0.5);
     }
     // what the grips roll on: a rail beside them, both track rails for a 3S carriage; a funitel cabin's floor runs on two rails in the deck
@@ -2882,13 +2881,18 @@ const Lifts = {
     }
     for (const sp of l.spin) {
       if (sp.key === 'tyre') { sp.mesh.visible = near; if (!near) continue; }
-      let n = 0;
+      let n = 0, w = null, p = null;
       for (const it of sp.items) {
         if (it.R < 1) {                                                                       // a sheave is less than a pixel from 500 m
           let o = it.base.elements; if (it.bogie) o = M.multiplyMatrices(it.bogie.Wc, it.base).elements;
           if (e && (o[12] - e.x) ** 2 + (o[13] - e.y) ** 2 + (o[14] - e.z) ** 2 > 250000) continue;
         }
-        R.makeRotationX((it.sign * pos) / it.R); M.multiplyMatrices(it.base, R);
+        let turn = pos;
+        if (it.way) {                                                                         // a tyre turns just as fast as the carriers go where it is
+          if (it.way !== w) p = this.pace((w = it.way));
+          turn = (it.of.dist * Math.sqrt(Math.max(p.vs * p.vs, p.v * p.v - 2 * p.a * it.end))) / p.v;
+        }
+        R.makeRotationX((it.sign * turn) / it.R); M.multiplyMatrices(it.base, R);
         if (it.tag && l._loads) M.elements[13] -= this.sheaveDip(l, it.tag.side, it.tag.s);   // a sprung sheave gives under the load
         if (it.bogie) M.premultiply(it.bogie.Wc);                                             // tipped with its bogie (and train)
         sp.mesh.setMatrixAt(n++, M);
