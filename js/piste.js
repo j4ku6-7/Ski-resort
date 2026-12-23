@@ -36,7 +36,7 @@ const Piste = {
   // headings. Returns the points of the line (without `from`), or null if there is no such way.
   route(from, to, maxG, except = null) {
     let way = null;
-    for (const k of [0.9, 0.75]) {                    // a little gentler than allowed: smoothing cuts corners, and it leaves some play
+    for (const k of [0.9, 0.75, 0.6]) {                    // a little gentler than allowed: smoothing cuts corners, and it leaves some play
       const next = this.search(from, to, maxG * k, except);
       if (!next) break;
       way = next;

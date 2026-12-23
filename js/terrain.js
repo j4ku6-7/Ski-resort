@@ -17,6 +17,7 @@ function mulberry32(seed) {
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const SQUARE = 80;                              // the ground is drawn in squares of this many cells
 // see-through but drawn along with the solid things; the picture itself stays opaque, or the page would shine through
 const INKED = { blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
@@ -124,8 +125,30 @@ const Terrain = {
     this.relief = { value: 1 };
     this.base = { value: this.map.minH };
     mat.onBeforeCompile = (sh) => this.groundLook(sh);
-    this.mesh = new THREE.Mesh(geo, mat); this.mesh.receiveShadow = true; this.mesh.renderOrder = -4;      // first: pistes blend onto it
+    // Drawn in squares sharing the same corners, so that the graphics card skips those out of sight. The mesh itself
+    // draws nothing, but it is always looked at, so changed corners always get there.
+    this.mesh = new THREE.Mesh(geo, mat); this.mesh.frustumCulled = false; geo.setDrawRange(0, 0);
+    this.squares = [];
+    for (let j0 = 0; j0 < nz - 1; j0 += SQUARE) for (let i0 = 0; i0 < nx - 1; i0 += SQUARE) {
+      const i1 = Math.min(nx - 1, i0 + SQUARE), j1 = Math.min(nz - 1, j0 + SQUARE), part = new THREE.BufferGeometry(), own = new Uint32Array((i1 - i0) * (j1 - j0) * 6);
+      for (let j = j0; j < j1; j++) own.set(idx.subarray((j * (nx - 1) + i0) * 6, (j * (nx - 1) + i1) * 6), (j - j0) * (i1 - i0) * 6);
+      for (const [k, a] of Object.entries(geo.attributes)) part.setAttribute(k, a);
+      part.setIndex(new THREE.BufferAttribute(own, 1)); part.boundingSphere = new THREE.Sphere();
+      const m = new THREE.Mesh(part, mat); m.receiveShadow = true; m.renderOrder = -4;                    // first: pistes blend onto it
+      this.mesh.add(m); this.squares.push({ i0, i1, j0, j1, sphere: part.boundingSphere });
+    }
+    geo.setIndex(null); this.bound({ i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 });
     return this.mesh;
+  },
+  // how high and low the squares touching patch r reach
+  bound(r) {
+    const { nx, cell: c, S } = this;
+    for (const q of this.squares) {
+      if (q.i0 > r.i1 || q.i1 < r.i0 || q.j0 > r.j1 || q.j1 < r.j0) continue;
+      let lo = Infinity, hi = -Infinity;
+      for (let j = q.j0; j <= q.j1; j++) for (let k = j * nx + q.i0; k <= j * nx + q.i1; k++) { if (S[k] < lo) lo = S[k]; if (S[k] > hi) hi = S[k]; }
+      q.sphere.center.set(((q.i0 + q.i1) / 2) * c, (lo + hi) / 2, ((q.j0 + q.j1) / 2) * c); q.sphere.radius = Math.hypot((q.i1 - q.i0) * c, hi - lo, (q.j1 - q.j0) * c) / 2;
+    }
   },
 
   // Drawn in the fragment shader so they stay crisp at any distance:
@@ -374,7 +397,6 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     this.S.set(this.H);
     if (!this.mesh) return;
     this.paint(r);
-    this.mesh.geometry.computeBoundingSphere();
   },
 
   // Show the mountain as it would be after `changes` (Map: grid point -> metres), without the trees in `cut`;
@@ -430,7 +452,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     }
     const q = r || { i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 };
     for (let j = q.j0; j <= q.j1; j++) for (let k = j * nx + q.i0; k <= j * nx + q.i1; k++) position.array[3 * k + 1] = S[k];
-    if (r) this.patchNormals(r); else geo.computeVertexNormals();
+    this.patchNormals(q); this.bound(q);
     this.computeColors(r);
     this.paintColors(q);
     for (const a of [position, normal]) this.upload(a, q.j0, q.j1);

@@ -1151,10 +1151,11 @@ const Lifts = {
   },
 
   // carrier models hang from the grip at y = 0, travel along +z. White parts take the lift's colour (see makeCarrierMeshes).
-  carrierGeometry(model) {
+  carrierGeometry(model, far = 0) {                   // far: see coarse()
     const parts = [], C = new THREE.Color();
     const part = (geo, color, x, y, z) => {
       geo.translate(x, y, z);
+      if (far && !(geo = coarse(geo, far))) return;
       const g = geo.index ? geo.toNonIndexed() : geo;
       const n = g.attributes.position.count, col = new Float32Array(n * 3), fin = new Float32Array(n * 2);
       const f = FINISH[color === GLASS ? 'glass' : color === METAL ? 'metal' : color === DARK ? 'dark' : 'paint'];
@@ -1293,7 +1294,7 @@ const Lifts = {
       // down either side and runs forward under the seat as the frame. Cushions one by one, a restraining bar with
       // footrests that swings down from the bail. The old double has a slatted seat and a slimmer frame.
       const seats = +model.slice(5), w = seats * 0.62 + 0.2, hw = w / 2, old = seats === 2, R = old ? 0.03 : 0.042, zb = -0.3, yt = -1.98, ys = -3.22;
-      const bend = (pts, r, c, n = 40) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal'), n, r, 7, false), c, 0, 0, 0);
+      const bend = (pts, r, c, n = 24) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal'), n, r, 5, false), c, 0, 0, 0);
       const yj = seats === 6 ? yt + 0.28 : -2;
       grip(); hangTube(-yj + 0.02); box(0.16, 0.2, 0.24, 0, yj, -0.08, DARK);                                    // joint with its damper
       seg3([0, yj, -0.05], [0, seats === 6 ? yj : yt, zb], 0.05, PAINT);
@@ -1523,6 +1524,7 @@ const Lifts = {
       const boss = new THREE.CylinderGeometry(0.045, 0.045, 0.07, 10); boss.rotateX(Math.PI / 2); part(boss, DARK, 0, -0.1, 0);
       part(new THREE.CylinderGeometry(0.016, 0.016, 0.1, 5), METAL, 0, -0.03, 0);
     }
+    if (!parts.length) return null;
     const geo = THREE.BufferGeometryUtils.mergeBufferGeometries(parts);
     const S = carScale(model);
     geo.scale(S, S, S);
@@ -1546,9 +1548,14 @@ const Lifts = {
     const mat = Looks.tinted();                         // the lift's colour goes on the white parts only: steel, rubber and glass keep theirs
     const meshes = {};
     for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramL', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
-      const im = new THREE.InstancedMesh(this.carrierGeometry(m), mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
-      im.setColorAt(0, new THREE.Color(1, 1, 1));
-      im.count = 0; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; scene.add(im); meshes[m] = im;
+      const make = (geo) => {
+        const im = new THREE.InstancedMesh(geo, mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
+        im.setColorAt(0, new THREE.Color(1, 1, 1));
+        im.count = 0; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; scene.add(im);
+        return im;
+      };
+      const far = this.carrierGeometry(m, 0.28);
+      meshes[m] = make(this.carrierGeometry(m)); if (far) meshes[m].far = make(far);
     }
     const bub = new THREE.InstancedMesh(this.bubbleGeometry(), Looks.surf(0xd98a3a, 'plain', { transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, rough: 0.05, metal: 0.2, env: 1.3 }), 5000);
     bub.count = 0; bub.frustumCulled = false; bub.renderOrder = 4; scene.add(bub); meshes.bubble = bub;
@@ -2764,13 +2771,18 @@ const Lifts = {
     }
     for (const sp of l.spin) {
       if (sp.key === 'tyre') { sp.mesh.visible = near; if (!near) continue; }
-      sp.items.forEach((it, i) => {
+      let n = 0;
+      for (const it of sp.items) {
+        if (it.R < 1) {                                                                       // a sheave is less than a pixel from 500 m
+          let o = it.base.elements; if (it.bogie) o = M.multiplyMatrices(it.bogie.Wc, it.base).elements;
+          if (e && (o[12] - e.x) ** 2 + (o[13] - e.y) ** 2 + (o[14] - e.z) ** 2 > 250000) continue;
+        }
         R.makeRotationX((it.sign * pos) / it.R); M.multiplyMatrices(it.base, R);
         if (it.tag && l._loads) M.elements[13] -= this.sheaveDip(l, it.tag.side, it.tag.s);   // a sprung sheave gives under the load
         if (it.bogie) M.premultiply(it.bogie.Wc);                                             // tipped with its bogie (and train)
-        sp.mesh.setMatrixAt(i, M);
-      });
-      sp.mesh.instanceMatrix.needsUpdate = true;
+        sp.mesh.setMatrixAt(n++, M);
+      }
+      sp.mesh.count = n; sp.mesh.instanceMatrix.needsUpdate = n > 0;
     }
   },
 

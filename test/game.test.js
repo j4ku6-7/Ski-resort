@@ -33,8 +33,11 @@ test('every carrier, person, tree and building is made of valid geometry', () =>
   boot(sample().save);
   const { Looks, Lifts } = vm.runInThisContext('({ Looks, Lifts })'), found = [];
   const check = (name, geo) => { const p = geo.attributes.position; found.push(name); assert.ok(p.count > 0 && p.array.every(Number.isFinite), name); };
-  for (const [k, m] of Object.entries(Lifts.makeCarrierMeshes(new THREE.Scene()))) check(k, m.geometry);
-  for (const pose of ['ski', 'stand', 'sit', 'foot']) check(pose, Looks.skier(pose));
+  // the plain ones for far away are no bigger than the real ones, and much lighter
+  const size = (g) => { g.computeBoundingBox(); return g.boundingBox.getSize(new THREE.Vector3()).toArray(); };
+  const plain = (name, near, far) => { check(name + ' far', far); assert.ok(size(far).every((v, i) => v < size(near)[i] + 0.05 && v > size(near)[i] * 0.6 - 0.3), name); assert.ok(far.attributes.position.count < (near.index || near.attributes.position).count, name); };
+  for (const [k, m] of Object.entries(Lifts.makeCarrierMeshes(new THREE.Scene()))) { check(k, m.geometry); if (m.far) plain(k, m.geometry, m.far.geometry); }
+  for (const pose of ['ski', 'stand', 'sit', 'foot']) { check(pose, Looks.skier(pose)); plain(pose, Looks.skier(pose), Looks.skier(pose, 0.13)); }
   Net.group.traverse((m) => m.isMesh && check('built: ' + (m.parent && m.parent.uuid), m.geometry));      // village, lodge, stations, pylons
   assert.ok(new Set(found).size > 25);
 });
@@ -198,6 +201,10 @@ test('the ground can be raised, lowered and put back', () => {
   Terrain.showEarth(new Map([[k, 12]])); assert.ok(Terrain.facet(x, z).y > y + 11);
   Terrain.showEarth(null); assert.ok(Math.abs(Terrain.facet(x, z).y - H[k]) < 0.01);
   assert.deepEqual(Terrain.H, H);
+  // the squares the ground is drawn in have every triangle once, and enclose their ground
+  const tris = Terrain.mesh.children.reduce((n, m) => n + m.geometry.index.count / 3, 0), P = Terrain.mesh.geometry.attributes.position, v = new THREE.Vector3();
+  assert.equal(tris, 2 * (Terrain.nx - 1) * (Terrain.nz - 1));
+  for (const m of Terrain.mesh.children) for (let i = 0; i < m.geometry.index.count; i += 97) assert.ok(m.geometry.boundingSphere.distanceToPoint(v.fromBufferAttribute(P, m.geometry.index.getX(i))) < 0.01);
 });
 
 test('hangers and cabins pass every pylon without touching it', () => {

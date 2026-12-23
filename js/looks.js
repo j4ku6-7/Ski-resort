@@ -5,10 +5,45 @@
 // Collects coloured geometry into one mesh; every piece has a colour and a finish [roughness, metalness].
 // White parts take the instance's own colour; Tint.PANTS picks one of a few trouser colours per person.
 const FINISH = { paint: [0.32, 0.05], cloth: [0.9, 0], metal: [0.38, 0.85], dark: [0.55, 0.3], glass: [0.08, 0.85], rubber: [0.85, 0], skin: [0.7, 0], galv: [0.5, 0.65] };
+// The same part for far away, in as few triangles as its shape allows: smaller than d it is left out (null), bars and
+// tubes get three sides, round bodies flat faces d big.
+function coarse(g, d) {
+  const P = g.attributes.position, q = g.parameters || {}, out = [], at = (i) => [P.getX(i), P.getY(i), P.getZ(i)];
+  g.computeBoundingBox(); const s = g.boundingBox.getSize(new THREE.Vector3());
+  if (Math.max(s.x, s.y, s.z) < d) return null;
+  if ((g.index ? g.index.count : P.count) <= 36) return g;
+  const rows = g.type === 'TubeGeometry' ? q.tubularSegments : g.type === 'CylinderGeometry' && Math.max(q.radiusTop, q.radiusBottom) < 0.25 ? q.heightSegments : 0;
+  if (rows) {
+    const n = Math.ceil(rows / 5), J = (j) => Math.round((j * rows) / n) * (q.radialSegments + 1), I = (i) => Math.round((i * q.radialSegments) / 3);
+    for (let j = 0; j < n; j++) for (let i = 0; i < 3; i++) {
+      const [a, b, c, e] = [J(j) + I(i), J(j + 1) + I(i), J(j + 1) + I(i + 1), J(j) + I(i + 1)].map(at);
+      out.push(a, b, e, b, c, e);
+    }
+  } else {
+    // corners closer together than d become one, in the middle between them
+    const cells = new Map(), seen = new Set(), n = g.index ? g.index.count : P.count;
+    const cell = Array.from({ length: P.count }, (_, i) => {
+      const v = at(i), k = v.map((x) => Math.round(x / d)).join(), c = cells.get(k) || { k, n: 0, v: [0, 0, 0] };
+      cells.set(k, c); c.n++; v.forEach((x, j) => { c.v[j] += (x - c.v[j]) / c.n; });
+      return c;
+    });
+    for (let i = 0; i < n; i += 3) {
+      const t = [0, 1, 2].map((j) => cell[g.index ? g.index.getX(i + j) : i + j]), k = t.map((c) => c.k).sort().join(' ');
+      if (t[0] === t[1] || t[1] === t[2] || t[0] === t[2] || seen.has(k)) continue;
+      seen.add(k); out.push(...t.map((c) => c.v));
+    }
+  }
+  if (!out.length) return null;
+  const r = new THREE.BufferGeometry();
+  r.setAttribute('position', new THREE.Float32BufferAttribute(out.flat(), 3)); r.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(out.length * 2), 2)); r.computeVertexNormals();
+  return r;
+}
+
 class Tint {
-  constructor() { this.parts = []; }
+  constructor(far = 0) { this.parts = []; this.far = far; }                 // far: see coarse()
   add(geo, color, finish = 'paint', x = 0, y = 0, z = 0) {
     if (x || y || z) geo.translate(x, y, z);
+    if (this.far && !(geo = coarse(geo, this.far))) return this;
     const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, c = new THREE.Color(color), f = FINISH[finish];
     const col = new Float32Array(n * 3), fin = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b; fin[2 * i] = f[0]; fin[2 * i + 1] = f[1]; }
@@ -73,7 +108,7 @@ void main() {
   watchSpeed(dt, on) {
     if (!on || this.slow || this.keepShadows) return;
     this._ft = (this._ft == null ? 0.02 : this._ft) * 0.98 + dt * 0.02;
-    if (this._ft > 0.055) this.slow = true;
+    if (this._ft > 0.045) this.slow = true;
   },
 
   // ---------- materials ----------
@@ -181,8 +216,8 @@ float surface(inout vec3 c) {
   // ---------- people ----------
   // A skier, facing +z, feet at the origin (sitting: seat at the origin). Pose: ski (crouched over parallel
   // skis, poles back), stand (on skis, waiting), sit (on a chair, skis hanging), foot (walking boots, no skis).
-  skier(pose) {
-    const T = new Tint(), J = 0xffffff, P = Tint.PANTS, BOOT = 0x26282c, GLOVE = 0x1c1e22, SKI = 0xcfd4da, SKIN = 0xd9a583;
+  skier(pose, far = 0) {
+    const T = new Tint(far), J = 0xffffff, P = Tint.PANTS, BOOT = 0x26282c, GLOVE = 0x1c1e22, SKI = 0xcfd4da, SKIN = 0xd9a583;
     const two = (f) => { f(-1); f(1); }, sit = pose === 'sit', ski = pose === 'ski';
     const hip = sit ? [0.1, 0.1, -0.02] : ski ? [0.1, 0.74, -0.2] : [0.1, 0.88, 0], knee = sit ? [0.12, 0.13, 0.42] : ski ? [0.14, 0.5, 0.14] : [0.12, 0.48, 0.03], foot = sit ? [0.12, -0.32, 0.46] : [0.13, 0.12, -0.03];
     const neck = sit ? [0, 0.62, -0.06] : ski ? [0, 1.2, 0.1] : [0, 1.42, 0], fwd = ski ? 0.12 : 0.02;
@@ -204,7 +239,7 @@ float surface(inout vec3 c) {
     });
     // body: hips, a jacket widening to the shoulders, collar, back protector or rucksack bulge
     const h0 = [0, hip[1] - 0.05, hip[2]], waist = [0, hip[1] + 0.16, hip[2] + (neck[2] - hip[2]) * 0.3];
-    const torso = (p, q, a, b, c) => { const t = new Tint(); t.limb([0, 0, 0], [0, Math.hypot(q[1] - p[1], q[2] - p[2]), 0], a, b, c, 'cloth', 8); const g = t.parts[0]; g.scale(1.32, 1, 0.86); g.rotateX(Math.atan2(q[2] - p[2], q[1] - p[1])); g.translate(...p); T.parts.push(g); };
+    const torso = (p, q, a, b, c) => { const t = new Tint(far); t.limb([0, 0, 0], [0, Math.hypot(q[1] - p[1], q[2] - p[2]), 0], a, b, c, 'cloth', 8); const g = t.parts[0]; g.scale(1.32, 1, 0.86); g.rotateX(Math.atan2(q[2] - p[2], q[1] - p[1])); g.translate(...p); T.parts.push(g); };
     torso(h0, waist, 0.15, 0.145, J); torso(waist, [0, neck[1] - 0.06, neck[2]], 0.145, 0.168, J); torso([0, neck[1] - 0.06, neck[2]], [0, neck[1] + 0.03, neck[2] + 0.01], 0.165, 0.075, J);
     const hx = neck[2] + fwd, hy = neck[1] + 0.15;
     T.ball(0.105, 0, hy - 0.01, hx, SKIN, 'skin', 0.9, 1.1, 1);

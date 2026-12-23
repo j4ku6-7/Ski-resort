@@ -1808,11 +1808,15 @@ const Game = {
     for (const p of map.places) if (p.kind === 'village') Net.addNode(p.x, p.z, { base: true, village: true, name: p.name, beds: p.beds || 1 });
     this.views = map.places.filter((p) => p.kind === 'view').map((p, i) => ({ i, name: p.name, x: p.x, z: p.z, elev: p.elev }));
 
-    const cloth = Looks.tinted(); cloth.transparent = true;      // drawn after the runs' colour, which lies 2 m up and would cover their legs
+    const cloth = Looks.tinted();
     this.people = {};
     for (const pose of Looks.PEOPLE) {
-      const m = this.people[pose] = new THREE.InstancedMesh(Looks.skier(pose), cloth, MAX_SKIERS);
-      m.setColorAt(0, new THREE.Color()); m.count = 0; m.frustumCulled = false; m.castShadow = true; m.renderOrder = 3; scene.add(m);
+      const [near, far] = [0, 0.13].map((d) => {
+        const m = new THREE.InstancedMesh(Looks.skier(pose, d), cloth, MAX_SKIERS);
+        m.setColorAt(0, new THREE.Color()); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m);
+        return m;
+      });
+      near.far = far; this.people[pose] = near;
     }
     this.carMeshes = Lifts.makeCarrierMeshes(scene);
     this.skillColors = SKILL.map((s) => new THREE.Color(s.color));
@@ -2866,11 +2870,14 @@ const Game = {
   render() {
     const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
     Net.drawRuns();
-    for (const k in this.people) this.people[k].count = 0;
+    const cm = this.carMeshes, eye = Lifts.eye, drawn = [...Object.values(cm), ...Object.values(this.people)].flatMap((m) => (m.far ? [m, m.far] : [m]));
+    for (const m of drawn) m.count = 0;
+    // the plain version of a model where it is only a few pixels big
+    const pick = (m, x, y, z, reach) => (m.far && eye && (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2 > reach * reach ? m.far : m);
     for (const n of Net.nodes) if (n.vis && n.vis.userData.post) n.vis.visible = !n.lifts.length;      // no signpost where a station stands
     // person s in a pose, feet (or seat) at (x, y, z), facing yaw, pitched along the slope and leaning into a turn
     const put = (pose, s, x, y, z, yaw, sc = PEOPLE, pitch = 0, lean = 0) => {
-      const m = this.people[pose], i = m.count;
+      const m = pick(this.people[pose], x, y, z, 160), i = m.count;
       if (i >= MAX_SKIERS) return;
       M.compose(V.set(x, y, z), Q.setFromEuler(turn.set(pitch, yaw, lean)), S.set(sc, sc, sc)); m.setMatrixAt(i, M);
       const w = s.look == null ? (s.look = Math.random()) : s.look;                    // each guest's own shade
@@ -2909,14 +2916,12 @@ const Game = {
         put('foot', s, x, Terrain.height(x, z), z, Math.atan2(s.walk.to.x - s.walk.x, s.walk.to.z - s.walk.z));
       }
     }
-    const cm = this.carMeshes, cnt = {};
-    for (const k in cm) cnt[k] = 0;
     let col = null;
     const putCar = (model, x, y, z, q, sy = 1) => {
-      const im = cm[model];
-      if (cnt[model] >= im.instanceMatrix.count) return;
-      M.compose(V.set(x, y, z), q, S.set(1, sy, 1)); im.setColorAt(cnt[model], col); im.setMatrixAt(cnt[model]++, M);
-      if (model === 'chair6') cm.bubble.setMatrixAt(cnt.bubble++, M);
+      const im = pick(cm[model], x, y, z, 220), i = im.count;
+      if (i >= im.instanceMatrix.count) return;
+      M.compose(V.set(x, y, z), q, S.set(1, sy, 1)); im.setColorAt(i, col); im.setMatrixAt(i, M); im.count = i + 1;
+      if (model === 'chair6') cm.bubble.setMatrixAt(cm.bubble.count++, M);
     };
     // swinging shows at real and slow speeds; faster, it would only flicker, so it fades out
     const gs = this.paused ? 0 : TIME_SCALE * this.speed, swingK = this.paused ? this._swingK || 0 : clamp((14 - gs) / 8, 0, 1);
@@ -3120,8 +3125,7 @@ const Game = {
         l.queue.forEach((s, k) => { const p = this.queueSpot(q, k, QP); put('stand', s, p.x, Terrain.height(p.x, p.z), p.z, face + (lookOf(s) - 3.14) * 0.1); });
       }
     }
-    for (const k in cm) { cm[k].count = cnt[k]; cm[k].instanceMatrix.needsUpdate = true; if (cm[k].instanceColor) cm[k].instanceColor.needsUpdate = true; }
-    for (const k in this.people) { const m = this.people[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+    for (const m of drawn) if (m.count) for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) if (a) { a.updateRange.count = m.count * n; a.needsUpdate = true; }
   },
 };
 

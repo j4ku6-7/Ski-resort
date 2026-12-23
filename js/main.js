@@ -175,7 +175,7 @@ const stars = (q) => { const k = Terrain.viewStars(q); return '★'.repeat(k) + 
 const viewPrice = (fp) => { const sc = Game.scenicAt(fp.x, fp.z); return sc > 0.02 ? ` (prices +${Math.round(VIEW_PRICE * sc * 100)}%)` : ''; };
 const pts = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}`;
 
-// what the Shape ground tool can do: name, the hint while pointing, what it is good for
+// what the Terraform tool can do: name, the hint while pointing, what it is good for
 const FLAT = {
   raise: ['Raise', 'click or drag to pile the ground up', 'Click or drag: the ground under the brush rises in a soft mound.'],
   lower: ['Lower', 'click or drag to dig the ground away', 'Click or drag: the ground under the brush sinks into a soft hollow.'],
@@ -1074,7 +1074,7 @@ const App = {
   undoRun() {                                          // Backspace: the last click goes
     const d = this.draft;
     if (!d.undo.length) return;
-    d.done = false; d.pts.length = d.undo.pop(); d.rev++; this.updateHover();
+    d.done = false; d.pts.length = Math.min(d.pts.length, d.undo.pop()); d.rev++; this.updateHover();
   },
   dropRun() {                                          // Escape: the draft goes; a run being changed stays as it was
     const r = this.draft.edit;
