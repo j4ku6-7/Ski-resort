@@ -429,22 +429,46 @@ test('a cable car cabin stops level with its platform, on lines with pylons and 
   boot(save);
   Game.money = 1e9;
   const n = Net.nodes.find((x) => x.base), seen = new Set(), geo = Lifts.makeCarrierMeshes(new THREE.Scene());
-  for (let a = 0; a < 6.28 && seen.size < 2; a += 0.1) {
-    const at = (d) => ({ x: n.x + Math.cos(a) * d, z: n.z + Math.sin(a) * d }), plan = Net.liftPlan('tram', at(60), at(1200));
+  const kinds = [['tram', 0], ['tram', 1], ['tramSingle', 0]];                          // type, with pylons?
+  for (let a = 0; a < 6.28 && seen.size < kinds.length; a += 0.1) for (const type of ['tram', 'tramSingle']) {
+    const at = (d) => ({ x: n.x + Math.cos(a) * d, z: n.z + Math.sin(a) * d }), plan = Net.liftPlan(type, at(60), at(1200));
     if (!plan.ok) continue;
     const l = Net.buildLift(plan), P = l.profileP, y = Lifts.ropeLine(P, l.a, 1, 0).map((p) => [Math.hypot(p.x - l.a.x, p.z - l.a.z), p.y]);
     // the track rope is level as far as the dock reaches, at both ends
     const docks = [y.filter(([s]) => s < P.dock + 0.01), y.filter(([s]) => s > P.hl - P.dock - 0.01)];
     for (const dock of docks) assert.ok(dock.length > 1 && dock.every(([, h]) => h === dock[0][1]));
-    Lifts.setStyle(l, 'lomnica');                       // two arms, unless a pylon would be in the inner one's way
-    const body = Lifts.carModel(l), g = geo[body].geometry;
-    assert.equal(body, l.towers ? 'tramL1' : 'tramL');
+    const g = geo[Lifts.carModel(l)].geometry;
     g.computeBoundingBox();
-    const under = Lifts.tramFloor(l) - Lifts.stationH(l.T) - g.boundingBox.min.y;       // the frame below the cabin's floor
-    assert.ok(under > 0 && under < 1.2, `${body}: ${under}`);
-    seen.add(body); Net.remove(l);
+    const under = Lifts.tramFloor(l.T) - Lifts.stationH(l.T) - g.boundingBox.min.y;     // the frame below the cabin's floor
+    assert.ok(under > 0 && under < 1.2, `${type}: ${under}`);
+    seen.add(type + !!l.towers); Net.remove(l);
   }
-  assert.equal(seen.size, 2);
+  assert.deepEqual([...seen].sort(), kinds.map(([type, towers]) => type + !!towers).sort());
+});
+
+test('a single-cabin tramway has one cabin on one track and no pylons: up with one queue, down with the other', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9; Game.time = 10 * 3600;
+  const n = Net.nodes.find((x) => x.base), at = (a, d) => ({ x: n.x + Math.cos(a) * d, z: n.z + Math.sin(a) * d }), plans = [];
+  for (let a = 0; a < 6.28; a += 0.1) plans.push(Net.liftPlan('tramSingle', at(a, 60), at(a, 1200)));
+  assert.ok(plans.some((p) => /no pylons/.test(p.msg)), 'refused where the cabin would hit the ground');
+  const l = Net.buildLift(plans.find((p) => p.ok)), guest = () => ({ state: 'queue', skill: 1, happy: 80, done: 0, want: 5 });
+  assert.equal(l.towers, 0); assert.ok(!Lifts.canHaveStations(l.T));
+  l.opt.open = true;
+  Game.stepLift(l, 0.1);
+  const len = l.upPath.length, full = [];
+  for (let k = 0, trips = 0; k < 4000 && full.length < 4; k++) {
+    while (l.queue.length < 30) l.queue.push(guest());
+    while (l.downQueue.length < 30) l.downQueue.push(guest());
+    Game.stepLift(l, 0.5); Game.render();
+    assert.equal(l._cars.length, 1);
+    if (l.trips > trips) { trips = l.trips; full.push([l.carriers.length, l.downCarriers.length, Math.round(l._cars[0].d / len)]); }
+    for (const c of l.carriers) assert.ok(Math.abs(c.d - l._cars[0].d) < 60, 'those riding up are in the cabin');
+    for (const c of l.downCarriers) assert.ok(Math.abs(len - c.d - l._cars[0].d) < 60, 'and those riding down');
+  }
+  assert.deepEqual(full, [[1, 0, 0], [0, 1, 1], [1, 0, 0], [0, 1, 1]]);
+  assert.ok(Math.abs(Lifts.capacity(l) - (15 * 3600) / (2 * Lifts.tripTime(l))) < 1e-6);
 });
 
 test('a modern Poma has platters all round the rope and never runs out of them', () => {

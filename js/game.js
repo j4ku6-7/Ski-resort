@@ -627,7 +627,7 @@ const Net = {
     const wing = joinWith ? [joinWith.b === a.node ? Lifts.wingOf(T) : 0, joinWith.a === b.node ? Lifts.wingOf(T) : 0] : null;
     if (wing && wing[0]) ya += Lifts.raise(T, a, [b, joinWith.a]);         // the station they share stands as high as the slope needs
     if (wing && wing[1]) yb += Lifts.raise(T, b, [a, joinWith.b]);
-    const P = Lifts.profile(T, a, ya, b, yb, manual && T.kind !== 'belt' ? [] : null, wing);
+    const P = Lifts.profile(T, a, ya, b, yb, manual && T.pylons.length ? [] : null, wing);
     const trees = Terrain.treesNear([a, b], T.gauge + 8).length;
     let towersCost = 0;
     for (const t of P.prof.slice(1, -1)) if (!t.mouth) towersCost += Lifts.towerPrice(T, t.h != null ? t.h : t.y - P.ground(t.s));
@@ -639,6 +639,7 @@ const Net = {
     else if (hl < ((section || (joinWith && T.bends)) ? 40 : T.minLen)) msg = `Too short. ${aName} needs at least ${T.minLen} m${T.bends ? ' (40 m beyond a bend)' : ''}`;
     else if (len > T.maxLen) msg = `Too long. ${aName} can be at most ${fmt(T.maxLen)} m`;
     else if (vert < ((section || (joinWith && T.bends)) ? 2 : T.minVert)) msg = `${aName} needs at least ${T.minVert} m of climb`;
+    else if (T.single && Lifts.inspect(T, P, a).issues.length) msg = `${aName} has no pylons, and in one free span its cabin would hit the ground here. Pick a line over a valley or up to a steep peak`;
     else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
     // one station building instead of two terminals; a bend has no station at all, just a curve pylon
@@ -652,7 +653,7 @@ const Net = {
       if (m >= 10) rough = `${m} m of the riders' track needs grading (red/orange on the line) before it opens`;
     }
     return { ok: !msg, msg, steep, rough, grade, a, b, ya, yb, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
-             manual: manual && T.kind !== 'belt', joinWith, wing, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
+             manual: manual && T.pylons.length > 0, joinWith, wing, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
   },
 
   sites(l) {                                     // where the two stations of a lift stand
@@ -2106,8 +2107,8 @@ const Game = {
       for (const s of riders) s.state = 'lift';
       l.downCarriers.push({ d: offset, riders }); l.downsToday = (l.downsToday || 0) + riders.length; this.stats.downs += riders.length;
     };
-    const load = () => {
-      loadDown();
+    const load = (down = true) => {
+      if (down) loadDown();
       if (!open || !l.queue.length || !carrierAt(-on)) return null;
       let n = Lifts.seats(l);
       if (pool) {                                      // out of platters: the riders wait for some to come back
@@ -2130,8 +2131,8 @@ const Game = {
     }
     if (T.kind === 'tram') {
       // jig-back: the two cabins take turns: every trip one leaves the valley with the queue while the
-      // other leaves the top with those riding down
-      while (l.clock >= l.next) { l.next += Lifts.interval(l); l.trips = (l.trips || 0) + 1; load(); }
+      // other leaves the top with those riding down (a single cabin does the one, then the other)
+      while (l.clock >= l.next) { l.next += Lifts.tripTime(l); l.trips = (l.trips || 0) + 1; if (T.single && l.trips % 2 === 0) loadDown(); else load(!T.single); }
     } else {
       const sp = v * Lifts.interval(l);
       l.dist += v * dt;
@@ -3014,7 +3015,7 @@ const Game = {
       if (T.kind === 'tram') {
         // cabin A on the uphill track, cabin B mirrored on the other one; they leave the valley in turn
         // (A on even trips, B on odd ones), so A's phase in its round trip is one or two trips' worth
-        const tUp = L / v, half = Lifts.interval(l), period = 2 * half, k = l.trips || 0;
+        const tUp = L / v, half = Lifts.tripTime(l), period = 2 * half, k = l.trips || 0;
         const ph = ((l.clock - (l.next - half) + ((k + 1) % 2) * half) % period + period) % period;
         // each trip starts and brakes smoothly (TRAM_ACCEL), a little faster in between, in the same time
         const run = (t) => {
@@ -3029,11 +3030,11 @@ const Game = {
         const n = Lifts.cabins(l), gap = T.groupGap || 0, J = Lifts.tramDock(T) / 2;
         const w = Lifts.loadW(T, n) / n, hc = (T.group ? 1.05 : 2.6) * CS, cars = l._cars || (l._cars = []), loads = [[], []];
         let c = 0;
-        [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {   // side 0: the up track
+        [[l.upPath, l.quat], [l.downPath, l.quatDown]].slice(0, T.single ? 1 : 2).forEach(([path, q], side) => {   // side 0: the up track
           const mid = J + (path.length - 2 * J) * (d / L);
           for (let k = 0; k < n; k++, c++) {
             const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, cars[c] || (cars[c] = {}));
-            p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = body === 'tramL' ? l.quat : q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
+            p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
             loads[side].push({ s: p.s, w, half: hc });
           }
         });
@@ -3056,7 +3057,7 @@ const Game = {
         // change of slope over the pylons
         const sw = l._sw || (l._sw = []), wS = Lifts.swingW(T), Lp = Math.max(1.5, T.hang || 3);
         cars.forEach((p, i) => {
-          const st = sw[i] || (sw[i] = { th: 0, om: 0, h: null, vh: null }), h = p.q === l.quat ? p.s : -p.s;
+          const st = sw[i] || (sw[i] = { th: 0, om: 0, h: null, vh: null }), h = p.side ? -p.s : p.s;
           if (!swingK || gdt <= 0 || gdt > 3) { st.h = h; st.vh = null; if (!swingK) { st.th = 0; st.om = 0; } }
           else {
             // two frames to know its speed before it can accelerate; a jump (the clock moved) starts afresh
@@ -3087,7 +3088,7 @@ const Game = {
           }
           p.y += up;
           putCar(body, p.x, p.y, p.z, p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q);
-          putCar(cm[body + 'Car'] ? body + 'Car' : T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
+          putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
         if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
           for (const r of l.riders[side]) {                // at their fixed places, riding down with the sagging track ropes

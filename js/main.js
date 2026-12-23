@@ -888,7 +888,7 @@ const App = {
         this.liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
         this.liftLine.material.color.set(plan.ok ? 0x3dff9a : 0xff4d4d);
         this.liftLine.visible = true;
-        const cap = (T.seats * (T.group ? T.group[0] : 1) / (T.kind === 'tram' ? plan.len / T.speed + T.dwell : T.interval)) * 3600;   // as Lifts.interval
+        const cap = (T.seats * (T.group ? T.group[0] : 1) / (T.kind === 'tram' ? (plan.len / T.speed + T.dwell) * (T.single ? 2 : 1) : T.interval)) * 3600;   // as Lifts.interval
         hint = (plan.joinWith ? `<b class="join">Continues ${plan.joinWith.name} ${T.bends ? `round a curve pylon (turns ${Math.round(plan.bendDeg)}°, max ${T.maxBend}°)` : `through an ${plan.bendDeg > 3 ? `angle station (turns ${Math.round(plan.bendDeg)}°)` : 'intermediate station'}`}</b> · ` : '') +
           (d.from && !plan.joinWith ? `<b class="join">Transfer station: skiers change from ${d.from.name} to this ${T.name.toLowerCase()} beside its top station</b>` +
             (Lifts.canHaveStations(d.from.T) && this.liftType !== d.from.type ? ` <span class="dim">(pick ${d.from.T.name} to share one station and let them ride through)</span>` : '') + ' · ' : '') +
@@ -1555,7 +1555,7 @@ const App = {
   minPylon(T) { return Math.max(4, Math.round(T.towerH * 0.5)); },
 
   openPylons(l) {
-    if (l.T.kind === 'belt') return UI.toast('A magic carpet has no pylons.');
+    if (!l.T.pylons.length) return UI.toast(`${l.name} has no pylons.`);
     const T = l.T, start = (l.customTowers || Lifts.autoTowers(T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l))).map((t) => ({ ...t }));
     this.edit = {
       l, origCustom: l.customTowers ? l.customTowers.map((t) => ({ ...t })) : null,
@@ -2126,7 +2126,7 @@ const App = {
     const ps = $('#lp-pylon');
     ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${PYLONS[k].name}</option>`).join('');
     ps.value = Lifts.pylonType(l);
-    $('#lp-pylon-row').hidden = !(T.pylons || []).length;
+    $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     $('#lp-colors').innerHTML = (T.kind === 'belt' ? [] : LIFT_COLORS).map((c) => {
       const hex = '#' + c.toString(16).padStart(6, '0');
       return `<button class="swatch${(l.opt.color != null ? l.opt.color : T.color) === c ? ' on' : ''}" data-c="${c}" style="background:${hex}" aria-label="Colour ${hex}"></button>`;
@@ -2188,7 +2188,7 @@ const App = {
     if (l.planned) $('#lp-build').textContent = `Build it · ${money(Net.planCost(l).total)}`;
     $('#lp-remove').hidden = false;
     if (l.planned) $('#lp-remove').textContent = 'Delete plan';
-    $('#lp-pylons').hidden = l.T.kind === 'belt';
+    $('#lp-pylons').hidden = !l.T.pylons.length;
     // what each station connects to: pistes, lifts, lodges, footpaths (add, remove, unhook)
     if (!$('#lp-conn-box').dataset.init) { $('#lp-conn-box').dataset.init = 1; $('#lp-conn-box').open = true; }
     const connHtml = [['a', 'Bottom station', l], ['b', 'Top station', w.tail]].map(([end, name, x]) => {
