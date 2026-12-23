@@ -351,5 +351,9 @@
 <script src="js/avalanche.js"></script>
 <script src="js/game.js"></script>
 <script src="js/main.js"></script>
+<script>
+// a browser that is locked out of this folder (Firefox as a Flatpak or Snap) gets this page alone, without the game's other files
+if (typeof App === 'undefined') document.getElementById('resorts').innerHTML = '<p><b>This browser may not read the game\'s other files in this folder.</b> Play online instead: <a href="https://j4ku6-7.github.io/Ski-resort/">j4ku6-7.github.io/Ski-resort</a></p>';
+</script>
 </body>
 </html>

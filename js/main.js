@@ -409,6 +409,8 @@ const App = {
   },
 
   start(key, save) {
+    try { this.renderer = new THREE.WebGLRenderer({ antialias: true }); }
+    catch { $('#resorts').innerHTML = '<p class="danger">This browser has 3D graphics (WebGL) switched off or blocked, and the game needs them. In Firefox, open <b>about:config</b>, set <b>webgl.disabled</b> to false and load this page again. Or try another browser.</p>'; return; }
     const map = window.SKI_MAPS[key];
     Cloud.playing = key;
     $('#menu').hidden = true; $('#hud').hidden = false;
@@ -416,7 +418,7 @@ const App = {
     new ResizeObserver(() => document.documentElement.style.setProperty('--top', $('#topbar').offsetHeight + 20 + 'px')).observe($('#topbar'));
     Terrain.load(map);
 
-    const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = this.renderer;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;

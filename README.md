@@ -2,7 +2,7 @@
 
 A 3D ski-resort builder on real mountains, built with Three.js (vendored, no build step).
 
-**Run:** open `index.html` in a browser. Everything is loaded with plain script tags, so double-clicking the file works.
+**Run:** open `index.html` in a browser. Everything is loaded with plain script tags, so double-clicking the file works. Firefox installed as a Flatpak or Snap may not read other folders than Downloads, so there use the online address below, or let it read this one: `flatpak override --user --filesystem=/path/to/Ski-resort:ro org.mozilla.firefox`, then restart Firefox.
 
 ## The app (Android and computers)
 Served from an https address the game installs as an app: from GitHub Pages it is `https://j4ku6-7.github.io/Ski-resort/`. Open it in Chrome and press **⬇ Install the app** in the menu (or *Install app* in Chrome's own menu). It gets its own icon, opens full screen and works without a network.
