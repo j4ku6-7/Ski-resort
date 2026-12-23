@@ -1142,7 +1142,7 @@ const Net = {
       const j = plan.joinWith;
       l.line = j.line = j.line || this.newLine();
       l.name = name || j.name;
-      for (const k of ['color', 'pylon']) if (j.opt[k] != null && l.opt[k] == null) l.opt[k] = j.opt[k];
+      for (const k of ['color', 'pylon', 'station', 'bend']) if (j.opt[k] != null && l.opt[k] == null) l.opt[k] = j.opt[k];
       if (T.kind !== 'tram') { l.opt.speed = j.opt.speed; l.opt.density = j.opt.density; }   // carriers ride through: one rope speed
     } else if (plan.line) l.line = plan.line;
     Lifts.build(l);
@@ -3102,6 +3102,7 @@ const Game = {
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
         const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', box = (T.model === 'poma' ? POMA_POLE : 0.56) * CS;   // where the rod comes out of the spring box
+        const round = (p, q) => (l.T.bends && l.line ? this._qw.setFromAxisAngle(UP, Math.atan2(p.dx, p.dz)) : q);      // it turns with the rope round a bend
         const hang = (p, q, lenY) => {
           putCar(body, p.x, p.y, p.z, q);
           const top = p.y - box, len = Math.max(0.4, top - lenY);
@@ -3114,12 +3115,12 @@ const Game = {
           const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * CS;
           const x = p.x - (p.dx / h) * back, z = p.z - (p.dz / h) * back, y = Terrain.height(p.x, p.z) + 0.75 * CS;
           const g = rope.at(d + Math.max(0, Math.min(0.8 * (p.y - y), d * 0.6, rope.length - d)), TMP);
-          const v = this._tv.set(x - g.x, y - g.y, z - g.z), len = Math.max(box + 0.4, v.length()); v.normalize();
+          const q0 = round(g, l.quat), v = this._tv.set(x - g.x, y - g.y, z - g.z), len = Math.max(box + 0.4, v.length()); v.normalize();
           const tx = g.x + v.x * box, ty = g.y + v.y * box, tz = g.z + v.z * box;
-          const q = this._qt.copy(l.quat).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(l.quat).invert())));
+          const q = this._qt.copy(q0).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(q0).invert())));
           putCar(body, g.x, g.y, g.z, q);
           putCar('surfRod', tx, ty, tz, q, (len - box) / CS);
-          putCar(end, x, y, z, l.quat);
+          putCar(end, x, y, z, q0);
         };
         if (T.model === 'poma') {                    // only the platters in use are on the rope
           const k = Lr / (L || 1);
@@ -3129,7 +3130,7 @@ const Game = {
           });
           for (const r of Lifts.pomaReturning(l)) {
             const second = r.line && l.downPath2, down = second ? l.downPath2 : l.downPath, up = second ? l.ropeUp2 : l.ropeUp, over = r.d - down.length;
-            if (r.d >= 0 && over <= 0) { const p = down.at(r.d, TMP); hang(p, l.quatDown, p.y - box - 1.2); continue; }
+            if (r.d >= 0 && over <= 0) { const p = down.at(r.d, TMP); hang(p, round(p, l.quatDown), p.y - box - 1.2); continue; }
             // round a bullwheel, 2 m past the rope's end: from one rope (A) to the other (B)
             const top = r.d < 0, e = top ? 1 : -1, t = top ? r.d + 4 + Math.PI * (T.dual ? T.ropes[1] / 2 : T.gauge) : over;
             const A = (top ? up : down).at(top ? up.length : down.length, this._pa || (this._pa = {})), B = (top ? down : up).at(0, this._pb || (this._pb = {}));

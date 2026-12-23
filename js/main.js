@@ -2194,6 +2194,10 @@ const App = {
     ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${PYLONS[k].name}</option>`).join('');
     ps.value = Lifts.pylonType(l);
     $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
+    const be = $('#lp-bend');
+    $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && Net.lineOf(l).length > 1);
+    be.innerHTML = Object.entries(BENDS).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
+    be.value = Lifts.bendStyle(l);
     $('#lp-colors').innerHTML = (T.kind === 'belt' ? [] : LIFT_COLORS).map((c) => {
       const hex = '#' + c.toString(16).padStart(6, '0');
       return `<button class="swatch${(l.opt.color != null ? l.opt.color : T.color) === c ? ' on' : ''}" data-c="${c}" style="background:${hex}" aria-label="Colour ${hex}"></button>`;
@@ -2243,6 +2247,7 @@ const App = {
     $('#lp-up-msg').textContent = plan.ok ? '' : plan.msg;
     $('#lp-remove').textContent = `Remove lift (refund ${money(w.cost / 2)})`;
     const sp = Net.pylonStylePlan(l, $('#lp-pylon').value);
+    $('#lp-bend-note').textContent = BENDS[Lifts.bendStyle(l)].desc;
     $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
     const endOf = (e) => (e === 'a' ? l : w.tail);
     $('#lp-inspect').innerHTML = (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: ${Math.round(l.wind || 0)} km/h at the top, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when the wind eases.</p>` : '') +
@@ -2301,6 +2306,10 @@ const App = {
     $('#lp-up').onchange = () => this.refreshLiftPanel();
     $('#lp-style').onchange = (e) => {
       Lifts.setStyle(L(), e.target.value);
+      Save.write(); this.refreshLiftPanel();
+    };
+    $('#lp-bend').onchange = (e) => {
+      Lifts.setBend(L(), e.target.value);
       Save.write(); this.refreshLiftPanel();
     };
     $('#lp-cabins').onchange = (e) => {

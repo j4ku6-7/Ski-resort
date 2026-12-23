@@ -583,10 +583,10 @@ test('a modern Poma has platters all round the rope and never runs out of them',
   assert.ok(l.ridesToday >= Math.floor((300 * Lifts.speed(l)) / sp) - 1, `${l.ridesToday} rides`);
 });
 
-test('platters pass a Poma curve pylon without touching it, whichever way it turns', () => {
+test('platters pass every type of Poma curve pylon without touching it, whichever way it turns', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
-  const ray = new THREE.Ray(), hit = new THREE.Vector3(), hits = new Set();
-  for (const turn of [0.5, -0.5]) {
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), hits = new Set(), kinds = Object.keys(BENDS);
+  for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false]]) {      // where it gets steeper the small wheels hold the rope down, else they carry it
     boot(copy(save));
     Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.speed = 1 / 300;
     const n = Net.nodes.find((x) => x.base);
@@ -595,37 +595,60 @@ test('platters pass a Poma curve pylon without touching it, whichever way it tur
       const to = (p, b) => ({ x: p.x + Math.cos(b) * 250, z: p.z + Math.sin(b) * 250 });
       const p = Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, to(n, a));
       if (!p.ok) continue;
-      low = Net.buildLift(p);
+      low = Net.buildLift(p); Lifts.setBend(low, 'gate');
       const q = Net.liftPlan('poma', { x: low.b.x, z: low.b.z, node: low.b }, to(low.b, a + turn));
-      if (q.ok) high = Net.buildLift(q); else Net.remove(low);
+      if (q.ok) high = Net.buildLift(q);
+      if (!high || Lifts.bendRope(high.profileP, high.a, high.T.gauge, false, 1).hold !== steeper) { Net.remove(low); high = null; }
     }
     assert.ok(high && Net.lineOf(low).length === 2, 'a bent line');
+    assert.equal(Lifts.bendStyle(high), 'gate');         // a new section looks like the rest of its line
     Lifts.setStyle(low, 'modern');                       // platters all the way round
-    const at = low.b, tris = [];
-    for (const l of [low, high]) {
-      l.opt.open = true; l.vis.updateMatrixWorld(true);
-      l.vis.traverse((m) => {
-        if (!m.isMesh || m.isInstancedMesh || m.geometry.index || [Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) return;   // (the arms do run round the wheels' rims)
-        const P = m.geometry.attributes.position;
+    const at = low.b, near = (p, d) => Math.hypot(p.x - at.x, p.z - at.z) < d, V = (p) => new THREE.Vector3(p.x, p.y, p.z);
+    // each rope goes on from section to section round the wheels, without a gap or a kink
+    for (const [A, B] of [[low.ropeUp, high.ropeUp], [high.downPath, low.downPath]]) {
+      const p = [...A.pts, ...B.pts].map(V), u = A.pts.length, d = [];
+      assert.ok(p[u - 1].distanceTo(p[u]) < 0.01, 'the ropes meet');
+      p.splice(u, 1);
+      for (let i = 1; i < p.length; i++) if (near(p[i], 9) && p[i].distanceTo(p[i - 1]) > 0.02) d.push(p[i].clone().sub(p[i - 1]));
+      for (let i = 1; i < d.length; i++) assert.ok(d[i].angleTo(d[i - 1]) < 0.2, `a kink of ${d[i].angleTo(d[i - 1])}`);
+    }
+    for (const kind of kinds) {
+      Lifts.setBend(low, kind);
+      const tris = [], take = (g, W) => {
+        const P = g.attributes.position;
         for (let i = 0; i < P.count; i += 3) {
-          const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld));
-          if (Math.hypot(t[0].x - at.x, t[0].z - at.z) < 14) tris.push(t);
+          const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(W));
+          if (near(t[0], 14)) tris.push(t);
         }
-      });
-    }
-    assert.ok(tris.length > 100);
-    const M = new THREE.Matrix4(), box = Game.carMeshes.poma, end = Game.carMeshes.pomaEnd;
-    for (let i = 0; i < 40; i++) {
-      for (const l of [low, high]) l.dist = 1000 + i * 0.3;
-      Game.render();
-      for (const [im, y0, y1] of [[box, -1.5, -3], [end, 0.2, -0.6]]) for (let k = 0; k < im.count; k++) {
-        im.getMatrixAt(k, M);
-        const p = new THREE.Vector3(0, y0, 0).applyMatrix4(M), q = new THREE.Vector3(0, y1, 0).applyMatrix4(M);
-        if (Math.hypot(p.x - at.x, p.z - at.z) > 12) continue;
-        const len = p.distanceTo(q); ray.set(p, q.sub(p).normalize());
-        if (tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(p) <= len)) hits.add(`turn ${turn}: ${im === box ? 'pole' : 'platter'}`);
+      };
+      for (const l of [low, high]) {
+        l.opt.open = true; l.vis.updateMatrixWorld(true);
+        l.vis.traverse((m) => {                          // (the arms do run round the upright wheels' rims)
+          if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) take(m.geometry, m.matrixWorld);
+        });
+        for (const { key, mesh, items } of l.spin) if (key === 'flat' || key === 'disc') for (const it of items) take(mesh.geometry, it.base);
       }
+      assert.ok(tris.length > 1000);
+      const M = new THREE.Matrix4(), box = Game.carMeshes.poma, end = Game.carMeshes.pomaEnd;
+      let passed = 0;
+      for (let i = 0; i < 40; i++) {
+        for (const l of [low, high]) l.dist = 1000 + i * 0.3;
+        Game.render();
+        for (const [im, part, x, y0, y1] of [[box, 'arm', 0.4, -0.4, -1.7], [box, 'pole', 0, -1.5, -3], [end, 'platter', 0, 0.2, -0.6]]) for (let k = 0; k < im.count; k++) {
+          im.getMatrixAt(k, M);
+          const p = new THREE.Vector3(x, y0, 0).applyMatrix4(M), q = new THREE.Vector3(x, y1, 0).applyMatrix4(M);
+          if (!near(p, 12)) continue;
+          passed++;
+          const len = p.distanceTo(q); ray.set(p, q.sub(p).normalize());
+          if (tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(p) <= len)) hits.add(`${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}: ${part}`);
+        }
+      }
+      assert.ok(passed > 40, `${passed} platters passed`);
     }
+    boot(copy(Game.serialize()));
+    assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds[5], kinds[5]], 'after loading');
+    Net.lifts[0].opt.bend = 'constructor';               // not a type: back to the default
+    assert.equal(Lifts.bendStyle(Net.lifts[0]), kinds[0]);
   }
   assert.deepEqual([...hits], []);
 });
