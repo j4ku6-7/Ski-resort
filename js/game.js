@@ -536,10 +536,10 @@ const Net = {
     this.group = new THREE.Group(); scene.add(this.group);
   },
 
-  nearestNode(x, z, r = SNAP) {
+  nearestNode(x, z, r = SNAP, except = null) {
     let best = null, bd = r;
     for (const n of this.nodes) {
-      if (Lifts.bendAt(n)) continue;                   // a curve pylon: nothing starts or ends there
+      if (n === except || Lifts.bendAt(n)) continue;                   // a curve pylon: nothing starts or ends there
       const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; }
     }
     return best;
@@ -568,11 +568,8 @@ const Net = {
   pointY(p) { return p.node ? p.node.y : Terrain.height(p.x, p.z); },
 
   pruneNodes() {
-    this.nodes = this.nodes.filter((n) => {
-      if (n.base || n.food || n.lifts.length || n.runs.length) return true;
-      this.unlinkNode(n);
-      this.group.remove(n.vis); return false;
-    });
+    const idle = (n) => !n.base && !n.food && !n.lifts.length && !n.runs.length && n.links.length < 2;      // (where footpaths meet stays)
+    for (let n; (n = this.nodes.find(idle));) { this.unlinkNode(n); this.group.remove(n.vis); this.nodes.splice(this.nodes.indexOf(n), 1); }
     // a junction left with nothing on it (no lift, footpath, restaurant or other run) joins its piste
     // back into one run
     for (const n of [...this.nodes]) if (this.nodes.includes(n)) this.mergeAt(n);
@@ -871,8 +868,9 @@ const Net = {
   // moved, left out, or new ones (without a node) where a Poma is to bend. An end can be put at a lodge, another station or
   // a piste (to: that point). linePlan tells what the draft comes to, changeLine gives the lift that line.
   linePoints(l) { const secs = this.lineOf(l); return [secs[0].a, ...secs.map((x) => x.b)].map((n) => ({ x: n.x, z: n.z, node: n })); },
-  // nothing but this lift is at n: its station moves with its footpaths. Otherwise it leaves n, joined to it by a footpath.
-  ownSpot(n, secs) { return !n.base && !n.food && !n.runs.length && n.lifts.every((x) => secs.includes(x)); },
+  // nothing but these (a lift's sections, a run) is at n: when they move, it does with its footpaths. Otherwise a lift leaves n,
+  // joined to it by a footpath.
+  ownSpot(n, own) { return !n.base && !n.food && [...n.runs, ...n.lifts].every((x) => own.includes(x)); },
 
   // Nothing is refused halfway: `bad` lists what has to change first and `warn` what the player should know, each with the
   // point (k) or the stretch above a point (leg) it is about. memo: stretches worked out before.
@@ -1161,12 +1159,15 @@ const Net = {
     this.version++;
     return { ok: true, node: J };
   },
-  // A restaurant's footpaths, for its panel
-  foodConnections(n) {
-    return n.links.map((m) => {
-      const what = m.base ? (m.name || 'lodge') : m.food ? m.food.name : m.lifts.length ? `${m.lifts[0].name} station` : m.runs.length ? `piste ${m.runs[0].name}` : 'a junction';
-      return { kind: 'path', m, label: `🥾 footpath to ${what} · ${Math.round(Math.hypot(m.x - n.x, m.z - n.z))} m` };
-    });
+  nameOf(n) { return n.base ? n.name || 'lodge' : n.food ? n.food.name : n.lifts.length ? `${n.lifts[0].name} station` : n.runs.length ? `piste ${n.runs[0].name}` : 'a junction'; },
+  // what an end p of a run is joined to, in words; null = nothing
+  joinedTo(p, run = null) {
+    const n = p.node, r = p.junction ? p.junction.run : n && n.runs.find((x) => x !== run), m = n && n.links.find((x) => Math.hypot(x.x - p.x, x.z - p.z) <= WALK);
+    return n && (n.base || n.food || n.lifts.length) ? this.nameOf(n) : r ? r.name : m ? `a footpath to ${this.nameOf(m)}` : null;
+  },
+  // A place's footpaths, for its panel
+  footpaths(n) {
+    return n.links.map((m) => ({ kind: 'path', m, label: `🥾 footpath to ${this.nameOf(m)} · ${Math.round(Math.hypot(m.x - n.x, m.z - n.z))} m` }));
   },
 
   // What a station connects to, for the lift panel: pistes, other lifts, lodges and footpaths.
@@ -1175,11 +1176,7 @@ const Net = {
     if (n.base) out.push({ kind: 'base', label: `${n.village ? '🏘' : '🏠'} ${n.name || 'Lodge'}` });
     for (const r of n.runs) out.push({ kind: 'run', r, label: `⛷ ${r.name} · ${DIFF[r.diff].name.toLowerCase()} ${r.a === n ? 'starts' : 'ends'} here` });
     for (const x of n.lifts) if (!own.includes(x)) out.push({ kind: 'lift', label: `🚡 ${x.name} (${x.a === n ? 'bottom' : 'top'})` });
-    for (const m of n.links) {
-      const what = m.base ? (m.name || 'lodge') : m.lifts.length ? `${m.lifts[0].name} station` : m.runs.length ? `piste ${m.runs[0].name}` : m.food ? m.food.name : 'a junction';
-      out.push({ kind: 'path', m, label: `🥾 footpath to ${what} · ${Math.round(Math.hypot(m.x - n.x, m.z - n.z))} m` });
-    }
-    return out;
+    return out.concat(this.footpaths(n));
   },
 
   // footpath between a moved station and the node it belongs to; skiers walk it freely
@@ -1701,21 +1698,31 @@ const Net = {
     return this.runs.filter((x) => x !== except && !x.planned && this.meet(x.box, box)).map((x) => x.field || (x.field = Piste.field(x.dense, x.width)));
   },
 
-  // Give a run another line, width or steepness. Its ends stay, and so do the skiers on it.
+  // Give a run another line, width or steepness, and other ends if that line has them. The skiers on it stay on it.
   changeRun(r, plan) {
-    const was = r.len;
+    const was = r.len, ends = [plan.points[0], plan.points[plan.points.length - 1]];
     this.redrawRuns(r.box);
     if (plan.gradeDeg && !r.planned) {
       Game.dig(runEarthOp(plan.dense, plan.width));
       this.refreshHeights();
       layOnGround(plan.dense);
     }
+    [r.a, r.b] = ends.map((p, k) => {
+      const q = k ? r.b : r.a;
+      if (p.node === q) { if (p.x !== q.x || p.z !== q.z) this.moveNode(q, p.x, p.z); return q; }
+      this.resolveJunction(p, r);
+      const n = this.pointNode(p);
+      q.runs = q.runs.filter((x) => x !== r); n.runs.push(r);
+      if (this.ownSpot(q, [])) for (const s of Game.skiers) if (s.node === q) s.node = n;
+      return n;
+    });
     plan.dense[0] = { x: r.a.x, y: r.a.y, z: r.a.z }; plan.dense[plan.dense.length - 1] = { x: r.b.x, y: r.b.y, z: r.b.z };
-    Object.assign(r, { dense: spanDecks(plan.dense), width: plan.width, gradeDeg: plan.gradeDeg || null, cross: plan.cross || 0, points: plan.points.map((p) => ({ x: p.x, z: p.z })) });
+    Object.assign(r, { dense: spanDecks(plan.dense), drop: r.a.y - r.b.y, width: plan.width, gradeDeg: plan.gradeDeg || null, cross: plan.cross || 0, points: plan.points.map((p) => ({ x: p.x, z: p.z })) });
     this.placeRun(r, true);
     for (const s of Game.skiers) if (s.edge === r) s.d *= r.len / was;
     if (!r.planned) { r.cost += plan.build; Terrain.cutTrees(runTrees(r.dense, r.width)); Game.spend(plan.cost); }
     this.rateRuns(); this.redrawRuns(r.box);
+    this.pruneNodes();                             // (a piste it no longer branches off is one run again)
     this.version++;
     return r;
   },
@@ -1785,9 +1792,10 @@ const Net = {
   },
 
   // Closest point on a piste's centreline, away from its ends (those snap to the end nodes instead).
-  nearestRunPoint(x, z, r = RUN_WIDTH * 0.8) {
+  nearestRunPoint(x, z, r = RUN_WIDTH * 0.8, except = null) {
     let best = null, bd = r;
     for (const run of this.runs) {
+      if (run === except) continue;
       const d = run.dense, edge = 40;
       for (let i = 1; i < d.length - 1; i++) {
         if (d[i].deck) continue;                       // no junctions on a bridge
@@ -1798,9 +1806,9 @@ const Net = {
     return best;
   },
 
-  resolveJunction(p) {
+  resolveJunction(p, except = null) {
     if (p.node || !p.junction) return;
-    const j = this.nearestRunPoint(p.x, p.z, 10);   // look again: an earlier split may have renumbered things
+    const j = this.nearestRunPoint(p.x, p.z, 10, except);   // look again: an earlier split may have renumbered things
     if (j) { p.node = this.splitRun(j.run, j.i); p.x = p.node.x; p.z = p.node.z; }
   },
 

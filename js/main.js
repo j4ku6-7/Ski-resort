@@ -544,8 +544,8 @@ const App = {
       } else if (e.button === 0 && this.tool === 'pylons' && this.edit && this.edit.hover != null) {
         this.edit.sel = this.edit.hover; this.stroke = { pylon: this.edit.hover }; this.controls.enabled = false; this.drawPylonOverlay();
       } else if (e.button === 0 && this.tool === 'run' && this.draft.done) {
-        const k = this.grabRun();
-        if (k != null) { this.stroke = { handle: k }; this.controls.enabled = false; }
+        const k = this.grabRun(), { pts, edit } = this.draft, end = k === 0 ? 0 : k === pts.length - 1 ? 1 : null, at = end != null && pts[k].node;
+        if (k != null) { this.stroke = { handle: k, end, pts, own: edit && at && Net.ownSpot(at, [edit]) ? at : null }; this.controls.enabled = false; }
       } else if (e.button === 0 && (this.tool === 'run' || this.tool === 'cut') && this.hover) {
         this.stroke = { cut: 0, last: null }; this.controls.enabled = false;
       } else if (e.button === 0 && this.tool === 'flatten' && this.hover && this.flatMode !== 'track') {
@@ -773,12 +773,12 @@ const App = {
   updateHover() {
     if (!this.camera) return;
     const hit = this.pickTerrain();
-    const building = this.tool === 'lift' || (this.tool === 'run' && !this.draft.done);
+    const st = this.stroke, building = this.tool === 'lift' || (this.tool === 'run' && (!this.draft.done || (st && st.end != null)));
     this.hover = null; this.snapRing.visible = false; this.joinRing.visible = false; this.cursor.visible = !!hit;
     $('#tooltip').hidden = true;
     if (hit) {
-      const node = building ? Net.nearestNode(hit.x, hit.z) : null;
-      const junction = building && !node ? Net.nearestRunPoint(hit.x, hit.z) : null;
+      const node = building ? Net.nearestNode(hit.x, hit.z, SNAP, st && st.own) : null;
+      const junction = building && !node ? Net.nearestRunPoint(hit.x, hit.z, undefined, this.draft.edit) : null;
       this.hover = node ? { x: node.x, z: node.z, y: node.y, node }
         : junction ? { x: junction.x, z: junction.z, y: junction.y, junction } : hit;
       this.cursor.position.set(hit.x, hit.y + 3, hit.z);
@@ -1109,6 +1109,7 @@ const App = {
     const d = this.draft;
     if (this.tool === 'line') return this.finishLine();
     if (this.tool !== 'run' || d.pts.length < 2) return;
+    if (d.move) this.drawRun();
     if (!d.done) { d.done = true; d.rev++; return this.updateHover(); }
     const plan = this.planRun(d.pts), old = d.edit;
     if (!plan.ok) return UI.toast(plan.msg);
@@ -1137,7 +1138,8 @@ const App = {
     this.runTimer = setTimeout(() => { this.runTimer = null; if (this.tool === 'run') { this.runKey = key(); this.drawRun(); } }, 25);
   },
   drawRun() {
-    const d = this.draft, h = this.hover;
+    const d = this.draft, h = this.hover, L = this.lay;
+    if (d.move) { d.pts = Piste.moveEnd(...d.move, L.find ? degToGrade(RUN_DEG[L.diff]) : null, d.edit); d.move = null; }
     d.leg = !d.done && d.pts.length && h ? this.legTo(h) : null;
     const pts = d.leg ? d.pts.concat(d.leg.pts) : d.pts, P = d.plan = pts.length > 1 ? this.planRun(pts) : null;
     this.clearDraft();
@@ -1150,7 +1152,10 @@ const App = {
     } else this.showGround(null);
     if (d.done) {
       this.handles = new THREE.Group();
-      d.pts.forEach((p, k) => { if (k && k < d.pts.length - 1) { const s = new THREE.Sprite(this.dotMat()); s.scale.setScalar(0.022); s.position.set(p.x, Terrain.facet(p.x, p.z).y + 2, p.z); s.renderOrder = 12; this.handles.add(s); } });
+      d.pts.forEach((p, k) => {
+        const end = !k || k === d.pts.length - 1, s = new THREE.Sprite(this.dotMat(!end ? '#fff' : Net.joinedTo(p, d.edit) ? '#3dff9a' : '#ffb347'));
+        s.scale.setScalar(end ? (this.touch ? 0.045 : 0.03) : 0.022); s.position.set(p.x, Terrain.facet(p.x, p.z).y + 2, p.z); s.renderOrder = end ? 13 : 12; this.handles.add(s);
+      });
       this.scene.add(this.handles);
     }
     this.runResult();
@@ -1194,8 +1199,8 @@ const App = {
   },
   // press on a point of the finished line to move it, or on the line between two for a new one; null = neither
   grabRun() {
-    const d = this.draft, P = d.pts, k = this.pickPoint(P, 16);
-    if (k > 0 && k < P.length - 1) return k;
+    const d = this.draft, P = d.pts, k = this.pickPoint(P, this.touch ? 32 : 16);
+    if (k >= 0) return k;
     const D = d.plan && d.plan.dense, i = D ? this.pickPoint(D, 14) : -1;
     if (i < 1 || i > D.length - 2) return null;
     let q = 0; for (let c = 0; q < P.length - 2; q++) { c += Math.max(1, Math.ceil(flatDist(P[q], P[q + 1]) / 8)); if (i <= c) break; }    // smoothLine's steps
@@ -1211,7 +1216,10 @@ const App = {
     const d = this.draft, P = d.plan;
     if (!d.pts.length) return h && h.junction ? `Click to <b>branch off ${h.junction.run.name}</b> here` : '<b>Click where the piste starts</b>: the top of a lift, or any piste to branch off it.';
     const what = P && P.dense ? ` · <b>${DIFF[P.diff].name}</b>, ${fmt(P.len)} m, <b>${money(P.cost)}</b>` : '', no = P && P.msg ? ` <span class="neg">${P.msg}</span>` : '';
-    if (d.done) return `<b>Drag a white point</b> to change the line, or the line itself to add one. Right-click removes a point.${no}`;
+    if (d.done) {
+      const [from, to] = [d.pts[0], d.pts[d.pts.length - 1]].map((p) => Net.joinedTo(p, d.edit)), at = (s) => (s ? `<b>${s}</b>` : '<span class="warn">⚠ nothing</span>');
+      return `From ${at(from)} to ${at(to)}. Drag an <b>end</b> to another lift, lodge or piste, a <b>white point</b> to change the line, or the line itself to add one. Right-click removes a point.${no}`;
+    }
     if (d.leg && !d.leg.found) return `<span class="neg">${this.noWay()}</span>`;
     return `<b>${h && h.node ? 'Click to end it here' : h && h.junction ? `Click to join ${h.junction.run.name} here` : 'Click where it should go'}</b>${h && (h.node || h.junction) ? '' : ': the bottom of a lift, a lodge or another piste ends it. Or hold and drag to draw it by hand'}${what}${no}`;
   },
@@ -1293,6 +1301,8 @@ const App = {
     this.setTool('run');
     Object.assign(d, { pts: line, done: true, edit: r }); this.draft = d; r.vis.visible = false;
     this.syncRunOptions();
+    if (this.touch) $('#hud').classList.add('fold');               // (the panel would lie over the run)
+    this.lookAlong(r.b, r.a, Math.hypot(r.box.x1 - r.box.x0, r.box.z1 - r.box.z0));
   },
 
   // live cut/fill overlay and price while dragging the Terraform brush
@@ -1522,10 +1532,15 @@ const App = {
   // The draft is a copy of the lift's whole line (Net.linePoints). Its points can be dragged in any order, taken out or, on a
   // Poma, added. What doesn't fit is only marked, and the lift stays as it is until "Move it". sel: the chosen curve pylon.
   startLine(l, pts = null) {
-    const was = Net.linePoints(l), a = was[0], b = was[was.length - 1], L = flatDist(a, b), m = { x: a.x + (b.x - a.x) * 0.42, z: a.z + (b.z - a.z) * 0.42 };
+    const was = Net.linePoints(l);
     this.setTool('line', { l, pts: pts || was, undo: pts ? [was] : [], sel: 0, memo: new Map() });
-    this.flyTo({ ...m, y: Terrain.height(m.x, m.z) }, Math.max(300, L * (innerWidth < innerHeight ? 1.9 : 1.5)), { x: (a.x - b.x) / L, y: 1.2, z: (a.z - b.z) / L });       // the line runs up the screen, clear of the bars
+    this.lookAlong(was[0], was[was.length - 1]);
     this.drawLine(); this.updateHover();
+  },
+  // look at the ground from a (below) up to b so that it runs up the screen, clear of the bars; size: how much there is to see, m
+  lookAlong(a, b, size = 0) {
+    const L = flatDist(a, b) || 1, x = a.x + (b.x - a.x) * 0.42, z = a.z + (b.z - a.z) * 0.42;
+    this.flyTo({ x, y: Terrain.height(x, z), z }, Math.max(300, Math.max(L, size) * (innerWidth < innerHeight ? 1.9 : 1.5)), { x: (a.x - b.x) / L, y: 1.2, z: (a.z - b.z) / L });
   },
   isBend(k) { const d = this.draft; return d.l.T.bends && k > 0 && k < d.pts.length - 1; },
   queueLine() { if (!this.lineTimer) this.lineTimer = setTimeout(() => { this.lineTimer = null; if (this.tool === 'line') { this.drawLine(); this.updatePreview(); } }, 25); },
@@ -2180,7 +2195,7 @@ const App = {
       <div class="row"><span>Sales today</span><b>${money(n.food.today || 0)}</b></div>`) +
       (fans ? `<div class="row"><span>Guests here today who came for it</span><b>${fmt(fans)}</b></div>` : '') +
       `<div class="row"><span>Running cost</span><b class="neg">${money(-T.op)}/day</b></div>`;
-    const items = Net.foodConnections(n);
+    const items = Net.footpaths(n);
     const html = (items.length ? items.map((c, i) => `<div class="conn-row"><span>${c.label}</span><button data-fconn="del" data-i="${i}" title="Remove this footpath">✕</button></div>`).join('')
       : '<div class="conn-row neg small">no footpath: nobody can get here</div>') +
       `<button class="ghost-btn small" data-fconn="add">🥾 Add a footpath to a piste, lodge, station or restaurant</button>`;
@@ -2195,7 +2210,7 @@ const App = {
       if (b.dataset.fconn === 'add') {
         return this.startPath(n, n.food.name, () => this.openFoodPanel(n));
       }
-      const c = Net.foodConnections(n)[+b.dataset.i];
+      const c = Net.footpaths(n)[+b.dataset.i];
       if (c) { Net.removeFootpath(n, c.m); UI.toast(n.links.length ? 'Footpath removed' : `Footpath removed: nobody can get to ${n.food.name} now`); Save.write(); }
       this.refreshFoodPanel();
     };
@@ -2441,7 +2456,9 @@ const App = {
       return;
     }
     const d = this.draft, pts = d.pts, last = pts[pts.length - 1];
-    if (st.handle != null) { pts[st.handle] = { x: h.x, z: h.z }; d.rev++; this.queueRun(); return; }
+    if (st.end != null) d.move = [st.pts, st.end, h.node || h.junction ? { ...h } : { x: h.x, z: h.z, node: st.own }];
+    else if (st.handle != null) pts[st.handle] = { x: h.x, z: h.z };
+    if (st.handle != null) { d.rev++; this.queueRun(); return; }
     if (st.from == null) { st.from = pts.length; d.undo.push(st.from); }
     if (!last) { pts.push({ ...h }); d.rev++; return; }
     const gap = Math.hypot(last.x - h.x, last.z - h.z);

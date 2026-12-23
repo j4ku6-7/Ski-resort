@@ -46,6 +46,16 @@ const Piste = {
     }
     return way;
   },
+  // A line with its first (end 0) or last point (end 1) put at `to`. It leaves its old course where that takes neither a
+  // sharp turn nor a climb, and finds its way from there (maxG: as for route, null = straight on).
+  moveEnd(line, end, to, maxG, except = null) {
+    const keep = end ? line.slice(0, -1) : line.slice(1).reverse(), y = (p) => Terrain.height(p.x, p.z);
+    const fits = (a, b) => flatDist(b, to) > 15 && (y(b) - y(to)) * (end ? 1 : -1) > 3 && (b.x - a.x) * (to.x - b.x) + (b.z - a.z) * (to.z - b.z) > 0.3 * flatDist(a, b) * flatDist(b, to);
+    while (keep.length > 1 && !fits(keep[keep.length - 2], keep[keep.length - 1])) keep.pop();
+    const b = keep[keep.length - 1], a = keep[keep.length - 2], at = { x: b.x, z: b.z, dir: a && { x: b.x - a.x, z: b.z - a.z } };
+    const way = ((maxG && (end ? this.route(at, to, maxG, except) : this.route({ x: to.x, z: to.z }, b, maxG, except))) || []).slice(0, -1);
+    return end ? [...keep, ...way, { ...to }] : [{ ...to }, ...way, ...keep.reverse()];
+  },
   search(from, to, maxG, except) {
     const { nx, nz, cell } = Terrain, dist = Math.hypot(to.x - from.x, to.z - from.z);
     const m = dist < 1300 ? 2 : dist < 2600 ? 3 : 4, step = m * cell, pad = 260 + dist * 0.35, feel = this.feel(), taken = this.taken(except);

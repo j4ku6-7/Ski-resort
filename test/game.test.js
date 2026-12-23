@@ -216,6 +216,48 @@ test('a finished run can be laid anew: wider, gentler, with its ends and its ski
   assert.ok(Net.runs.filter((q) => q !== again).every((q) => q.width === 34));              // the others came without a width
 });
 
+test('a run can start and end somewhere else: at a station, on another piste or on free ground', () => {
+  const { Piste, RUN_DEG, degToGrade } = vm.runInThisContext('({ Piste, RUN_DEG, degToGrade })'), flat = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
+  const ends = (r) => [r.a, r.b].map((n) => ({ x: n.x, z: n.z, node: n }));
+  // run r with its end (0 top, 1 bottom) put at the nearest of some places it can go to, as the run tool does it
+  const move = (r, end, places) => {
+    const line = Piste.tidy(r.dense.map((p) => ({ x: p.x, z: p.z }))), q = end ? r.b : r.a; [line[0], line[line.length - 1]] = ends(r);
+    for (const p of places.filter((p) => Terrain.inside(p.x, p.z)).sort((p, s) => flat(p, q) - flat(s, q)).slice(0, 6)) {
+      const plan = Net.runPlan(Piste.moveEnd(line, end, p, degToGrade(RUN_DEG[2]), r), false, RUN_DEG[2], true, r.width, r);
+      if (plan.ok) { Net.changeRun(r, plan); sound(); return p; }
+    }
+    assert.fail(`${r.name}: nowhere to put its end`);
+  };
+  const sound = () => {
+    for (const r of Net.runs) assert.ok(r.a.runs.includes(r) && r.b.runs.includes(r) && Net.nodes.includes(r.a) && Net.nodes.includes(r.b) && flat(r.dense[0], r.a) + flat(r.dense[r.dense.length - 1], r.b) < 0.1, `${r.name} is joined at both ends`);
+    for (const n of Net.nodes) assert.ok(n.runs.every((r) => Net.runs.includes(r) && (r.a === n || r.b === n)));
+  };
+  const run = (id) => Net.runs.find((r) => r.id === id), list = () => Net.runs.map((r) => [r.name, ...ends(r).flatMap((p) => [Math.round(p.x), Math.round(p.z)])].join()).sort();
+  boot(sample().save); Game.money = 1e9;
+  // from where it joined another piste to a station: that piste is one run again, and the skiers on this one stay on it
+  let r = run(11), q = r.b, was = q.runs.filter((x) => x !== r), skier = { state: 'ski', edge: r, d: r.len / 2 };
+  assert.ok(was.length === 2 && was[0].piste === was[1].piste);
+  Game.skiers = [skier];
+  const p = move(r, 1, Net.nodes.filter((n) => n.lifts.length).map((n) => ({ x: n.x, z: n.z, node: n })));
+  assert.ok(r.b === p.node && Net.joinedTo(p, r) === `${p.node.lifts[0].name} station` && !Net.nodes.includes(q) && was.every((x) => !Net.runs.includes(x)));
+  assert.ok(skier.edge === r && Math.abs(skier.d - r.len / 2) < 1 && Math.abs(r.drop - (r.a.y - r.b.y)) < 0.1);
+  // onto free ground, and from there further on, taking its footpath and whoever stands there along
+  const round = (n) => [0, 1, 2, 3, 4, 5].map((k) => ({ x: n.x + 60 * Math.cos(k), z: n.z + 60 * Math.sin(k), node: Net.ownSpot(n, [r]) ? n : null }));
+  move(r, 1, round(r.b)); q = r.b; assert.ok(q !== p.node && Net.joinedTo(ends(r)[1], r) === null);
+  Net.linkNodes(q, p.node); skier = { state: 'atNode', node: q, edge: null }; Game.skiers = [skier];
+  move(r, 1, round(q)); assert.ok(r.b === q && q.links.includes(p.node) && skier.node === q && /^a footpath to L/.test(Net.joinedTo(ends(r)[1], r)));
+  // its start onto the middle of another piste, which is split there
+  r = run(1);
+  const j = move(r, 0, Net.runs.filter((x) => x !== r && !x.planned).map((x) => ({ x, m: x.dense[x.dense.length >> 1] })).map(({ m }) => ({ ...m, junction: Net.nearestRunPoint(m.x, m.z, 10, r) })).filter((m) => m.junction));
+  assert.equal(r.a.runs.filter((x) => x.name === j.junction.run.name).length, 2);
+  Game.skiers = [];
+  const before = list(); boot(copy(Game.serialize())); assert.deepEqual(list(), before); sound();
+  // where footpaths meet stays when nothing else is there: it may be the way from the lodge to a lift
+  const [A, B] = Net.nodes.filter((n) => n.lifts.length), M = Net.addNode((A.x + B.x) / 2, (A.z + B.z) / 2), T = Net.addNode(M.x + 30, M.z);
+  for (const n of [A, B, T]) Net.linkNodes(n, M);
+  Net.pruneNodes(); assert.ok(Net.nodes.includes(M) && !Net.nodes.includes(T) && Net.hubOf(A).includes(B));
+});
+
 test('the ground can be raised, lowered and put back', () => {
   boot(sample().save); Game.money = 1e9;
   const x = 3000, z = 3000, spot = () => Terrain.height(x, z), y = spot();
