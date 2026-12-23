@@ -347,9 +347,9 @@ const Lifts = {
     const w = this.wingOf(T); let r = 0;
     if (w) for (const to of ends) {
       const L = Math.hypot(to.x - n.x, to.z - n.z) || 1, ux = (to.x - n.x) / L, uz = (to.z - n.z) / L;
-      for (let d = 0; d <= w + 10; d += 5) for (const x of [-1, 0, 1]) {
+      for (let d = 0; d <= w + (T.saddles ? 25 : 10); d += 5) for (const x of [-1, 0, 1]) {
         const o = x * (d > w ? T.gauge + 2 : this.junctionReach(T).hw - 3);
-        r = Math.max(r, Terrain.height(n.x + ux * d - uz * o, n.z + uz * d + ux * o) - Terrain.height(n.x, n.z) - this.deckY(T) + (d > w ? 2 : 0.6));
+        r = Math.max(r, Terrain.height(n.x + ux * d - uz * o, n.z + uz * d + ux * o) - Terrain.height(n.x, n.z) - this.deckY(T) + (d > w ? 2 - (T.saddles ? (d - w) ** 2 / 66 : 0) : 0.6));   // (a 3S rope climbs away slowly)
       }
     }
     return r;
@@ -378,7 +378,7 @@ const Lifts = {
     if (wa) prof.push({ s: wa, y: ya + SH, h: ya + SH - ground(wa), mouth: true });
     if (wb) prof.push({ s: hl - wb, y: yb + SH, h: yb + SH - ground(hl - wb), mouth: true });
     const pylons = () => prof.length - 2 - (wa ? 1 : 0) - (wb ? 1 : 0);
-    const trainsOf = () => {                         // the mouths' wheels start where the hall ends, with the rope level there
+    const fit = () => {                              // the mouths' wheels start where the hall ends, with the rope level there
       let tr = this.trains(T, out);
       for (let it = 0; it < 5 && (wa || wb); it++) {
         for (const t of tr) {
@@ -389,6 +389,12 @@ const Lifts = {
         tr = this.trains(T, out);
       }
       return tr;
+    };
+    const trainsOf = () => {                         // a 3S climbs out of a mid-station round a wide curve, unless its cabins would touch the hill there
+      const tr = fit(), low = (h) => h.st === 'hit' && ((wa && h.s < wa + 150) || (wb && h.s > hl - wb - 150));
+      if (!T.saddles || !(wa || wb) || !this.inspect(T, out, a).samples.some(low)) return tr;
+      out.tight = true;
+      return fit();
     };
     const approach = T.stationH ? 45 : 0;            // where the rope comes down into a low station
     // surface lifts: the rope stays above the riders' heads (they're drawn at map scale too)
@@ -714,7 +720,7 @@ const Lifts = {
       let yAt, slopeAt, s0, s1, wheelS = [], n, perWheel;
       if (i === j) {
         // enough wheels for the turn (at most MAX_BEND each) and for the load: half of each span either side
-        const load = (next.s - prev.s) / 2, scoop = T.saddles && first.mouth && !press;       // (a 3S's long carriage climbs out of a station round a wide curve)
+        const load = (next.s - prev.s) / 2, scoop = T.saddles && first.mouth && !press && !P.tight;       // (a 3S's long carriage climbs out of a station round a wide curve)
         const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / (scoop ? 1 : T.saddles ? 2.5 : MAX_BEND), load / SPAN_PER_WHEEL) / 2));
         n = surface ? 2 : Math.max(2, Math.min(scoop ? 24 : 16, first.wheels || autoN));
         const Lt = (n - 1) * sp, c = first.s, y = first.y, tilt = (a1 + a2) / 2;
