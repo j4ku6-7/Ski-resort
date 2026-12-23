@@ -141,6 +141,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Mid-stations and angle stations** (detachable chairs, gondolas, 3S, aerial tramways and group tramways):
    - *Add a station on this line* in the lift panel, then click the line, places an intermediate station where skiers can get on and off, or stay on and ride through.
+   - Its hall is level, so on a slope it stands on a tall substructure, high enough for the carriers to clear the hill above it. The hint says how high; level the ground first with the Terraform tool for a lower one.
    - Starting a new lift of the same type at the top of an existing one, or ending one at its bottom, continues the line through an **angle station**, which can turn it by up to 90°. The shared building saves 40% of a terminal.
    - The station is built as two wings, each lined up with its own section, meeting where the line turns. The lower section's bullwheel sits on a tensioning carriage, and the upper's has the drive motor and gearbox. On a straight line the two rope loops overlap; where the line bends, each ends just short of the turn. The rope runs level through both wings, with a pylon at each mouth (it belongs to the station: it costs nothing extra and can't be moved). The station can be removed again from the panel.
    - On an **aerial tramway** a station splits the line into two tramways, each with its own pair of shuttling cabins. Skiers change cabins there. Each section is shorter, so its cabins make more trips and the line carries more people per hour.

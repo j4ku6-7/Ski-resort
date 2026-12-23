@@ -336,8 +336,26 @@ const Lifts = {
   // climb or fall: the length of that at a line's bottom and top end (0 at an end station).
   wingOf(T) { return this.detachable(T) ? this.junctionReach(T).out + 4 : 0; },
   wings(l) { const w = this.wingOf(l.T); return [this.partnerBelow(l) ? w : 0, this.partnerAbove(l) ? w : 0]; },
+  // The height a lift's station stands on, at its end 'a' or 'b': its ground, or for a mid-station a level above it.
+  level(l, end) {
+    const n = l[end], low = end === 'a' ? this.partnerBelow(l) : l, up = end === 'a' ? l : this.partnerAbove(l);
+    return n.y + (low && up ? this.raise(l.T, n, [up.b, low.a]) : 0);
+  },
+  // A mid-station at n, with sections towards `ends`, is long and level: on a slope it stands so high that the hill stays
+  // under its platform all along it, and under the carriers where they leave it. How far above its own ground (m).
+  raise(T, n, ends) {
+    const w = this.wingOf(T); let r = 0;
+    if (w) for (const to of ends) {
+      const L = Math.hypot(to.x - n.x, to.z - n.z) || 1, ux = (to.x - n.x) / L, uz = (to.z - n.z) / L;
+      for (let d = 0; d <= w + 10; d += 5) for (const x of [-1, 0, 1]) {
+        const o = x * (d > w ? T.gauge + 2 : this.junctionReach(T).hw - 3);
+        r = Math.max(r, Terrain.height(n.x + ux * d - uz * o, n.z + uz * d + ux * o) - Terrain.height(n.x, n.z) - this.deckY(T) + (d > w ? 2 : 0.6));
+      }
+    }
+    return r;
+  },
   // where along a lift the player can put pylons (m from its bottom end)
-  pylonRange(l) { const [a, b] = this.wings(l); return [a ? a + 9 : 12, l.profileP.hl - (b ? b + 9 : 12)]; },
+  pylonRange(l) { const [a, b] = this.wings(l); return [a ? a + 15 : 12, l.profileP.hl - (b ? b + 15 : 12)]; },
 
   // Interior pylons of the automatic layout, as editable {s, h} (s = metres along the line, h = height).
   autoTowers(T, a, ya, b, yb, wing) {
@@ -381,18 +399,21 @@ const Lifts = {
     };
     out.cableY = cy;
     if (custom) {
+      const free = (s, half = 0) => s - half > (wa && wa + 14) && s + half < hl - (wb && wb + 14);   // clear of the mid-stations' own wheels
       for (const t of custom) {
-        if (!(t.s > (wa && wa + 8) && t.s < hl - (wb && wb + 8))) continue;
+        if (!free(t.s)) continue;
         if ((t.type === 'y' || t.type === 'twin') && (T.pylons || []).includes(t.type)) {
           const twin = t.type === 'twin', sp2 = (twin ? clamp(t.spread || 22, 12, 40) : clamp(t.spread || 16, 8, 30)) / 2, y = ground(t.s) + t.h;
           // a Y can lean: both heads shift along the line by h * tan(lean), keeping their spread
           const lean = twin ? 0 : clamp(t.lean || 0, -MAX_LEAN * 1.5, MAX_LEAN * 1.5), shift = t.h * Math.tan(lean * Math.PI / 180);
           const sa = clamp(t.s + shift - sp2, 1, hl - 1), sb = clamp(t.s + shift + sp2, 1, hl - 1);
+          if ((wa || wb) && !free(t.s + shift, sp2)) continue;
           prof.push({ s: sa, foot: twin ? sa : t.s, y, type: t.type, ypair: 'a', link: true, wheels: t.wheels, mode: t.mode, src: t, lean, yShift: shift, yH: t.h });
           prof.push({ s: sb, foot: twin ? sb : t.s, y, type: t.type, ypair: 'b', link: !!t.link, src: t, yShift: shift, yH: t.h });
           continue;
         }
         const lean = clamp(t.lean || 0, -MAX_LEAN * 1.5, MAX_LEAN * 1.5), head = clamp(t.s + t.h * Math.tan(lean * Math.PI / 180), 1, hl - 1);
+        if ((wa || wb) && !free(head)) continue;
         prof.push({ s: head, foot: t.s, y: ground(t.s) + t.h, lean, type: t.type, wheels: t.wheels, mode: t.mode, link: !!t.link, src: t });
       }
       prof.sort((p, q) => p.s - q.s);
@@ -693,9 +714,9 @@ const Lifts = {
       let yAt, slopeAt, s0, s1, wheelS = [], n, perWheel;
       if (i === j) {
         // enough wheels for the turn (at most MAX_BEND each) and for the load: half of each span either side
-        const load = (next.s - prev.s) / 2;
-        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / (T.saddles ? 2.5 : MAX_BEND), load / SPAN_PER_WHEEL) / 2));
-        n = surface ? 2 : Math.max(2, Math.min(16, first.wheels || autoN));
+        const load = (next.s - prev.s) / 2, scoop = T.saddles && first.mouth && !press;       // (a 3S's long carriage climbs out of a station round a wide curve)
+        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / (scoop ? 1 : T.saddles ? 2.5 : MAX_BEND), load / SPAN_PER_WHEEL) / 2));
+        n = surface ? 2 : Math.max(2, Math.min(scoop ? 24 : 16, first.wheels || autoN));
         const Lt = (n - 1) * sp, c = first.s, y = first.y, tilt = (a1 + a2) / 2;
         yAt = (s) => y + Math.tan(tilt) * (s - c) - (Lt > 0 ? (bend / (2 * Lt)) * (s - c) * (s - c) : 0);
         slopeAt = (s) => Math.tan(tilt) - (Lt > 0 ? (bend / Lt) * (s - c) : 0);
@@ -3392,7 +3413,7 @@ const Lifts = {
     const y = this.deckY(T), g = T.gauge, half = T.enclosed ? this.carBox(T.model).hw + 0.35 : 0;
     this._floorSlab(parts, 'wood', F, T, o, -hw, hw, y - 0.35, y, w0 + 2, w1);
     for (const sx of [-1, 1]) {
-      for (let w = w0 + 3; w <= w1; w += 5) { this._strut(parts, 'frame', F, [sx * (hw - 0.18), Math.min(floor, this._floor(F, sx * (hw - 0.18), o * w)), o * w], [sx * (hw - 0.18), y - 0.35, o * w], 0.35); this._strut(parts, 'galv', F, [sx * (hw - 0.15), y, o * w], [sx * (hw - 0.15), y + 1.1, o * w], 0.1); }
+      for (let w = w0 + 3; w <= w1; w += 5) { const y0 = Math.min(floor, this._floor(F, sx * (hw - 0.18), o * w)); this._strut(parts, 'frame', F, [sx * (hw - 0.18), y0, o * w], [sx * (hw - 0.18), y - 0.35, o * w], 0.35 + Math.max(0, -y0 - 4) * 0.03); this._strut(parts, 'galv', F, [sx * (hw - 0.15), y, o * w], [sx * (hw - 0.15), y + 1.1, o * w], 0.1); }
       for (const h of [0.55, 1.1]) this._strut(parts, 'galv', F, [sx * (hw - 0.15), y + h, o * (w0 + 3)], [sx * (hw - 0.15), y + h, o * w1], 0.09);
       if (half) for (const i of [-half, half]) this._strut(parts, 'edge', F, [sx * g + i, y + 0.02, o * (w0 + 3)], [sx * g + i, y + 0.02, o * bends], 0.1);
     }
@@ -3606,9 +3627,7 @@ const Lifts = {
     if (style === 'hood' || cover) {
       // piers under the deck, a stair up to it, the main girder on central columns
       for (const sx of [-1, 1]) for (const w of [d0 + 2, (d0 + d1) / 2, d1 - 2]) box('concrete', sx * Math.max(hw - 2.5, g + lane), sx * (hw - 0.8), low, fy - 0.8, w - 0.9, w + 0.9);
-      const steps = Math.max(1, Math.ceil(fy / 0.55)), rise = fy / steps, sx = -1;
-      if (opts.joint !== 'front') for (let k = 0; k < steps; k++) box('concrete', sx * (hw + 0.2), sx * (hw + 3.4), low, rise * (k + 1), d0 + 0.9 * k, d0 + 0.9 * (k + 1));
-      if (opts.joint !== 'front') this._strut(parts, 'galv', F, [sx * (hw + 3.3), 1.1, o * d0], [sx * (hw + 3.3), fy + 1.1, o * (d0 + 0.9 * steps)], 0.12);
+      if (opts.joint !== 'front') this._strut(parts, 'galv', F, [-(hw + 3.3), 1.1, o * d0], [-(hw + 3.3), fy + 1.1, o * (d0 + this._stair(box, -(hw + 0.2), -(hw + 3.4), low, fy, d0, 1))], 0.12);
       const c = opts.back ? opts.wheel : this.turnAt(T), gy0 = H + (T.model === 'funitel' ? 3.1 : T.saddles ? 2.3 : 1.6), gy1 = gy0 + 3;
       for (const w of [opts.joint === 'front' ? wB - 8 : wA + 8, c]) box((cover && cover.col) || 'frame', -1.3, 1.3, low, w === c ? H + this.wheelDY(T) - 2.4 : gy0, w - 1.3, w + 1.3);
       box('frame', -(g - 1), g - 1, gy0, gy1 + 0.6, c - 6, Math.min(c + 6, wB - 4));          // bullwheel housing
@@ -3635,14 +3654,13 @@ const Lifts = {
         box('roof', bx - 0.2, bx + 2.7, fy + 3.2, fy + 3.6, d0 + 5.7, d0 + 10.8); box('concrete', bx, bx + 2.5, fy - 0.8, fy, d0 + 6, d0 + 10.5);
         return;
       }
-      const NW = 48, NV = 12, P = [];
+      const NW = 48, NV = 12, P = [], I = [];
       const vert = (w, v) => { const s = sAt(w), k = Math.pow(s, 0.7); return [hwH * s * Math.cos(v), base + hh * k * Math.sin(v), o * w]; };
-      for (let a = 0; a < NW; a++) for (let b = 0; b < NV; b++) {
-        const w0 = hA + ((hB - hA) * a) / NW, w1 = hA + ((hB - hA) * (a + 1)) / NW, v0 = (Math.PI * b) / NV, v1 = (Math.PI * (b + 1)) / NV;
-        const p00 = vert(w0, v0), p01 = vert(w0, v1), p10 = vert(w1, v0), p11 = vert(w1, v1);
-        P.push(...p00, ...p10, ...p11, ...p00, ...p11, ...p01);
+      for (let a = 0; a <= NW; a++) for (let b = 0; b <= NV; b++) {
+        P.push(...vert(hA + ((hB - hA) * a) / NW, (Math.PI * b) / NV));
+        if (a < NW && b < NV) { const q = a * (NV + 1) + b, r = q + NV + 1; I.push(q, r, r + 1, q, r + 1, q + 1); }
       }
-      const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hg.computeVertexNormals();
+      const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hg.setIndex(I); hg.computeVertexNormals();   // (shared points: a smooth curve)
       parts.add('hood', hg, F);
       const outline = [], rib = [];
       for (let a = 0; a <= NW; a++) { const w = hA + ((hB - hA) * a) / NW; outline.push(new THREE.Vector3(...vert(w, 0))); rib.push(new THREE.Vector3(...vert(w, Math.PI / 2))); }
@@ -3787,8 +3805,19 @@ const Lifts = {
     if (!opts.back) box('concrete', -hw, hw, fy - 0.8, roofAt(bw1), bw1 - 0.6, bw1);
     if (opts.joint) return;
     // a stair up to the deck outside, and a small terrace at the back
-    const steps = Math.max(1, Math.ceil(fy / 0.55)), rise = fy / steps;
-    for (let k = 0; k < steps; k++) box('concrete', -(hw + 0.2), -(hw + 3.2), low, rise * (k + 1), bw1 - 4 - 0.9 * (k + 1), bw1 - 4 - 0.9 * k);
+    this._stair(box, -(hw + 0.2), -(hw + 3.2), low, fy, bw1 - 4, -1);
+  },
+
+  // A concrete stair from the ground up to a deck at height y, between x0 and x1: solid at its foot, a flight on columns
+  // higher up. Its foot is at w0 and it climbs along the station, outward (dir 1) or inward (-1). Returns its length.
+  _stair(box, x0, x1, low, y, w0, dir) {
+    const n = Math.max(1, Math.ceil(y / 0.55)), at = (k) => w0 + 0.9 * (dir > 0 ? k : -k - 1), xm = (x0 + x1) / 2;
+    for (let k = 0; k < n; k++) {
+      const top = (y / n) * (k + 1), solid = top < 3.5;
+      box('concrete', x0, x1, solid ? low : top - 1.2, top, at(k), at(k) + 0.9);
+      if (!solid && (k % 7 === 0 || k === n - 1)) box('concrete', xm - 0.5, xm + 0.5, low, top - 1, at(k), at(k) + 0.9);
+    }
+    return 0.9 * n;
   },
 
   // A floor slab from x0 to x1 and w0 to w1 (outward) with its top at y, stepping down under the tracks where
@@ -4081,7 +4110,7 @@ const Lifts = {
     const g = T.gauge;
     if (T.kind === 'tram') return { out: 34, past: 16, hw: g + 14 };
     const ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), big = T.model === 'cabin3s' || T.model === 'funitel';
-    return { out: big ? 46 : 38, past: 10 + g + 5, hw: g + ext + 7 };
+    return { out: big ? 34 : 28, past: 10 + g + 5, hw: g + ext + 7 };
   },
   // footprint of one wing: `lower` = the wing of the section that ends here
   junctionFootprint(T, at, ux, uz, lower) {
@@ -4095,8 +4124,8 @@ const Lifts = {
   // lower section's on a tensioning carriage, the upper section's with motor and gearbox.
   junction(parts, up, low, node) {
     const T = up.T, H = this.stationH(T), g = T.gauge, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs));
-    const u1 = low.dir, u2 = up.dir;
-    const at = (rot) => new THREE.Matrix4().makeRotationY(rot).premultiply(new THREE.Matrix4().makeTranslation(node.x, node.y, node.z));
+    const u1 = low.dir, u2 = up.dir, y = this.level(up, 'a');
+    const at = (rot) => new THREE.Matrix4().makeRotationY(rot).premultiply(new THREE.Matrix4().makeTranslation(node.x, y, node.z));
     const F1 = at(Math.atan2(u1.ux, u1.uz)), F2 = at(Math.atan2(u2.ux, u2.uz));
     const R = this.junctionReach(T);
     // wing of the lower section: z from -out (its entrance) to +past; upper wing: -past to +out
@@ -4117,6 +4146,7 @@ const Lifts = {
         this._deckOn(cut[k], w.F, T, k ? -1 : 1, Math.max(W / 2 - 1.2, g + this.carBox(T.model).hw + 0.5), -R.out, R.past, 1.2, R.past);
       });
       this._box(parts, 'wall', F1, 10, 7, 8, W / 2 + 6, 3.5, -R.out * 0.4);                         // control room
+      this._footing(parts, F1, 10, 8, W / 2 + 6, -R.out * 0.4, 0, 0);
       this._box(parts, 'accent', F1, 10.6, 0.8, 8.6, W / 2 + 6, 7.2, -R.out * 0.4);
     }
     // the equipment, in each wing's own frame
@@ -4184,7 +4214,7 @@ const Lifts = {
     this.initAssets();
     this._pomaStyle = this.stationStyle(l);
     const T = l.T, a = l.a, b = l.b, g = new THREE.Group(), M = this.M;
-    const P = this.profile(T, a, a.y, b, b.y, l.customTowers || null, this.wings(l));
+    const P = this.profile(T, a, this.level(l, 'a'), b, this.level(l, 'b'), l.customTowers || null, this.wings(l));
     const { hl, ux, uz, px, pz, prof } = P;
     l.profileP = P;
     // automatic pylon layouts are certified; the slope is checked for every surface lift and carpet
@@ -4382,7 +4412,7 @@ const Lifts = {
       const dx = v.x - a.x, dz = v.z - a.z;
       return { s: dx * P.ux + dz * P.uz, off: dx * P.px + dz * P.pz, y: v.y, R: w.R };
     }).filter((w) => w.s <= 1 || w.s >= P.hl - 1 || this.detachable(T));
-    if (topJunction) list.push({ s: P.hl + this.jointZ(l, topJunction), off: 0, y: l.b.y + this.stationH(T) + this.wheelDY(T), R: this.wheelR(T) });
+    if (topJunction) list.push({ s: P.hl + this.jointZ(l, topJunction), off: 0, y: this.level(l, 'b') + this.stationH(T) + this.wheelDY(T), R: this.wheelR(T) });
     const W = (s, off, y) => ({ x: a.x + P.ux * s + P.px * off, y, z: a.z + P.uz * s + P.pz * off });
     for (const w of list) {
       const top = w.s > P.hl / 2, sEnd = top ? Math.min(P.hl, w.s) : Math.max(0, w.s), dir = top ? 1 : -1;

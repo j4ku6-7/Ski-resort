@@ -500,6 +500,7 @@ const App = {
       (Game.refit.raised.length ? ` Hand-placed pylons on ${Game.refit.raised.join(', ')} were raised a few metres to clear it.` : '') +
       (Game.refit.auto.length ? ` ${Game.refit.auto.join(', ')} got automatic pylons, as the hand-placed ones no longer fitted.` : ''));
     if (save && Game.wheeled && Game.wheeled.length) UI.toast(`Sheaves now carry the rope and carriers of the spans either side (at most ${SPAN_PER_WHEEL} m each), so pylons between long spans need more of them. ${Game.wheeled.join(', ')} got extra wheels where you had set too few.`);
+    if (save && Game.fitted.length) UI.toast(`Mid-stations now have halls as long as real ones, and these hold the rope beside them. Hand-placed pylons that no longer fitted on ${[...new Set(Game.fitted)].join(', ')} were taken out or replaced by automatic ones, free of charge.`);
     if (save && Game.rerated.length) UI.toast(`Runs are now coloured by how steep they really are, terraforming included. Changed: ${Game.rerated.join(', ')}.`);
     if (save && Game.raised.length) UI.toast(`The mountain is now mapped every 10 m instead of 20 m. Some hand-placed pylons on ${Game.raised.join(', ')} were raised a few metres, free of charge, so the carriers clear bumps the old map smoothed over.`);
     setInterval(() => Save.write(), 20000);
@@ -860,7 +861,7 @@ const App = {
     else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, sp = this.stationS != null ? Net.midStationPlan(l, this.stationS) : null;
       hint = !sp ? `Point at ${l.name}'s line to place an intermediate station` :
-        sp.ok ? `Click to build a station here, ${Math.round(sp.s)} m up the line · <b>${money(sp.cost)}</b> · Esc to cancel` : `<span class="neg">${sp.msg}</span>`;
+        sp.ok ? `Click to build a station here, ${Math.round(sp.s)} m up the line · <b>${money(sp.cost)}</b>${sp.raise > 4 ? ` · on this slope it stands ${Math.round(sp.raise)} m high; level the ground first (Terraform) for a lower one` : ''} · Esc to cancel` : `<span class="neg">${sp.msg}</span>`;
     }
     else if (t === 'pylons' && this.edit) {
       const e = this.edit;
@@ -880,7 +881,7 @@ const App = {
       else if (h) {
         const plan = Net.liftPlan(this.liftType, d.a, h, this.planMode, this.manualPylons);
         const pa = plan.a, pb = plan.b;
-        const { pts } = Lifts.previewGeometry(T, pa, Net.pointY(pa), pb, Net.pointY(pb), plan.manual ? [] : null, plan.wing);
+        const { pts } = Lifts.previewGeometry(T, pa, plan.ya, pb, plan.yb, plan.manual ? [] : null, plan.wing);
         this.liftLine.geometry.dispose();
         this.liftLine.geometry = new THREE.BufferGeometry();
         this.liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
@@ -1554,7 +1555,7 @@ const App = {
 
   openPylons(l) {
     if (l.T.kind === 'belt') return UI.toast('A magic carpet has no pylons.');
-    const T = l.T, start = (l.customTowers || Lifts.autoTowers(T, l.a, l.a.y, l.b, l.b.y, Lifts.wings(l))).map((t) => ({ ...t }));
+    const T = l.T, start = (l.customTowers || Lifts.autoTowers(T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l))).map((t) => ({ ...t }));
     this.edit = {
       l, origCustom: l.customTowers ? l.customTowers.map((t) => ({ ...t })) : null,
       origValue: Lifts.towersValue(T, start, Lifts.pylonType(l)), towers: start, sel: null, hover: null, ghost: null, profScale: null,
@@ -2005,7 +2006,7 @@ const App = {
       if (ev.target.value) e.towers[e.sel].type = ev.target.value; else delete e.towers[e.sel].type;
       this.applyPylons();
     };
-    $('#pp-auto').onclick = () => { const e = this.edit, l = e.l; e.towers = Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y, Lifts.wings(l)); e.sel = null; this.applyPylons(); };
+    $('#pp-auto').onclick = () => { const e = this.edit, l = e.l; e.towers = Lifts.autoTowers(l.T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l)); e.sel = null; this.applyPylons(); };
     $('#pp-cancel').onclick = () => { this.cancelPylons(); this.setTool('select'); };
     $('#pp-done').onclick = () => this.finishPylons();
     $('#lp-pylons').onclick = () => { const l = this.panelLift; if (l) this.openPylons(l); };

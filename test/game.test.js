@@ -305,6 +305,44 @@ test('carriers slow down and go round inside the stations, keep apart and never 
     if (!T.enclosed) assert.ok(Game.people.sit.count > 10, `${type}: riders are drawn`);
   }
 });
+test('a mid-station on a slope keeps its carriers out of the snow, and pylons from older saves are fitted to it', () => {
+  const { Lifts } = vm.runInThisContext('({ Lifts })');
+  const save = sample().save; save.lifts = []; save.runs = [];
+  let high = 0;
+  for (const type of ['gondola', 'chair6', 'funitel', 'gondola3s']) {
+    boot(save); Game.money = 1e9;
+    const base = Net.nodes.find((n) => n.base);
+    for (let a = 0, n = 0; a < 6.28 && n < 5; a += 0.4) {
+      const to = { x: base.x + Math.cos(a) * 1300, z: base.z + Math.sin(a) * 1300 }, plan = Terrain.inside(to.x, to.z) && Net.liftPlan(type, { x: base.x, z: base.z, node: base }, to);
+      if (!plan || !plan.ok) continue;
+      const l = Net.buildLift(plan), mid = Net.addMidStation(l, l.profileP.hl * 0.55);
+      if (mid.ok) {
+        n++; high = Math.max(high, Lifts.level(l, 'b') - l.b.y);
+        assert.ok(Math.abs(Lifts.level(l, 'b') - Lifts.level(mid.upper, 'a')) < 0.01, `${type}: both sections meet at one height`);
+        const hits = (x, near) => Lifts.inspect(x.T, x.profileP, x.a).samples.filter((h) => h.st === 'hit' && near(h.s)).length;
+        assert.equal(hits(l, (s) => s > l.profileP.hl - 100) + hits(mid.upper, (s) => s < 100), 0, `${type} at ${a.toFixed(1)}: carriers in the snow`);
+        Net.remove(mid.upper);
+      }
+      Net.remove(l);
+    }
+  }
+  assert.ok(high > 10, 'one of them was on a slope');
+
+  // the player's own pylons, one of them where the longer hall stands now
+  boot(save); Game.money = 1e9;
+  const base = Net.nodes.find((n) => n.base), at = (a) => ({ x: base.x + Math.cos(a) * 1300, z: base.z + Math.sin(a) * 1300 });
+  const plan = [...Array(63)].map((_, k) => at(k / 10)).filter((q) => Terrain.inside(q.x, q.z)).map((q) => Net.liftPlan('gondola', { x: base.x, z: base.z, node: base }, q)).find((q) => q.ok);
+  const l = Net.buildLift(plan), up = Net.addMidStation(l, l.profileP.hl * 0.55).upper, hl = l.profileP.hl;
+  l.customTowers = [...Lifts.autoTowers(l.T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l)).filter((t) => t.s < hl - 70), { s: hl - 52, h: 3 }];
+  Net.rebuildLift(l);
+  assert.ok(l.issues.length, 'the pylon beside the station is in the way');
+  const old = copy(Game.serialize()); delete old.halls;
+  for (const x of old.lifts) x.opt.open = true;
+  boot(old);
+  assert.deepEqual([...Game.fitted], [l.name]);
+  assert.ok(Net.lifts.length === 2 && up && Net.lifts.every((x) => !x.issues.length && x.opt.open));
+});
+
 test('Poma poles pass the pylons without touching them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);

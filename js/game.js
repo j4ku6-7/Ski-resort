@@ -625,6 +625,8 @@ const Net = {
     }
     const hl = Math.hypot(b.x - a.x, b.z - a.z), vert = yb - ya, len = Math.hypot(hl, vert);
     const wing = joinWith ? [joinWith.b === a.node ? Lifts.wingOf(T) : 0, joinWith.a === b.node ? Lifts.wingOf(T) : 0] : null;
+    if (wing && wing[0]) ya += Lifts.raise(T, a, [b, joinWith.a]);         // the station they share stands as high as the slope needs
+    if (wing && wing[1]) yb += Lifts.raise(T, b, [a, joinWith.b]);
     const P = Lifts.profile(T, a, ya, b, yb, manual && T.kind !== 'belt' ? [] : null, wing);
     const trees = Terrain.treesNear([a, b], T.gauge + 8).length;
     let towersCost = 0;
@@ -649,7 +651,7 @@ const Net = {
       const tc = Lifts.trackCheck(T, P, a), k = tc.tracks.length || 1, m = Math.round((tc.lean + tc.bumps) / k);
       if (m >= 10) rough = `${m} m of the riders' track needs grading (red/orange on the line) before it opens`;
     }
-    return { ok: !msg, msg, steep, rough, grade, a, b, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
+    return { ok: !msg, msg, steep, rough, grade, a, b, ya, yb, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
              manual: manual && T.kind !== 'belt', joinWith, wing, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
   },
 
@@ -794,6 +796,22 @@ const Net = {
       if (!l.issues.length && wasOpen !== false && !l.planned) l.opt.open = true;
     }
     return { raised, auto };
+  },
+
+  // Where the player's pylons no longer fit beside a mid-station (its hall holds the rope there), the ones next to it go;
+  // if that is not enough, the lift gets automatic pylons. Kept only if it helps. Returns the lifts changed.
+  fitMidStations(lifts = this.lifts) {
+    return lifts.filter((l) => {
+      const [wa, wb] = Lifts.wings(l), own = l.customTowers, had = l.issues.length, hl = l.profileP.hl;
+      if (!own || !had || !(wa || wb)) return false;
+      for (const next of [own.filter((t) => (!wa || t.s > wa + 45) && (!wb || t.s < hl - wb - 45)), null]) {
+        l.customTowers = next; this.rebuildLift(l);
+        if (!l.issues.length) return true;
+      }
+      if (l.issues.length < had) return true;
+      l.customTowers = own; this.rebuildLift(l);
+      return false;
+    });
   },
 
   // Saves from before wheels carried the spans' load: wheel counts the player set that are now too few
@@ -1226,7 +1244,7 @@ const Net = {
     if (y < l.a.y + 8 || y > l.b.y - 8) return { ok: false, msg: 'The station must be higher than the bottom and lower than the top' };
     const cost = l.planned ? 0 : T.baseCost * 0.45 + 40000;
     if (cost > Game.money) return { ok: false, msg: 'Not enough money', cost };
-    return { ok: true, x, z, y, s, cost };
+    return { ok: true, x, z, y, s, cost, raise: Lifts.raise(T, { x, z }, [l.a, l.b]) };
   },
   addMidStation(l, s) {
     const plan = this.midStationPlan(l, s);
@@ -1408,7 +1426,7 @@ const Net = {
 
   // Change the pylon style of the whole lift (pylons without their own style follow it).
   pylonStylePlan(l, style) {
-    const towers = l.customTowers || Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y, Lifts.wings(l));
+    const towers = l.customTowers || Lifts.autoTowers(l.T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l));
     const now = Lifts.towersValue(l.T, towers, Lifts.pylonType(l));
     const next = Lifts.towersValue(l.T, towers.map((t) => ({ ...t, type: t.type && PYLONS[t.type].perPylon ? t.type : undefined })), style);
     const tooTall = towers.some((t) => t.h > Lifts.maxPylonH(l.T, style));
@@ -1687,7 +1705,7 @@ const Net = {
       return { build: cs.reduce((a, c) => a + c.build, 0), total: cs.reduce((a, c) => a + c.total, 0) };
     }
     if (e.kind === 'lift') {
-      const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, e.a.y, e.b, e.b.y, Lifts.wings(e));
+      const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, Lifts.level(e, 'a'), e.b, Lifts.level(e, 'b'), Lifts.wings(e));
       const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e);
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
@@ -2792,6 +2810,7 @@ const Game = {
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather,
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       wheelLoad: 1,                                  // sheave counts follow the spans' load
+      halls: 1,                                      // mid-stations have halls of their real length
       nodes: Net.nodes.filter((n) => !n.base).map((n) => Object.assign({ id: n.id, x: n.x, z: n.z },
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
@@ -2842,6 +2861,8 @@ const Game = {
     this.rerated = [...new Set(was.filter(([r, diff]) => r.diff !== diff).map(([r]) => `${r.name} (${DIFF[r.diff].name.toLowerCase()})`))];
     for (const l of Net.lifts) if (l.line) Net.rebuildLift(l);   // stations need both sections to exist
     for (const l of Net.lifts) if (l.line && !Lifts.partnerBelow(l)) Net.syncLine(l);   // older saves: the bottom section sets the speed
+    this.fitted = d.halls ? [] : Net.fitMidStations().map((l) => l.name);   // older saves: mid-stations had shorter halls
+    Net.lifts.forEach((l, i) => { if (l.line && d.lifts[i].opt.open && !l.planned && !l.issues.length) l.opt.open = true; });   // it may have failed while its other section was missing
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
     this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
