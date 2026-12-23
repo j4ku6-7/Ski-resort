@@ -2088,7 +2088,7 @@ const App = {
 
   buildLiftPicker() {
     const box = $('#lift-types');
-    box.innerHTML = `<b class="pk-title">Lift type</b>
+    box.innerHTML = `<b class="pk-title">Lift type: ${LIFT_TYPES[this.liftType].name}</b>
       <label class="toggle"><input type="checkbox" id="manual-pylons"${this.manualPylons ? ' checked' : ''}> Place pylons myself</label>`;
     box.querySelector('#manual-pylons').onchange = (ev) => { this.manualPylons = ev.target.checked; this.updateHover(); };
     let lastGroup = null;
@@ -2102,7 +2102,7 @@ const App = {
         <span class="pk-meta">${cap}/h · ${T.speed} m/s · ≤ ${fmt(T.maxLen)} m${T.cold === 0 ? ' · enclosed' : ''}</span>
         <span class="pk-meta">${money(T.baseCost)} + €${T.perM}/m${T.towerCost ? ` + ${money(T.towerCost)}/pylon` : ''}${T.group ? ` · ${T.group.join(' or ')} cabins of ${T.seats}` : T.seats > 4 && T.kind !== 'tram' ? ` · ${T.seats} per ${T.enclosed ? 'cabin' : 'chair'}` : ''}</span>
         <span class="pk-desc">${T.desc}</span>`;
-      b.onclick = () => { this.liftType = key; this.buildLiftPicker(); this.updateHover(); };
+      b.onclick = () => { this.liftType = key; this.buildLiftPicker(); $('#hud').classList.add('fold'); this.updateHover(); };
       box.appendChild(b);
     }
   },

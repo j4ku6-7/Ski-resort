@@ -69,7 +69,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 - It snows on screen when it snows, and the sky and haze follow the weather.
 
 ## How to play
-1. **Lift**: pick a type, then click the bottom station and the top. The ends snap to lodges (⌂) and to run ends. Towers are placed automatically wherever the rope would touch the snow, or would hang too high above it for chairs, and each tower costs money.
+1. **Lift**: pick a type, then click the bottom station and the top. The list folds away once you have picked; a click on its title opens it again. The ends snap to lodges (⌂) and to run ends. Towers are placed automatically wherever the rope would touch the snow, or would hang too high above it for chairs, and each tower costs money.
 
    | Type | Capacity | Speed | Notes |
    |---|---|---|---|
