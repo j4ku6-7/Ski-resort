@@ -1117,9 +1117,7 @@ const App = {
     this.clearDraft();
     if (P && P.dense) {
       this.showGround(P.ew ? new Map(P.ew.ks.map((k, n) => [k, P.ew.dhs[n]])) : new Map(), P.felled || []);
-      const xs = P.dense.map((p) => p.x), zs = P.dense.map((p) => p.z);
-      const met = Net.fieldsNear({ x0: Math.min(...xs) - 40, x1: Math.max(...xs) + 40, z0: Math.min(...zs) - 40, z1: Math.max(...zs) + 40 }, d.edit);
-      this.preview = Piste.skin(P.dense, P.width, P.colors, met, 'draft'); this.scene.add(this.preview);
+      this.preview = Piste.skin(P.dense, P.width, P.colors, Net.fieldsNear(boxOf(P.dense, 40), d.edit), 'draft'); this.scene.add(this.preview);
       const sp = P.dense[P.steepAt];
       Object.assign(this.steepPos, { x: sp.x, y: sp.y + 30, z: sp.z });
       this.steepLabel.set(`steepest ${Math.round(P.maxG * 100)}%`); this.steepLabel.show(P.maxG > 0.05);

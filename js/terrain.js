@@ -299,9 +299,9 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
         }
         if (best > reach) continue;
         const span = op.gaps && op.gaps.find(([a, b]) => bestK >= a && bestK < b);
-        if (span) {                                    // a bridge: nothing is dug or filled between its abutments
+        if (span) {                                    // a bridge: between its abutments only what would stick through the deck is dug away
           const a = pts[bestK], b = pts[bestK + 1], off = (e) => Math.hypot(a.x + (b.x - a.x) * at - pts[e].x, a.z + (b.z - a.z) * at - pts[e].z);
-          if (Math.min(off(span[0]), off(span[1])) > c) continue;
+          if (Math.min(off(span[0]), off(span[1])) > c && (ty -= 0.5) >= H[j * nx + i]) continue;
         }
         // the same in older saves, where every stretch between bridges is a job of its own
         if ((op.stopA && bestK === 0 && past < -c) || (op.stopB && bestK === pts.length - 2 && past > c)) continue;

@@ -160,11 +160,18 @@ function steepest(dense) {
 }
 function rating(maxG) { const pct = Math.round(maxG * 100); return pct <= 25 ? 0 : pct <= 40 ? 1 : 2; }
 
+// the box round a line, m metres clear of it
+function boxOf(dense, m) {
+  const xs = dense.map((p) => p.x), zs = dense.map((p) => p.z);
+  return { x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, z0: Math.min(...zs) - m, z1: Math.max(...zs) + m };
+}
+
 // The surface bulldozers leave behind: the run's own profile without its bumps, nowhere steeper than maxG and never
 // uphill, leaning with the hill but by no more than LEAN (so far less earth is moved than for a level one). Both ends
-// keep their height and their lie, so stations and the pistes it meets stay as they are. Points get their height y,
+// keep their height and their lie, so stations and the pistes it meets stay as they are, and where it crosses other
+// pistes (`met`: their fields) it keeps to their height as far as its steepness allows. Points get their height y,
 // lean c (rise per metre to the right) and the slope b of the banks beside them, steeper where the hill is.
-function shapeRun(dense, maxG, width) {
+function shapeRun(dense, maxG, width, met = []) {
   const n = dense.length, s = [0];
   for (let i = 1; i < n; i++) s.push(s[i - 1] + flatDist(dense[i - 1], dense[i]));
   const L = s[n - 1], y0 = dense[0].y, yn = dense[n - 1].y, avg = (y0 - yn) / (L || 1);
@@ -182,15 +189,29 @@ function shapeRun(dense, maxG, width) {
     hill.push(p.deck ? 0 : (hi - lo) / width);
     mid.push(p.deck || !i || i === n - 1 ? p.y : (lo + hi + 2 * p.y) / 4);
   });
-  // within the band that still reaches the bottom: worked out from the top and from the bottom, and the mean of the
+  // the places it has to pass: its ends, the middle of each crossing, and every 40 m where it shares another piste
+  const over = dense.map((p) => !p.deck && met.some((f) => Piste.depth(f, Math.round(p.x / FINE), Math.round(p.z / FINE)) > 0)), pins = [0];
+  for (let i = 1; i < n - 1; i++) {
+    if (!over[i]) continue;
+    let j = i; while (j < n - 2 && over[j + 1]) j++;
+    for (let q = 0, k = Math.max(1, Math.round((s[j] - s[i]) / 40)); q < k; q++) {
+      const m = s.findIndex((v) => v >= s[i] + ((s[j] - s[i]) * (q + 0.5)) / k), a = pins[pins.length - 1], down = dense[a].y - dense[m].y, left = dense[m].y - yn;
+      if (m > a && down >= 0 && left >= 0 && down <= maxG * (s[m] - s[a]) && left <= maxG * (L - s[m])) pins.push(m);
+    }
+    i = j;
+  }
+  pins.push(n - 1);
+  // within the band that still reaches the next of them: worked out from the top and from the bottom, and the mean of the
   // two taken, so what is dug here is filled there
+  const lo = [], hi = [];
+  for (let k = 1; k < pins.length; k++) for (let i = pins[k - 1], a = i, b = pins[k]; i <= b; i++) { lo[i] = Math.max(dense[b].y, dense[a].y - maxG * (s[i] - s[a])); hi[i] = Math.min(dense[a].y, dense[b].y + maxG * (s[b] - s[i])); }
   const fit = (y) => {
     const f = [y0], b = []; b[n - 1] = yn;
-    for (let i = 1; i < n; i++) { const d = maxG * (s[i] - s[i - 1]); f[i] = clamp(y[i], Math.max(yn, y0 - maxG * s[i], f[i - 1] - d), Math.min(y0, yn + maxG * (L - s[i]), f[i - 1])); }
-    for (let i = n - 2; i >= 0; i--) { const d = maxG * (s[i + 1] - s[i]); b[i] = clamp(y[i], Math.max(yn, y0 - maxG * s[i], b[i + 1]), Math.min(y0, yn + maxG * (L - s[i]), b[i + 1] + d)); }
+    for (let i = 1; i < n; i++) f[i] = clamp(y[i], Math.max(lo[i], f[i - 1] - maxG * (s[i] - s[i - 1])), Math.min(hi[i], f[i - 1]));
+    for (let i = n - 2; i >= 0; i--) b[i] = clamp(y[i], Math.max(lo[i], b[i + 1]), Math.min(hi[i], b[i + 1] + maxG * (s[i + 1] - s[i])));
     return f.map((v, i) => (v + b[i]) / 2);
   };
-  const y = fit(soften(fit(soften(mid, 45)), 25)), lean = soften(hill, 30), flat = soften(lean.map((c) => clamp(c, -LEAN, LEAN)), 20);
+  const y = fit(soften(fit(soften(mid, 45)), 25)), lean = soften(hill, 30), flat = soften(lean.map((c, i) => { const most = over[i] ? 0.2 : LEAN; return clamp(c, -most, most); }), 20);
   const pts = dense.map((p, i) => {
     const own = smoothstep(0, 18, Math.min(s[i], L - s[i])), deck = [i - 1, i, i + 1].some((q) => dense[q] && dense[q].deck);
     return { x: p.x, z: p.z, y: i === n - 1 ? yn : y[i], c: deck ? 0 : lean[i] + (flat[i] - lean[i]) * own, b: clamp(Math.abs(lean[i]) + 0.35, 0.65, 1.1), deck: p.deck };
@@ -345,7 +366,7 @@ function makeBridges(dense) {
     if (!pos[key].length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos[key], 3)); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, M[key]); m.castShadow = m.receiveShadow = true; g.add(m);
+    const m = new THREE.Mesh(geo, M[key]); m.castShadow = m.receiveShadow = true; m.renderOrder = -2.5; g.add(m);   // before the piste on it
   }
   return g;
 }
@@ -1465,13 +1486,22 @@ const Net = {
     if (Array.isArray(bridges)) restoreBridges(dense, bridges); else if (bridges) bridged = markBridges(dense, gradeDeg ? BRIDGE_GORGE : BRIDGE_DIP);
     spanDecks(dense);
     if (gradeDeg) {
-      earth = shapeRun(dense, degToGrade(gradeDeg), width);
+      const met = this.fieldsNear(boxOf(dense, width / 2), old);
+      for (;;) {
+        earth = shapeRun(dense, degToGrade(gradeDeg), width, met);
+        if (!earth.pts) break;
+        // what shaping leaves close to the ground needs no bridge
+        spanDecks(earth.pts);
+        const low = bridgeSpans(earth.pts).filter(([i, j]) => !earth.pts.slice(i, j).some((p) => p.y - Terrain.height(p.x, p.z) >= BRIDGE_DIP));
+        if (!low.length) break;
+        for (const [i, j] of low) for (let k = i + 1; k < j; k++) dense[k] = { x: dense[k].x, y: Terrain.height(dense[k].x, dense[k].z), z: dense[k].z };
+      }
       if (!earth.pts) {
         return { ok: false, dense, path: new Path(dense), len: 0, drop: 0, maxG: earth.avg, diff: 2, cost: 0, colors: dense.map(() => GRADE_COLORS[3]), steepAt: 0, points, trees: 0, gradeDeg, volume: 0, earthCost: 0, width, was: dense.map((p) => p.y),
                  msg: `This line drops ${Math.round(earth.avg * 100)}% on average, too steep for this colour however much you dig (${Math.round(degToGrade(gradeDeg) * 100)}% at most). Take a longer way round, or pick a steeper colour.` };
       }
       earth.was = dense.map((p) => p.y);
-      dense = spanDecks(earth.pts);
+      dense = earth.pts;
       // exact cut-and-fill on the ground's grid: what the preview shows
       earth.ew = Terrain.computeEarthwork(runEarthOp(dense, width));
       earth.volume = earth.ew.cut + earth.ew.fill;
@@ -1604,9 +1634,9 @@ const Net = {
 
   // after a run's points changed (`line`: where they lie, not only how high)
   placeRun(r, line = false) {
-    const s = r.dense[Math.min(6, r.dense.length - 1)], xs = r.dense.map((p) => p.x), zs = r.dense.map((p) => p.z), m = r.width / 2 + 9;
+    const s = r.dense[Math.min(6, r.dense.length - 1)];
     r.path = new Path(r.dense); r.len = r.path.length;
-    r.box = { x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, z0: Math.min(...zs) - m, z1: Math.max(...zs) + m };
+    r.box = boxOf(r.dense, r.width / 2 + 9);
     Object.assign(r.label.pos, { x: s.x, y: s.y + 22, z: s.z });
     if (line) r.field = null;
   },

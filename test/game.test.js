@@ -148,7 +148,7 @@ test('a run has the colour of its ground, also after terraforming', () => {
 });
 
 test('a found piste is as gentle as its colour promises, and lies on the ground like a blanket', () => {
-  const { Piste, RUN_DEG, degToGrade } = vm.runInThisContext('({ Piste, RUN_DEG, degToGrade })');
+  const { Piste, RUN_DEG, degToGrade, FINE, BRIDGE_DIP, bridgeSpans, boxOf } = vm.runInThisContext('({ Piste, RUN_DEG, degToGrade, FINE, BRIDGE_DIP, bridgeSpans, boxOf })');
   for (const [name, colours] of [['L1', [0, 1, 2]], ['L11', [0, 1]], ['L8', [0]]]) for (const d of colours) {
     boot(sample().save); Game.money = 1e9;
     const { a: foot, b: top } = Net.lifts.find((l) => l.name === name), max = degToGrade(RUN_DEG[d]), label = `${name} ${d}`;
@@ -157,7 +157,11 @@ test('a found piste is as gentle as its colour promises, and lies on the ground 
     way[way.length - 1] = { x: foot.x, z: foot.z, node: foot };
     const plan = Net.runPlan([{ x: top.x, z: top.z, node: top }, ...way], false, RUN_DEG[d], true, 40);
     assert.ok(plan.ok && plan.maxG < max + 0.005, `${label}: ${plan.msg} ${plan.maxG}`);
+    const met = Net.fieldsNear(boxOf(plan.dense, 20)), on = plan.dense.filter((p) => !p.deck && met.some((f) => Piste.depth(f, Math.round(p.x / FINE), Math.round(p.z / FINE)) > 10)).map((p) => ({ ...p, was: Terrain.height(p.x, p.z) }));
     const r = Net.buildRun(plan);
+    // it crosses other pistes at their height (the red one gets there too high to reach it), and bridges stand clear of the ground
+    if (name !== 'L1' || d !== 1) for (const p of on) assert.ok(Math.abs(Terrain.height(p.x, p.z) - p.was) < 6, `${label}: ${(Terrain.height(p.x, p.z) - p.was).toFixed(1)} m of earth on a crossing`);
+    for (const [i, j] of bridgeSpans(r.dense)) assert.ok(r.dense.slice(i, j).some((p) => p.y - Terrain.height(p.x, p.z) > BRIDGE_DIP - 1), label);
     assert.ok(r.maxG < max + 0.01 && r.diff <= d && r.cross < 0.3, `${label}: built ${Math.round(r.maxG * 100)}% steep, leaning ${Math.round(r.cross * 100)}%`);
     assert.ok(r.dense.every((p) => p.deck || Math.abs(p.y - Terrain.height(p.x, p.z)) < 0.01), label);
     // its surface neither floats over the ground nor sinks into it, in the middle of its triangles either
