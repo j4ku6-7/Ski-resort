@@ -16,8 +16,21 @@ function mulberry32(seed) {
   };
 }
 
+const grit = (i, j) => ((Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1) * 0.05;        // how much lighter or darker rock is at a point of the grid
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const SQUARE = 80;                              // the ground is drawn in squares of this many cells
+// The 10 m grid is too coarse for dug ground: a bank crossing it at an angle bends at the grid's corners only, and gets teeth.
+// So where digging leaves a shape the grid misses by more than FINE_TOL metres, a cell keeps heights of its own, FINER times
+// as close together (Terrain.fine: FINE_N a row, row by row).
+const FINER = 4, FINE_N = FINER + 1, FINE_TOL = 0.3;
+// those heights as the grid's own two triangles would have them, from the cell's corners (at its start, along x, along z, opposite)
+function across(a, b, c, d) {
+  const g = new Float32Array(FINE_N * FINE_N);
+  for (let v = 0, m = 0; v <= FINER; v++) for (let u = 0; u <= FINER; u++, m++) {
+    g[m] = u + v <= FINER ? a + ((b - a) * u + (c - a) * v) / FINER : d + ((c - d) * (FINER - u) + (b - d) * (FINER - v)) / FINER;
+  }
+  return g;
+}
 // see-through but drawn along with the solid things; the picture itself stays opaque, or the page would shine through
 const INKED = { blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
@@ -34,6 +47,7 @@ const Terrain = {
     }
     this.H = H; this.maxY = max;
     this.S = H.slice();                   // the heights on screen: H, or the mountain as it would be (showEarth)
+    this.fine = new Map(); this.split = new Uint8Array(n);        // the finer cells, and a mark on each
     this._plan = null; this.version = 0;
     this.dirty = null;                    // the grid patch dug since Net.refreshHeights last looked
     this.H0 = H.slice();                  // the untouched mountain, for the earthworks overlay
@@ -49,6 +63,10 @@ const Terrain = {
     const fx = Math.min(Math.max(x / c, 0), nx - 1.0001);
     const fz = Math.min(Math.max(z / c, 0), this.nz - 1.0001);
     const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * nx + i;
+    if (this.split[k]) {
+      const g = this.fine.get(k), u = tx * FINER, v = tz * FINER, p = u | 0, q = v | 0, s = u - p, t = v - q, m = q * FINE_N + p;
+      return (g[m] * (1 - s) + g[m + 1] * s) * (1 - t) + (g[m + FINE_N] * (1 - s) + g[m + FINE_N + 1] * s) * t;
+    }
     return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) +
            (H[k + nx] * (1 - tx) + H[k + nx + 1] * tx) * tz;
   },
@@ -135,10 +153,74 @@ const Terrain = {
       for (const [k, a] of Object.entries(geo.attributes)) part.setAttribute(k, a);
       part.setIndex(new THREE.BufferAttribute(own, 1)); part.boundingSphere = new THREE.Sphere();
       const m = new THREE.Mesh(part, mat); m.receiveShadow = true; m.renderOrder = -4;                    // first: pistes blend onto it
-      this.mesh.add(m); this.squares.push({ i0, i1, j0, j1, sphere: part.boundingSphere });
+      this.mesh.add(m); this.squares.push({ i0, i1, j0, j1, sphere: part.boundingSphere, mesh: m, fine: null });
     }
     geo.setIndex(null); this.bound({ i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 });
     return this.mesh;
+  },
+  // the finer heights of cell k, if it has any: on screen, or (S = H) as the ground is
+  finer(k, S = this.S) {
+    const p = S === this.H ? null : this._plan;
+    return p && p.fine.has(k) ? p.fine.get(k) : this.split[k] ? this.fine.get(k) : null;
+  },
+  // the height at a point of the finer grid (FINER steps a cell), wherever it is
+  finerY(I, J, S = this.S) {
+    const { nx, nz } = this; I = Math.min(Math.max(I, 0), (nx - 1) * FINER); J = Math.min(Math.max(J, 0), (nz - 1) * FINER);
+    const i = Math.min(nx - 2, (I / FINER) | 0), j = Math.min(nz - 2, (J / FINER) | 0), k = j * nx + i, u = I - i * FINER, v = J - j * FINER, g = this.finer(k, S);
+    if (g) return g[v * FINE_N + u];
+    if (u + v <= FINER) return S[k] + ((S[k + 1] - S[k]) * u + (S[k + nx] - S[k]) * v) / FINER;
+    const d = S[k + nx + 1]; return d + ((S[k + nx] - d) * (FINER - u) + (S[k + 1] - d) * (FINER - v)) / FINER;
+  },
+  // the normal there, from the slope over 5 m either way: any closer, and banks show stripes where they cross the grid
+  finerNormal(I, J, S = this.S) {
+    const Y = new Float32Array(25); for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++) Y[b * 5 + a] = this.finerY(I + a - 2, J + b - 2, S);
+    return this.leaning(Y, 12, 5);
+  },
+  // the same at place m of a table of such heights, w a row
+  leaning(Y, m, w) {
+    const s = [1, 4, 6, 4, 1], d = [-1, -2, 0, 2, 1], h = (128 * this.cell) / FINER; let gx = 0, gz = 0;
+    for (let b = 0, q = m - 2 * w - 2; b < 5; b++, q += w - 5) for (let a = 0; a < 5; a++, q++) { gx += Y[q] * d[a] * s[b]; gz += Y[q] * s[a] * d[b]; }
+    gx /= h; gz /= h; const l = Math.hypot(gx, 1, gz);
+    return [-gx / l, 1 / l, -gz / l];
+  },
+  // Draw the finer cells of every square touching patch r, and leave them out of the coarse ground.
+  paintFine(r) {
+    const { nx, cell: c } = this, n = FINER, F = FINE_N, col = this.mesh.geometry.attributes.color.array, N = this.mesh.geometry.attributes.normal.array;
+    for (const q of this.squares) {
+      if (q.i0 > r.i1 || q.i1 < r.i0 || q.j0 > r.j1 || q.j1 < r.j0) continue;
+      const index = q.mesh.geometry.index, own = index.array, cells = [];
+      for (let j = q.j0, p = 0; j < q.j1; j++) for (let i = q.i0; i < q.i1; i++, p += 6) {
+        const k = j * nx + i, g = this.finer(k);
+        if (g) cells.push([k, i, j, g]);
+        if (!g === (own[p] !== own[p + 1])) continue;                     // drawn that way already
+        own.set(g ? [k, k, k, k, k, k] : [k, k + nx, k + 1, k + 1, k + nx, k + nx + 1], p); index.needsUpdate = true;
+      }
+      if (q.fine) { this.mesh.remove(q.fine); q.fine.geometry.dispose(); q.fine = null; }
+      if (!cells.length) continue;
+      const pos = new Float32Array(cells.length * F * F * 3), nor = new Float32Array(pos.length), tint = new Float32Array(pos.length), idx = new Uint32Array(cells.length * n * n * 6);
+      const W = 3 * n + 1, Y = new Float32Array(W * W);                      // the heights in the cell and one cell round it
+      let o = 0, w = 0;
+      for (const [k, i, j, g] of cells) {
+        for (let b = 0, m = 0; b < W; b++) for (let a = 0; a < W; a++, m++) Y[m] = this.finerY((i - 1) * n + a, (j - 1) * n + b);
+        const first = o / 3, corner = (A, u, v, a) => { const s = u / n, t = v / n; return (A[3 * k + a] * (1 - s) + A[3 * k + 3 + a] * s) * (1 - t) + (A[3 * (k + nx) + a] * (1 - s) + A[3 * (k + nx) + 3 + a] * s) * t; };
+        const lone = [j > 0 && this.finer(k - nx), i > 0 && this.finer(k - 1), this.finer(k + 1), this.finer(k + nx)].map((x) => !x);     // sides (z-, x-, x+, z+) with coarse ground beyond
+        for (let v = 0; v <= n; v++) for (let u = 0; u <= n; u++, o += 3) {
+          const y = g[v * F + u], m = (v + n) * W + u + n;
+          pos[o] = (i + u / n) * c; pos[o + 1] = y; pos[o + 2] = (j + v / n) * c;
+          // its corners, and the sides it shares with coarse ground, look as that does
+          if ((u % n || v % n) && !((!v && lone[0]) || (!u && lone[1]) || (u === n && lone[2]) || (v === n && lone[3]))) {
+            nor.set(this.leaning(Y, m, W), o);
+            this.tone(y, Math.hypot(Y[m + n] - Y[m - n], Y[m + n * W] - Y[m - n * W]) / (2 * c), (grit(i, j) * (n - u) * (n - v) + grit(i + 1, j) * u * (n - v) + grit(i, j + 1) * (n - u) * v + grit(i + 1, j + 1) * u * v) / (n * n), tint, o);
+            if (this.slopeOn != null) for (let a = 0; a < 3; a++) tint[o + a] = corner(col, u, v, a);
+          } else for (let a = 0; a < 3; a++) { nor[o + a] = corner(N, u, v, a); tint[o + a] = corner(col, u, v, a); }
+        }
+        for (let v = 0; v < n; v++) for (let u = 0; u < n; u++, w += 6) { const a = first + v * F + u; idx.set([a, a + F, a + 1, a + 1, a + F, a + F + 1], w); }
+      }
+      const geo = new THREE.BufferGeometry(); geo.boundingSphere = q.sphere;
+      for (const [name, A] of [['position', pos], ['normal', nor], ['color', tint]]) geo.setAttribute(name, new THREE.BufferAttribute(A, 3));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      q.fine = new THREE.Mesh(geo, this.mesh.material); q.fine.receiveShadow = true; q.fine.renderOrder = -4; this.mesh.add(q.fine);
+    }
   },
   // how high and low the squares touching patch r reach
   bound(r) {
@@ -146,7 +228,10 @@ const Terrain = {
     for (const q of this.squares) {
       if (q.i0 > r.i1 || q.i1 < r.i0 || q.j0 > r.j1 || q.j1 < r.j0) continue;
       let lo = Infinity, hi = -Infinity;
-      for (let j = q.j0; j <= q.j1; j++) for (let k = j * nx + q.i0; k <= j * nx + q.i1; k++) { if (S[k] < lo) lo = S[k]; if (S[k] > hi) hi = S[k]; }
+      for (let j = q.j0; j <= q.j1; j++) for (let k = j * nx + q.i0; k <= j * nx + q.i1; k++) {
+        if (S[k] < lo) lo = S[k]; if (S[k] > hi) hi = S[k];
+        const g = this.finer(k); if (g) for (const y of g) { if (y < lo) lo = y; if (y > hi) hi = y; }
+      }
       q.sphere.center.set(((q.i0 + q.i1) / 2) * c, (lo + hi) / 2, ((q.j0 + q.j1) / 2) * c); q.sphere.radius = Math.hypot((q.i1 - q.i0) * c, hi - lo, (q.j1 - q.j0) * c) / 2;
     }
   },
@@ -199,27 +284,25 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   computeColors(r = null) {
     const { nx, nz, cell: c, S: H } = this, n = nx * nz * 3;
     if (!r || !this.baseColors) { r = { i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 }; this.baseColors = new Float32Array(n); this.slopeColors = new Float32Array(n); }
-    const col = this.baseColors;
     const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-    const tl = this.map.treeline || 1550, gl = this.map.glacier;
-    for (let j = r.j0; j <= r.j1; j++) {
-      for (let i = r.i0; i <= r.i1; i++) {
-        const k = j * nx + i, y = H[k];
-        const g = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * c);
-        const e = this.elev(y);
-        const noise = (Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1 * 0.05;
-        const rock = smoothstep(0.72, 1.05, g);
-        const forest = 1 - smoothstep(tl - 250, tl + 100, e);
-        // glaciers: flatter ground above the glacier line gets a cold blue-white tint
-        const ice = gl ? smoothstep(gl - 80, gl + 120, e) * (1 - smoothstep(0.45, 0.75, g)) : 0;
-        let rr = 0.95 - forest * 0.07, gr = 0.965 - forest * 0.05, b = 1.0 - forest * 0.04;
-        rr = rr * (1 - rock) + (0.42 + noise) * rock;
-        gr = gr * (1 - rock) + (0.41 + noise) * rock;
-        b = b * (1 - rock) + (0.43 + noise) * rock;
-        col[3 * k] = rr * (1 - ice) + 0.80 * ice; col[3 * k + 1] = gr * (1 - ice) + 0.90 * ice; col[3 * k + 2] = b * (1 - ice) + 0.98 * ice;
-      }
+    for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) {
+      const k = j * nx + i;
+      this.tone(H[k], Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * c), grit(i, j), this.baseColors, 3 * k);
     }
-    this.makeSlopeColors(col, this.slopeColors, r);
+    this.makeSlopeColors(this.baseColors, this.slopeColors, r);
+  },
+  // the colour of ground y high and g steep, its rock a little lighter or darker (noise), into out from o on
+  tone(y, g, noise, out, o) {
+    const tl = this.map.treeline || 1550, gl = this.map.glacier, e = this.elev(y);
+    const rock = smoothstep(0.72, 1.05, g);
+    const forest = 1 - smoothstep(tl - 250, tl + 100, e);
+    // glaciers: flatter ground above the glacier line gets a cold blue-white tint
+    const ice = gl ? smoothstep(gl - 80, gl + 120, e) * (1 - smoothstep(0.45, 0.75, g)) : 0;
+    let rr = 0.95 - forest * 0.07, gr = 0.965 - forest * 0.05, b = 1.0 - forest * 0.04;
+    rr = rr * (1 - rock) + (0.42 + noise) * rock;
+    gr = gr * (1 - rock) + (0.41 + noise) * rock;
+    b = b * (1 - rock) + (0.43 + noise) * rock;
+    out[o] = rr * (1 - ice) + 0.80 * ice; out[o + 1] = gr * (1 - ice) + 0.90 * ice; out[o + 2] = b * (1 - ice) + 0.98 * ice;
   },
 
   // Vertex normals of the grid mesh in a patch: the area-weighted sum of the faces around each vertex,
@@ -245,8 +328,9 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       }
     }
     for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) {
-      const k = 3 * (j * nx + i), l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
+      const v = j * nx + i, k = 3 * v, l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
       N[k] /= l; N[k + 1] /= l; N[k + 2] /= l;
+      if (this.finer(v) || (i && this.finer(v - 1)) || (j && this.finer(v - nx)) || (i && j && this.finer(v - nx - 1))) N.set(this.finerNormal(i * FINER, j * FINER), k);
     }
   },
 
@@ -275,59 +359,101 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
         }
       }
     }
-    const ks = [], dhs = [];
-    const soft = op.smooth ? this.blurred(i0, i1, j0, j1, Math.max(1, Math.round(op.smooth / c))) : null;
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const x = i * c, z = j * c, cbx = Math.floor(x / B), cbz = Math.floor(z / B);
-        let best = Infinity, ty = 0, bestK = -1, at = 0, past = 0, bank = op.bank, side = 0;
-        for (let bx = cbx - 1; bx <= cbx + 1; bx++) for (let bz = cbz - 1; bz <= cbz + 1; bz++) {
-          const list = buckets.get(key(bx, bz));
-          if (list) for (const k of list) {
-            const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
-            const raw = l2 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0, t = Math.max(0, Math.min(1, raw));
-            const d = Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
-            if (d < best || (d === best && k < bestK)) {
-              best = d; bestK = k; at = t; ty = a.y + (b.y - a.y) * t; past = (raw - t) * Math.sqrt(l2);
-              if (op.round) {
-                const l = Math.sqrt(l2) || 1, o = ((z - a.z) * dx - (x - a.x) * dz) / l, end = (k === 0 && raw < 0) || (k === pts.length - 2 && raw > 1);
-                ty += (a.c + (b.c - a.c) * t) * Math.max(-half, Math.min(half, end ? o : Math.sign(o) * d)) + (end ? (past * (b.y - a.y)) / l : 0);
-                bank = a.b + (b.b - a.b) * t; past = end ? past : 0; side = end ? Math.abs(o) : d;
-              }
-            }
-          }
-        }
-        if (best > reach) continue;
-        const span = op.gaps && op.gaps.find(([a, b]) => bestK >= a && bestK < b);
-        if (span) {                                    // a bridge: between its abutments only what would stick through the deck is dug away
-          const a = pts[bestK], b = pts[bestK + 1], off = (e) => Math.hypot(a.x + (b.x - a.x) * at - pts[e].x, a.z + (b.z - a.z) * at - pts[e].z);
-          if (Math.min(off(span[0]), off(span[1])) > c && (ty -= 0.5) >= H[j * nx + i]) continue;
-        }
-        // the same in older saves, where every stretch between bridges is a job of its own
-        if ((op.stopA && bestK === 0 && past < -c) || (op.stopB && bestK === pts.length - 2 && past > c)) continue;
-        if (soft) ty = soft[(j - j0) * (i1 - i0 + 1) + (i - i0)];      // smoothing: towards the blurred ground
-        const k = j * nx + i, gap = ty - H[k], d = (op.round ? side : best) - half, R = op.round;
-        let dh = gap;
-        if (op.add) dh = op.add * (1 - smoothstep(half, reach, best));
-        else if (op.back) dh = (this.H0[k] - H[k]) * (1 - smoothstep(half, reach, best));
-        else if (R) {
-          if (d > 0) {
-            const v = Math.abs(gap) - (d < R ? (bank * d * d) / (2 * R) : bank * (d - R / 2)), w = (bank * R) / 4;
-            dh = Math.sign(gap) * Math.min(Math.abs(gap), v <= -w ? 0 : v >= w ? v : ((v + w) * (v + w)) / (4 * w)) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
-          }
-          dh *= 1 - smoothstep(0, 14, Math.abs(past));
-        } else if (d > 0 && op.bank) dh = Math.sign(gap) * Math.max(0, Math.abs(gap) - op.bank * d) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
-        else if (d > 0) dh = gap * (1 - smoothstep(half, reach, best));      // smoothing, and earthworks from older saves
-        if (Math.abs(dh) < 0.01) continue;
-        ks.push(k); dhs.push(dh);
+    const around = new Map(), near = (x, z) => {             // the segments that can be within reach of a point
+      const bx0 = Math.floor(x / B), bz0 = Math.floor(z / B), kk = key(bx0, bz0); let list = around.get(kk);
+      if (!list) {
+        list = new Set(); for (let bx = bx0 - 1; bx <= bx0 + 1; bx++) for (let bz = bz0 - 1; bz <= bz0 + 1; bz++) for (const k of buckets.get(key(bx, bz)) || []) list.add(k);
+        around.set(kk, list = [...list].sort((a, b) => a - b));
       }
+      return list;
+    };
+    const soft = op.smooth ? this.blurred(i0, i1, j0, j1, Math.max(1, Math.round(op.smooth / c))) : null, softAt = (i, j) => soft[(Math.min(j, j1) - j0) * (i1 - i0 + 1) + Math.min(i, i1) - i0];
+    // how far the ground at (x, z), h high (h0 before anything was dug, `even` once blurred), rises or sinks; list: the segments to look at
+    let off = 0;                                     // and how far off the line it is
+    const change = (x, z, h, h0, even, list) => {
+      let best = Infinity, ty = 0, bestK = -1, at = 0, past = 0, bank = op.bank, side = 0;
+      for (const k of list) {
+        const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+        const raw = l2 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0, t = Math.max(0, Math.min(1, raw));
+        const ox = x - a.x - t * dx, oz = z - a.z - t * dz, d = Math.sqrt(ox * ox + oz * oz);       // (Math.hypot is several times slower)
+        if (d < best || (d === best && k < bestK)) {
+          best = d; bestK = k; at = t; ty = a.y + (b.y - a.y) * t; past = (raw - t) * Math.sqrt(l2);
+          if (op.round) {
+            const l = Math.sqrt(l2) || 1, o = ((z - a.z) * dx - (x - a.x) * dz) / l, end = (k === 0 && raw < 0) || (k === pts.length - 2 && raw > 1);
+            ty += (a.c + (b.c - a.c) * t) * Math.max(-half, Math.min(half, end ? o : Math.sign(o) * d)) + (end ? (past * (b.y - a.y)) / l : 0);
+            bank = a.b + (b.b - a.b) * t; past = end ? past : 0; side = end ? Math.abs(o) : d;
+          }
+        }
+      }
+      if ((off = best) > reach) return 0;
+      const span = op.gaps && op.gaps.find(([a, b]) => bestK >= a && bestK < b);
+      if (span) {                                      // a bridge: between its abutments only what would stick through the deck is dug away
+        const a = pts[bestK], b = pts[bestK + 1], off = (e) => Math.hypot(a.x + (b.x - a.x) * at - pts[e].x, a.z + (b.z - a.z) * at - pts[e].z);
+        if (Math.min(off(span[0]), off(span[1])) > c && (ty -= 0.5) >= h) return 0;
+      }
+      // the same in older saves, where every stretch between bridges is a job of its own
+      if ((op.stopA && bestK === 0 && past < -c) || (op.stopB && bestK === pts.length - 2 && past > c)) return 0;
+      if (soft) ty = even;                             // smoothing: towards the blurred ground
+      const gap = ty - h, d = (op.round ? side : best) - half, R = op.round;
+      let dh = gap;
+      if (op.add) dh = op.add * (1 - smoothstep(half, reach, best));
+      else if (op.back) dh = (h0 - h) * (1 - smoothstep(half, reach, best));
+      else if (R) {
+        if (d > 0) {
+          const v = Math.abs(gap) - (d < R ? (bank * d * d) / (2 * R) : bank * (d - R / 2)), w = (bank * R) / 4;
+          dh = Math.sign(gap) * Math.min(Math.abs(gap), v <= -w ? 0 : v >= w ? v : ((v + w) * (v + w)) / (4 * w)) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
+        }
+        dh *= 1 - smoothstep(0, 14, Math.abs(past));
+      } else if (d > 0 && op.bank) dh = Math.sign(gap) * Math.max(0, Math.abs(gap) - op.bank * d) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
+      else if (d > 0) dh = gap * (1 - smoothstep(half, reach, best));        // smoothing, and earthworks from older saves
+      return Math.abs(dh) < 0.01 ? 0 : dh;
+    };
+    const ks = [], dhs = [], moved = new Map(), cells = new Set();          // cells: those it may change, also where it passes between the grid's points
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const list = near(i * c, j * c); if (!list.length) continue;
+      const k = j * nx + i, dh = change(i * c, j * c, H[k], this.H0[k], soft && softAt(i, j), list);
+      if (dh) { ks.push(k); dhs.push(dh); moved.set(k, H[k] + dh); }
+      if (dh || off < half + c * 0.75) for (const a of [0, 1]) for (const b of [0, 1]) if (i >= a && j >= b && i - a < nx - 1 && j - b < nz - 1) cells.add(k - a - b * nx);
     }
+    const fine = this.fineWork(cells, moved, near, change, soft && softAt, pts);
     let cut = 0, fill = 0, maxCut = 0, maxFill = 0;
     for (const dh of dhs) {
       if (dh < 0) { cut -= dh * c * c; maxCut = Math.max(maxCut, -dh); }
       else { fill += dh * c * c; maxFill = Math.max(maxFill, dh); }
     }
-    return { ks, dhs, cut, fill, maxCut, maxFill };
+    return { ks, dhs, fine, cut, fill, maxCut, maxFill };
+  },
+  // The same earthwork between the grid's points, in these cells; moved: Map(point of the grid -> its new height).
+  // Map(cell -> its finer heights from now on, or null where the grid will do again).
+  fineWork(cells, moved, near, change, softAt, pts) {
+    const { nx, nz, cell: c, H, H0 } = this, n = FINER, F = FINE_N, out = new Map(), now = (k) => (moved.has(k) ? moved.get(k) : H[k]);
+    let longest = 1; for (let k = 1; k < pts.length; k++) longest = Math.max(longest, Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+    for (const k of cells) {
+      const i = k % nx, j = (k / nx) | 0, four = (f) => across(f(k), f(k + 1), f(k + nx), f(k + nx + 1)), had = this.split[k] ? this.fine.get(k) : null;
+      const old = had || four((q) => H[q]), h0 = four((q) => H0[q]), even = softAt && across(softAt(i, j), softAt(i + 1, j), softAt(i, j + 1), softAt(i + 1, j + 1)), to = four(now), g = to.slice();
+      // only the segments nearest to the cell matter in it; past one that is too far away by some metres, so are those that these metres hold
+      const x = (i + 0.5) * c, z = (j + 0.5) * c, far = []; let most = Infinity, next = 0;
+      for (const q of near(x, z)) {
+        if (q < next) continue;
+        const d = segDist(x, z, pts[q].x, pts[q].z, pts[q + 1].x, pts[q + 1].z); most = Math.min(most, d + 1.5 * c);
+        if (d <= most) far.push([q, d]); else next = q + (d - most) / longest;
+      }
+      const list = far.filter(([, d]) => d <= most).map(([q]) => q);
+      const dig = (u, v) => { const m = v * F + u; g[m] = old[m] + change((i + u / n) * c, (j + v / n) * c, old[m], h0[m], even && even[m], list); return Math.abs(g[m] - to[m]); }, h = n / 2;
+      if (!had && Math.max(dig(h, h), dig(h, 0), dig(0, h), dig(n, h), dig(h, n)) < FINE_TOL / 2) continue;
+      let off = 0;
+      for (let v = 0; v <= n; v++) for (let u = 0; u <= n; u++) if (u % n || v % n) off = Math.max(off, dig(u, v));
+      if (off >= FINE_TOL) out.set(k, g); else if (had) out.set(k, null);
+    }
+    // a side shared with a cell that stays as it is follows that one, so that no gap opens between them
+    const at = [(m) => m, (m) => m * F, (m) => m * F + n, (m) => n * F + m], beside = [[-nx, 3], [-1, 2], [1, 1], [nx, 0]];
+    const join = (g, e, other, o) => { for (let m = 1; m < n; m++) g[at[e](m)] = other ? other[at[o](m)] : g[at[e](0)] + ((g[at[e](n)] - g[at[e](0)]) * m) / n; };
+    for (const [k, g] of [...out]) beside.forEach(([d, o], e) => {
+      const q = k + d; if (q < 0 || q >= nx * nz || (out.has(q) && out.get(q))) return;
+      const other = out.has(q) || !this.split[q] ? null : this.fine.get(q);
+      if (g) join(g, e, other, o); else if (other) { const copy = other.slice(); join(copy, o, null); out.set(q, copy); }
+    });
+    return out;
   },
 
   // The ground over grid patch [i0..i1] x [j0..j1], blurred (two box passes of radius r cells each way,
@@ -371,6 +497,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     }) : [];
     const ew = this.computeEarthwork(op);
     for (let n = 0; n < ew.ks.length; n++) H[ew.ks[n]] += ew.dhs[n];
+    for (const [k, g] of ew.fine) { if (g) this.fine.set(k, g); else this.fine.delete(k); this.split[k] = g ? 1 : 0; }
     const volume = ew.cut + ew.fill;
     if (this.trees) {
       const zero = new THREE.Matrix4().makeScale(0, 0, 0), m = new THREE.Matrix4(), cut = [];
@@ -401,8 +528,8 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
 
   // Show the mountain as it would be after `changes` (Map: grid point -> metres), without the trees in `cut`;
   // null shows it as it is. Only on screen: H, and so everything that asks for heights, stays untouched.
-  // Returns the grid patch that looks different now.
-  showEarth(changes, cut = []) {
+  // fine: its finer cells (as from computeEarthwork). Returns the grid patch that looks different now.
+  showEarth(changes, cut = [], fine = null) {
     const was = this._plan, { nx, H, S, cell: c, trees: T } = this;
     if (!changes && !was) return null;
     const r = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
@@ -410,7 +537,8 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     if (was) { for (const k of was.changes.keys()) set(k, H[k]); for (const [i, m] of was.trees) T.set(i, m); }
     this._plan = null;
     if (changes) {
-      const moved = new Map(), gone = new THREE.Matrix4().makeScale(0, 0, 0), to = this._plan = { changes, trees: moved };
+      const moved = new Map(), gone = new THREE.Matrix4().makeScale(0, 0, 0), to = this._plan = { changes, trees: moved, fine: fine || new Map() };
+      if (!fine) for (const k of changes.keys()) for (const q of [k, k - 1, k - nx, k - nx - 1]) to.fine.set(q, null);
       for (const [k, dh] of changes) set(k, H[k] + dh);
       const hide = (i) => { if (!moved.has(i)) { const m = new THREE.Matrix4(); T.get(i, m); moved.set(i, m); } T.set(i, gone); };
       if (T) {
@@ -438,6 +566,13 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     const { nx, nz, cell: c } = this, N = this.mesh.geometry.attributes.normal.array;
     const fx = Math.min(Math.max(x / c, 0), nx - 1.0001), fz = Math.min(Math.max(z / c, 0), nz - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j;
     const a = j * nx + i, far = u + v > 1, p = far ? a + nx + 1 : a, q = far ? a + nx : a + 1, r = far ? a + 1 : a + nx, s = far ? 1 - u : u, t = far ? 1 - v : v;
+    const g = this.finer(a, S);
+    if (g) {
+      const U = u * FINER, V = v * FINER, P = U | 0, Q = V | 0, su = U - P, sv = V - Q, over = su + sv > 1, I = i * FINER + P, J = j * FINER + Q, w = over ? [1 - su, 1 - sv] : [su, sv];
+      const tri = over ? [[1, 1], [0, 1], [1, 0]] : [[0, 0], [1, 0], [0, 1]], y = tri.map(([e, f]) => g[(Q + f) * FINE_N + P + e]), M = tri.map(([e, f]) => this.finerNormal(I + e, J + f, S));
+      const at = (A) => A[0] + w[0] * (A[1] - A[0]) + w[1] * (A[2] - A[0]);
+      return { y: at(y), nx: at(M.map((m) => m[0])), ny: at(M.map((m) => m[1])), nz: at(M.map((m) => m[2])) };
+    }
     const mix = (A, n, o) => A[n * p + o] + s * (A[n * q + o] - A[n * p + o]) + t * (A[n * r + o] - A[n * p + o]);
     return { y: mix(S, 1, 0), nx: mix(N, 3, 0), ny: mix(N, 3, 1), nz: mix(N, 3, 2) };
   },
@@ -456,6 +591,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     this.computeColors(r);
     this.paintColors(q);
     for (const a of [position, normal]) this.upload(a, q.j0, q.j1);
+    this.paintFine(q);
   },
   paintColors(q) {
     const { nx } = this, color = this.mesh.geometry.attributes.color, from = this.slopeOn == null ? this.baseColors : this.slopeColors;
@@ -497,15 +633,20 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
         if (i + di >= 0 && j + dj >= 0 && i + di < nx - 1 && j + dj < this.nz - 1) cells.add((j + dj) * nx + i + di);
       }
     }
-    const vert = (k) => {
-      const dh = changes.get(k) || 0, i = k % nx, j = (k / nx) | 0, a = Math.abs(dh);
-      pos.push(i * c, S[k] + lift, j * c);
+    const vert = (k) => point(changes.get(k) || 0, (k % nx) * c, S[k], ((k / nx) | 0) * c);
+    const point = (dh, x, y, z) => {
+      const a = Math.abs(dh);
+      pos.push(x, y + lift, z);
       const t = Math.min(1, a / 8), alpha = 0.62 * smoothstep(0.2, 7, a);
       if (dh < 0) col.push(0.85, 0.47 - 0.12 * t, 0.17, alpha); else col.push(0.16, 0.62 - 0.1 * t, 0.56, alpha);
     };
     for (const k of cells) {
-      const a = k, b = k + 1, d = k + nx, e = d + 1;
-      for (const v of [a, d, b, b, d, e]) vert(v);
+      const a = k, b = k + 1, d = k + nx, e = d + 1, g = this.finer(k);
+      if (!g) { for (const v of [a, d, b, b, d, e]) vert(v); continue; }
+      const dh = across(...[a, b, d, e].map((v) => changes.get(v) || 0)), F = FINE_N;
+      for (let v = 0; v < FINER; v++) for (let u = 0; u < FINER; u++) {
+        const m = v * F + u; for (const q of [m, m + F, m + 1, m + 1, m + F, m + F + 1]) point(dh[q], ((k % nx) + (q % F) / FINER) * c, g[q], (((k / nx) | 0) + ((q / F) | 0) / FINER) * c);
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -532,7 +673,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     if (!this.mesh || this.slopeOn === on) return;
     this.slopeOn = on;
     const all = { i0: 0, i1: this.nx - 1, j0: 0, j1: this.nz - 1 };
-    this.makeSlopeColors(this.baseColors, this.slopeColors, all); this.paintColors(all);
+    this.makeSlopeColors(this.baseColors, this.slopeColors, all); this.paintColors(all); this.paintFine(all);
   },
 
   // Earth-coloured walls around the map so it reads like a diorama block.

@@ -115,6 +115,29 @@ test('earthworks from older saves keep their shape', () => {
   assert.ok(Math.abs(dhs[i] - (pts[0].y - Terrain.H[k]) * w) < 1e-3);
 });
 
+test('the banks of earthworks are smooth whichever way they cross the grid, and leave no gaps in the ground', () => {
+  boot(sample().save);
+  const { nx, H, cell } = Terrain, x0 = 3500, z0 = 3100;
+  for (const deg of [3, 20, 37, 45, 71]) for (const [name, op, b] of [['a lift track', { half: 5.7, margin: 60, round: 8 }, 1.2], ['a run', { half: 26, margin: 60, round: 8 }, 0.95], ['a track in an older save', { half: 12, margin: 10 }]]) {
+    // an even hillside, climbing 20% along the strip and 60% across it: whatever bends along the strip comes from the digging
+    const ux = Math.cos((deg * Math.PI) / 180), uz = Math.sin((deg * Math.PI) / 180), hill = (x, z) => 600 + 0.2 * ((x - x0) * ux + (z - z0) * uz) + 0.6 * ((z - z0) * ux - (x - x0) * uz);
+    for (let k = 0; k < H.length; k++) H[k] = hill((k % nx) * cell, Math.floor(k / nx) * cell);
+    Terrain.fine.clear(); Terrain.split.fill(0);
+    const pts = []; for (let s = -200; s <= 200; s += 10) pts.push({ x: x0 + ux * s, z: z0 + uz * s, y: 600 + 0.2 * s, c: 0, b });
+    Terrain.applyEarthwork({ pts, ...op }, false);
+    for (let o = -op.half - 25; o <= op.half + 25; o += 1.5) {
+      const y = []; for (let s = -120; s <= 120; s += 2) y.push(Terrain.height(x0 + ux * s - uz * o, z0 + uz * s + ux * o) - 0.2 * s);
+      const mean = y.reduce((p, q) => p + q) / y.length, off = Math.max(...y.map((v) => Math.abs(v - mean)));
+      assert.ok(off < 0.55, `${name} at ${deg} degrees, ${o} m beside it: ripples of ${off.toFixed(2)} m`);
+    }
+    // each side of a finer cell (its first, its last point and the step between) lies on the cell beyond it
+    for (const [k, g] of Terrain.fine) for (const [q, a, b, step] of [[k + 1, 4, 0, 5], [k - 1, 0, 4, 5], [k + nx, 20, 0, 1], [k - nx, 0, 20, 1]]) {
+      const h = Terrain.finer(q, H), c = [q, q + 1, q + nx, q + nx + 1], ends = [b, b + 4 * step].map((m) => H[c[(m % 5 ? 1 : 0) + (m > 4 ? 2 : 0)]]);
+      for (let m = 0; m < 5; m++) { const gap = Math.abs(g[a + m * step] - (h ? h[b + m * step] : ends[0] + ((ends[1] - ends[0]) * m) / 4)); assert.ok(gap < 0.002, `${name} at ${deg} degrees: a gap of ${gap.toFixed(3)} m`); }
+    }
+  }
+});
+
 test('a run has the colour of its ground, also after terraforming', () => {
   boot(sample().save);
   Game.money = 1e9;
@@ -205,10 +228,14 @@ test('the ground can be raised, lowered and put back', () => {
   Terrain.showEarth(new Map([[k, 12]])); assert.ok(Terrain.facet(x, z).y > y + 11);
   Terrain.showEarth(null); assert.ok(Math.abs(Terrain.facet(x, z).y - H[k]) < 0.01);
   assert.deepEqual(Terrain.H, H);
-  // the squares the ground is drawn in have every triangle once, and enclose their ground
-  const tris = Terrain.mesh.children.reduce((n, m) => n + m.geometry.index.count / 3, 0), P = Terrain.mesh.geometry.attributes.position, v = new THREE.Vector3();
-  assert.equal(tris, 2 * (Terrain.nx - 1) * (Terrain.nz - 1));
-  for (const m of Terrain.mesh.children) for (let i = 0; i < m.geometry.index.count; i += 97) assert.ok(m.geometry.boundingSphere.distanceToPoint(v.fromBufferAttribute(P, m.geometry.index.getX(i))) < 0.01);
+  // the squares the ground is drawn in cover the map once, finer cells instead of coarse ones, and enclose their ground
+  let area = 0; const v = new THREE.Vector3();
+  for (const m of Terrain.mesh.children) {
+    const { index: { array: g }, attributes: { position: P } } = m.geometry, X = P.array;
+    for (let i = 0; i < g.length; i += 3) { const [a, b, c] = [3 * g[i], 3 * g[i + 1], 3 * g[i + 2]]; area += ((X[c] - X[a]) * (X[b + 2] - X[a + 2]) - (X[b] - X[a]) * (X[c + 2] - X[a + 2])) / 2; }
+    for (let i = 0; i < g.length; i += 97) assert.ok(m.geometry.boundingSphere.distanceToPoint(v.fromBufferAttribute(P, g[i])) < 0.01);
+  }
+  assert.ok(Terrain.fine.size > 0 && Math.abs(area - Terrain.W * Terrain.D) < 1, `${area} of ${Terrain.W * Terrain.D} m2 drawn`);
 });
 
 test('hangers and cabins pass every pylon without touching it', () => {

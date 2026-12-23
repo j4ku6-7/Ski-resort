@@ -1285,8 +1285,8 @@ const Lifts = {
     }
     return g;
   },
-  // Earthworks that grade the track: a narrow strip along it to a smoothed copy of its own profile,
-  // level side to side. Station ends keep their height. secs: the line's sections from the bottom up, graded
+  // Earthworks that grade the track: a strip along it, just wide enough for the riders and the pylons beside them, to a
+  // smoothed copy of its own profile, level side to side, with rounded banks. Station ends keep their height. secs: the line's sections from the bottom up, graded
   // as one strip: with a strip each, the second would spoil the first where they meet at a bend.
   trackGradeOps(secs) {
     const T = secs[0].T, off = T.dual ? 0 : T.gauge;
@@ -1315,9 +1315,7 @@ const Lifts = {
     for (let it = 0; it < 400 && bumpy(ys) > this.TRACK.bump * 0.6; it++) {
       ys = ys.map((_, k) => { const q = Math.min(r, k, n - k); let sum = 0; for (let j = -q; j <= q; j++) sum += ys[k + j]; return sum / (2 * q + 1); });
     }
-    const deep = Math.max(...pts.map((p, k) => Math.abs(ys[k] - Terrain.height(p.x, p.z))));
-    const half = (T.dual ? T.gauge : 0) + Terrain.cell + clamp((deep - 30) / 8, 1, 6);          // wide enough to set the grid points either side, and to keep the walls of a deep cut off the track
-    return [{ pts: pts.map((p, k) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +ys[k].toFixed(2) })), half, margin: 10 }];
+    return [{ pts: pts.map((p, k) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +ys[k].toFixed(2), c: 0, b: 1.2 })), half: T.gauge + this.TRACK.half, margin: 60, round: 8 }];
   },
 
   // Surface lifts and carpets can be built on any slope, but fail inspection where it's too steep for them.

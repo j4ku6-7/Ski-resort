@@ -4,7 +4,7 @@
 
 // the directions a route can take on its grid, in order round the compass
 const WAYS = [[1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [-1, 2], [-1, 1], [-2, 1], [-1, 0], [-2, -1], [-1, -1], [-1, -2], [0, -1], [1, -2], [1, -1], [2, -1]];
-const FINE = 5;                          // m between the points of a piste's surface (the ground's 10 m cells, halved)
+const FINE = 5;                          // m between the points of a piste's surface (the ground's 10 m cells, halved; halved again on finer ground)
 const POST_GAP = 45;                     // m between marker poles along an edge
 
 const Piste = {
@@ -177,11 +177,22 @@ const Piste = {
       let cover = -99; for (const g of others) cover = Math.max(cover, this.depth(g, i + f.i0, j + f.j0));
       return (id[q] = add(x, n.y, z, n.nx, n.ny, n.nz, f.off[q], f.half - Math.abs(f.off[q]), f.ext[q], cover, f.seg[q]));
     };
+    // on finer ground (Terrain.fine) it takes steps half as long; the points between know the mean of their neighbours' places
+    const between = new Map(), half = (a, b) => {
+      if (!(a % 2 || b % 2)) return vert(a / 2, b / 2);
+      const key = b * 2 * f.w + a, i = a >> 1, j = b >> 1; if (between.has(key)) return between.get(key);
+      const p = vert(i + (a % 2), j), q = vert(i, j + (b % 2)), x = (a / 2 + f.i0) * FINE, z = (b / 2 + f.j0) * FINE, n = Terrain.facet(x, z);
+      const v = add(x, n.y, z, n.nx, n.ny, n.nz, ...[0, 1, 2, 3].map((c) => (at[4 * p + c] + at[4 * q + c]) / 2), f.seg[j * f.w + i]);
+      between.set(key, v); return v;
+    };
     for (let j = 0; j < f.h - 1; j++) for (let i = 0; i < f.w - 1; i++) {
       const Q = [j * f.w + i, j * f.w + i + 1, (j + 1) * f.w + i, (j + 1) * f.w + i + 1];
       if (Q.some((q) => f.seg[q] < 0) || Math.min(...Q.map((q) => Math.abs(f.off[q]))) > f.half + 1.2 || Math.min(...Q.map((q) => f.ext[q])) > 7) continue;
-      const a = vert(i, j), b = vert(i + 1, j), d = vert(i, j + 1), e = vert(i + 1, j + 1);
-      idx.push(a, d, b, b, d, e);
+      const steps = Terrain.finer((((j + f.j0) * FINE / Terrain.cell) | 0) * Terrain.nx + (((i + f.i0) * FINE / Terrain.cell) | 0)) ? 1 : 2;
+      for (let v = 0; v < 2; v += steps) for (let u = 0; u < 2; u += steps) {
+        const a = half(2 * i + u, 2 * j + v), b = half(2 * i + u + steps, 2 * j + v), d = half(2 * i + u, 2 * j + v + steps), e = half(2 * i + u + steps, 2 * j + v + steps);
+        idx.push(a, d, b, b, d, e);
+      }
     }
     for (const [i, j] of bridgeSpans(dense)) {
       const W = Math.min(width, BRIDGE_WIDTH - 1) / 2; let prev = null;
@@ -216,7 +227,7 @@ const Piste = {
       sh.fragmentShader = 'varying vec4 vPlace;\nvarying vec3 vTint;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   {
     float o = vPlace.x, px = clamp(fwidth(o), 0.001, 50.0), away = length(vViewPosition);
-    float e = vPlace.y + (tNoise(vXZ / 9.0) - 0.5) * 1.4;
+    float e = vPlace.y${kind === 'path' ? ' + (tNoise(vXZ / 9.0) - 0.5) * 1.4' : ''};
     vec3 c = vec3(1.0);
     ${kind === 'path' ? '' : `
     float u = o / 5.6 + 64.0, s = fract(u);

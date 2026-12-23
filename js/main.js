@@ -872,9 +872,8 @@ const App = {
         this.trackPick = l; this.showGround(null);
         this.trackPlan = l ? Net.gradeTrackPlan(l) : null;
         if (this.trackPlan && this.trackPlan.ops.length) {
-          const m = new Map();
-          for (const op of this.trackPlan.ops) { const ew = Terrain.computeEarthwork(op); ew.ks.forEach((k, n) => m.set(k, (m.get(k) || 0) + ew.dhs[n])); }
-          this.showGround(m);
+          const ew = Terrain.computeEarthwork(this.trackPlan.ops[0]);
+          this.showGround(new Map(ew.ks.map((k, n) => [k, ew.dhs[n]])), [], ew.fine);
         }
       }
       const tp = this.trackPlan, w = l && Net.lineInfo(l);
@@ -1100,8 +1099,8 @@ const App = {
   },
 
   // The ground as planned work would leave it, tinted where it is dug away (orange) or filled up (green); null = as it is.
-  showGround(changes, felled = []) {
-    const q = Terrain.showEarth(changes, felled), c = Terrain.cell;
+  showGround(changes, felled = [], fine = null) {
+    const q = Terrain.showEarth(changes, felled, fine), c = Terrain.cell;
     if (q) Net.redrawRuns({ x0: q.i0 * c, x1: q.i1 * c, z0: q.j0 * c, z1: q.j1 * c });
     if (this.earthMesh) { this.scene.remove(this.earthMesh); this.earthMesh.geometry.dispose(); this.earthMesh.material.dispose(); this.earthMesh = null; }
     if (this.allEarth) this.allEarth.visible = !changes;
@@ -1185,7 +1184,7 @@ const App = {
     const pts = d.leg ? d.pts.concat(d.leg.pts) : d.pts, P = d.plan = pts.length > 1 ? this.planRun(pts) : null;
     this.clearDraft();
     if (P && P.dense) {
-      this.showGround(P.ew ? new Map(P.ew.ks.map((k, n) => [k, P.ew.dhs[n]])) : new Map(), P.felled || []);
+      this.showGround(P.ew ? new Map(P.ew.ks.map((k, n) => [k, P.ew.dhs[n]])) : new Map(), P.felled || [], P.ew && P.ew.fine);
       this.preview = Piste.skin(P.dense, P.width, P.colors, Net.fieldsNear(boxOf(P.dense, 40), d.edit), 'draft'); this.scene.add(this.preview);
       const sp = P.dense[P.steepAt];
       Object.assign(this.steepPos, { x: sp.x, y: sp.y + 30, z: sp.z });
@@ -1339,7 +1338,7 @@ const App = {
       if (!st) return;
       this.flatPlan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, this.flatMode, this.flatBy));
       const ew = this.flatPlan.ew;
-      this.showGround(new Map(ew.ks.map((k, n) => [k, ew.dhs[n]])));
+      this.showGround(new Map(ew.ks.map((k, n) => [k, ew.dhs[n]])), [], ew.fine);
       this.updatePreview();
     }, 60);
   },

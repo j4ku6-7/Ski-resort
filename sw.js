@@ -19,12 +19,12 @@ const FILES = {
   'data/stanton.js': 'sha256-kPfGpYcEhJiAhQiJ/4Nz+ApFZhij0mY10F9W9Ec/T5A=',
   'data/lagrave.js': 'sha256-2v8OosCC8N3Q7mraX2OUil8ZnP7wR/27CUJk2rzeNbk=',
   'js/looks.js': 'sha256-1CwIgAidJ5onc97+iVBoHaoQIAyQTeAOzTbHeI9/gAI=',
-  'js/terrain.js': 'sha256-757MMylQNU/73+0s9jiyyHNcGD2NOMBYWohcYXUk8Pk=',
+  'js/terrain.js': 'sha256-iTDof+crSOYp7nHrKuGKEpqU+GHgfmNmC68gzPGIhWA=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-115VH97PB/UcH7THf+CbCO/q7x5feewxOmpIyB8I7qs=',
-  'js/piste.js': 'sha256-RdS8ZfPVnBwF05WkZKcXLUyuh8RMfftzDhY8hYd/Tuw=',
+  'js/lifts.js': 'sha256-8gI/SBwwVrhsIRbjm+4wfKLjDpdVmfLZlgtTXs5KSps=',
+  'js/piste.js': 'sha256-qbIO97/hEy4izshrpDw/nYEgLP6EsA8TwS0dWJmuRvQ=',
   'js/game.js': 'sha256-NI35QQGoBJUFj9GdGexUT4Dk1YKYlY0FRS5rjkv8yIA=',
-  'js/main.js': 'sha256-X6fs/hOjZRxWK6HlRN0iePhR5rTNasRsPoFDQHSkf0U=',
+  'js/main.js': 'sha256-k7NQQt26JlGvJlPiWbtTF63SKNFkD9baYrEOpy+K0DQ=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');
