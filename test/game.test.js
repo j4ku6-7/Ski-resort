@@ -13,7 +13,7 @@ const browser = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
 };
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/game.js'])
+for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
 globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {} };
@@ -142,6 +142,62 @@ test('a run has the colour of its ground, also after terraforming', () => {
   assert.notEqual(old.diff, colour);                              // it lies on the graded ground now
   boot(copy(Game.serialize()));
   check();
+});
+
+test('a found piste is as gentle as its colour promises, and lies on the ground like a blanket', () => {
+  const { Piste, RUN_DEG, degToGrade } = vm.runInThisContext('({ Piste, RUN_DEG, degToGrade })');
+  for (const [name, colours] of [['L1', [0, 1, 2]], ['L11', [0, 1]], ['L8', [0]]]) for (const d of colours) {
+    boot(sample().save); Game.money = 1e9;
+    const { a: foot, b: top } = Net.lifts.find((l) => l.name === name), max = degToGrade(RUN_DEG[d]), label = `${name} ${d}`;
+    const way = Piste.route({ x: top.x, z: top.z }, { x: foot.x, z: foot.z }, max);
+    assert.ok(way, label);
+    way[way.length - 1] = { x: foot.x, z: foot.z, node: foot };
+    const plan = Net.runPlan([{ x: top.x, z: top.z, node: top }, ...way], false, RUN_DEG[d], true, 40);
+    assert.ok(plan.ok && plan.maxG < max + 0.005, `${label}: ${plan.msg} ${plan.maxG}`);
+    const r = Net.buildRun(plan);
+    assert.ok(r.maxG < max + 0.01 && r.diff <= d && r.cross < 0.3, `${label}: built ${Math.round(r.maxG * 100)}% steep, leaning ${Math.round(r.cross * 100)}%`);
+    assert.ok(r.dense.every((p) => p.deck || Math.abs(p.y - Terrain.height(p.x, p.z)) < 0.01), label);
+    // its surface neither floats over the ground nor sinks into it, in the middle of its triangles either
+    const { attributes: { position: P }, index: { array: g } } = Piste.skin(r.dense.filter((p) => !p.deck), r.width, 0).geometry;
+    for (let i = 0; i < g.length; i += 3) {
+      const [x, y, z] = ['X', 'Y', 'Z'].map((c) => (P['get' + c](g[i]) + P['get' + c](g[i + 1]) + P['get' + c](g[i + 2])) / 3);
+      assert.ok(Math.abs(Terrain.facet(x, z).y - y) < 0.02, `${label}: ${(Terrain.facet(x, z).y - y).toFixed(2)} m off the ground`);
+    }
+  }
+});
+
+test('a finished run can be laid anew: wider, gentler, with its ends and its skiers, also after a reload', () => {
+  boot(sample().save); Game.money = 1e9;
+  const { Piste, RUN_DEG } = vm.runInThisContext('({ Piste, RUN_DEG })'), r = Net.runs.find((q) => q.id === 12), { a, b } = r, others = Net.runs.length;
+  const line = Piste.tidy(r.dense.map((p) => ({ x: p.x, z: p.z })));
+  line[0] = { x: a.x, z: a.z, node: a }; line[line.length - 1] = { x: b.x, z: b.z, node: b };
+  assert.ok(line.length < r.dense.length / 4);
+  const plan = Net.runPlan(line, false, RUN_DEG[1], true, 50, r), skier = { edge: r, d: r.len / 2 }, money = Game.money;
+  assert.ok(plan.ok, plan.msg);
+  Game.skiers = [skier];
+  Net.changeRun(r, plan);
+  assert.ok(r.a === a && r.b === b && Net.runs.includes(r) && Net.runs.length === others);
+  assert.equal(r.width, 50); assert.equal(r.diff, 1);
+  assert.ok(Math.abs(skier.d - r.len / 2) < 1 && Math.abs(money - plan.cost - Game.money) < 1);
+  Game.skiers = [];
+  boot(copy(Game.serialize()));
+  const again = Net.runs.find((q) => q.name === r.name);
+  assert.ok(again.width === 50 && again.diff === 1 && Math.abs(again.len - r.len) < r.len * 0.02);
+  assert.ok(Net.runs.filter((q) => q !== again).every((q) => q.width === 34));              // the others came without a width
+});
+
+test('the ground can be raised, lowered and put back', () => {
+  boot(sample().save); Game.money = 1e9;
+  const x = 3000, z = 3000, spot = () => Terrain.height(x, z), y = spot();
+  const go = (mode, by) => { const plan = Net.flattenPlan(Net.flattenOp([{ x, z }], y, 40, mode, by)); assert.ok(plan.ok, `${mode}: ${plan.msg}`); Net.flatten(plan); };
+  go('raise', 6); assert.ok(Math.abs(spot() - y - 6) < 0.05);
+  go('lower', 9); assert.ok(Math.abs(spot() - y + 3) < 0.05);
+  go('back'); assert.ok(Math.abs(spot() - y) < 0.05);
+  // looking at a change leaves the mountain alone
+  const H = Terrain.H.slice(), k = 300 * Terrain.nx + 300;
+  Terrain.showEarth(new Map([[k, 12]])); assert.ok(Terrain.facet(x, z).y > y + 11);
+  Terrain.showEarth(null); assert.ok(Math.abs(Terrain.facet(x, z).y - H[k]) < 0.01);
+  assert.deepEqual(Terrain.H, H);
 });
 
 test('hangers and cabins pass every pylon without touching it', () => {

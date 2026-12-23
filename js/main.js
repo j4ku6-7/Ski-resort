@@ -175,9 +175,21 @@ const stars = (q) => { const k = Terrain.viewStars(q); return '★'.repeat(k) + 
 const viewPrice = (fp) => { const sc = Game.scenicAt(fp.x, fp.z); return sc > 0.02 ? ` (prices +${Math.round(VIEW_PRICE * sc * 100)}%)` : ''; };
 const pts = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}`;
 
+// what the Shape ground tool can do: name, the hint while pointing, what it is good for
+const FLAT = {
+  raise: ['Raise', 'click or drag to pile the ground up', 'Click or drag: the ground under the brush rises in a soft mound.'],
+  lower: ['Lower', 'click or drag to dig the ground away', 'Click or drag: the ground under the brush sinks into a soft hollow.'],
+  level: ['Level', 'drag to level the ground to the height where you start, or click to level one spot', 'Levels the ground to the height where you start. For platforms and flat tracks.'],
+  slope: ['Ramp', 'drag from one end to the other to grade one even ramp', 'One even slope from where you start to where you let go. For a drag lift\'s track.'],
+  smooth: ['Smooth', 'drag or click over bumps to smooth them', 'Shaves bumps off and fills dips; the hill keeps its overall slope. Go over it again to smooth more.'],
+  back: ['Put back', 'drag or click over ground you changed', 'Puts the mountain back the way it was before any digging.'],
+  track: ['Lift track', '', 'Point at a T-bar or Poma and click: its whole riders\' track is graded in one go.'],
+};
+
 const App = {
   tool: 'select', draft: null, hover: null, preview: null, liftType: 'chair4', foodType: 'hut', panelLift: null,
-  grading: false, holdAngle: false, bridging: true, gradeDeg: 13, manualPylons: false, edit: null, planMode: false, pylonFocus: true,
+  manualPylons: false, edit: null, planMode: false, pylonFocus: true,
+  lay: { diff: 0, width: RUN_WIDTH, find: true, shape: true, bridge: true },      // how the next run is laid
 
   init() {
     this.bindImport();
@@ -387,7 +399,12 @@ const App = {
       const N = 5000, pos = new Float32Array(N * 3);
       for (let i = 0; i < N; i++) { pos[3 * i] = (Math.random() - 0.5) * 800; pos[3 * i + 1] = (Math.random() - 0.5) * 500; pos[3 * i + 2] = (Math.random() - 0.5) * 800; }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      this.snowfall = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, transparent: true, opacity: 0.85, depthWrite: false }));
+      const m = new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, transparent: true, opacity: 0.85, depthWrite: false });
+      m.onBeforeCompile = (sh) => {                    // soft round flakes, and none big as a plate right before the eye
+        sh.vertexShader = sh.vertexShader.replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n  gl_PointSize = min(gl_PointSize, 9.0);');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));');
+      };
+      this.snowfall = new THREE.Points(g, m);
       this.snowfall.frustumCulled = false; this.snowfall.renderOrder = 5; this.snowfall.visible = false; scene.add(this.snowfall);
     }
     this.hemi = new THREE.HemisphereLight(0xe6f1ff, 0x7d828c, 0.7);
@@ -458,6 +475,7 @@ const App = {
     this.bindPylonPanel();
     this.bindProfile();
     this.bindRunOptions();
+    this.bindRunPanel();
     this.refreshPlans();
     let contours = false;
     try { contours = localStorage.getItem('skiresort.contours') === '1'; } catch { /* ignore */ }
@@ -505,6 +523,9 @@ const App = {
         this.stroke = { bend: this.bendGrab }; this.controls.enabled = false; this.updateHover();
       } else if (e.button === 0 && this.tool === 'pylons' && this.edit && this.edit.hover != null) {
         this.edit.sel = this.edit.hover; this.stroke = { pylon: this.edit.hover }; this.controls.enabled = false; this.drawPylonOverlay();
+      } else if (e.button === 0 && this.tool === 'run' && this.draft.done) {
+        const k = this.grabRun();
+        if (k != null) { this.stroke = { handle: k }; this.controls.enabled = false; }
       } else if (e.button === 0 && (this.tool === 'run' || this.tool === 'cut') && this.hover) {
         this.stroke = { cut: 0, last: null }; this.controls.enabled = false;
       } else if (e.button === 0 && this.tool === 'flatten' && this.hover && this.flatMode !== 'track') {
@@ -522,7 +543,8 @@ const App = {
     });
     addEventListener('pointerup', (e) => {
       if (!down) return;
-      const click = down.b === 0 && e.button === 0 && !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6;
+      const still = !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6, click = down.b === 0 && e.button === 0 && still;
+      if (down.b === 2 && still && this.tool === 'run' && this.draft.done) this.dropHandle();
       if (this.stroke) { this.controls.enabled = true; if (down.moved) this.strokeEnd(); else this.click(); this.stroke = null; }
       else if (click) this.click();
       down = null;
@@ -575,7 +597,6 @@ const App = {
     for (const b of document.querySelectorAll('#rep-days button')) b.onclick = () => { this.repDay = b.dataset.day; this.refreshRep(); };
     $('#plans-close').onclick = () => { $('#plans-panel').hidden = true; };
     $('#plans-build-all').onclick = () => this.buildAllPlans();
-    $('#grade-it').onclick = () => { this.grading = true; this.syncRunOptions(); };
 
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
@@ -595,9 +616,9 @@ const App = {
       else if (e.key === '[' || e.key === ']') {
         this.setBrush(e.key === ']' ? 1 : -1);
       }
-      else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l, fn = this.moving && this.moving.node; this.setTool('select'); if (l) this.openLiftPanel(l); else if (fn) this.openFoodPanel(fn); } else if (this.tool === 'station') { this.stationLift = null; this.bend = null; this.liftLine.visible = false; this.setTool('select'); } else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
+      else if (e.key === 'Escape') { if (this.tool === 'move') { const l = this.moving && this.moving.l, fn = this.moving && this.moving.node; this.setTool('select'); if (l) this.openLiftPanel(l); else if (fn) this.openFoodPanel(fn); } else if (this.tool === 'station') { this.stationLift = null; this.bend = null; this.liftLine.visible = false; this.setTool('select'); } else if (this.tool === 'run') this.dropRun(); else this.setTool(this.tool === 'select' ? 'select' : this.tool); }
       else if (e.key === 'Enter') this.finishRun();
-      else if (e.key === 'Backspace' && this.draft && this.draft.pts) { this.draft.pts.pop(); this.updateHover(); e.preventDefault(); }
+      else if (e.key === 'Backspace' && this.tool === 'run') { this.undoRun(); e.preventDefault(); }
       else if (e.key === 'h' || e.key === 'H') this.toggleContours();
       else if (e.key === 'r' || e.key === 'R') this.toggleRelief();
       else if (e.key === ' ') { this.setSpeed(Game.paused ? Game.speed : 0); e.preventDefault(); }
@@ -619,9 +640,11 @@ const App = {
     if (this.edit && t !== 'pylons') this.cancelPylons();
     if (this.moving && t !== 'move') this.endMove();
     if (t !== 'lift' && this.liftLine) this.liftLine.visible = false;   // the station tool draws its own preview
+    this.clearRun();
     this.tool = t;
     this.trackPick = null;
-    this.draft = t === 'lift' ? { a: null } : t === 'run' ? { pts: [] } : null;
+    this.draft = t === 'lift' ? { a: null } : t === 'run' ? this.newDraft() : null;
+    if (t !== 'select') this.closeRunPanel();
     $('#lift-types').hidden = t !== 'lift';
     $('#food-types').hidden = t !== 'food';
     if (t === 'food') this.buildFoodPicker();
@@ -632,11 +655,12 @@ const App = {
     $('#profile-dock').hidden = t !== 'pylons';
     for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === t);
     const drawing = t === 'run' || t === 'cut';
-    Terrain.showSlopeMap(t === 'run');
+    Terrain.showSlopeMap(t === 'run' ? this.lay.diff : null);
     this.controls.mouseButtons.RIGHT = drawing ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
     $('#slope-legend').hidden = t !== 'run';
     this.clearPreview();
-    this.clearEarthPreview();
+    this.showGround(null);
+    if (t === 'run') this.syncRunOptions();
     this.updateHover();
   },
 
@@ -678,7 +702,7 @@ const App = {
   updateHover() {
     if (!this.camera) return;
     const hit = this.pickTerrain();
-    const building = this.tool === 'lift' || this.tool === 'run';
+    const building = this.tool === 'lift' || (this.tool === 'run' && !this.draft.done);
     this.hover = null; this.snapRing.visible = false; this.joinRing.visible = false; this.cursor.visible = !!hit;
     $('#tooltip').hidden = true;
     if (hit) {
@@ -758,7 +782,7 @@ const App = {
         (this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : '');
     } else {
       tt.innerHTML = `<b style="color:${e.diff === 2 ? '#fff' : DIFF[e.diff].css}">${e.name} · ${DIFF[e.diff].name}</b><br>
-        ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%`;
+        ${(e.len / 1000).toFixed(2)} km · drop ${fmt(e.drop)} m<br>steepest ${Math.round(e.maxG * 100)}%${this.tool === 'select' ? '<br><span class="dim">Click for options</span>' : ''}`;
     }
     if (e.planned) tt.innerHTML += `<br><span class="plan-tag">📐 plan · about ${money(Net.planCost(e).total)} to build</span>`;
     if (this.tool === 'bulldoze') tt.innerHTML += e.planned ? '<br><span class="neg">Click to delete this plan</span>' : `<br><span class="neg">Click to remove · refund ${money((e.kind === 'lift' ? Net.lineInfo(e).cost : e.cost) / 2)}</span>`;
@@ -767,9 +791,7 @@ const App = {
   },
 
   clearPreview() {
-    if (this.preview) { this.scene.remove(this.preview); this.preview.geometry.dispose(); this.preview.material.dispose(); this.preview = null; }
     if (this.liftLine) this.liftLine.visible = false;
-    if (this.steepLabel) this.steepLabel.show(false);
   },
 
   updatePreview() {
@@ -778,19 +800,18 @@ const App = {
     let hint = '';
     const at = h ? `<span class="dim">${Math.round(Terrain.elev(h.y))} m · slope ${Math.round(Terrain.slope(h.x, h.z) * 100)}%</span>` : '';
     $('#finish-run').hidden = true;
-    $('#grade-it').hidden = true;
-    if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift or a restaurant for its options.';
+    if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift, a run or a restaurant for its options.';
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
     else if (t === 'flatten' && this.flatMode === 'track') {
       // pick the drag lift under the pointer and show what grading its track takes
       const e = h && Net.edgeNear(h.x, h.z), l = e && e.kind === 'lift' && e.T.kind === 'surface' ? Net.head(e) : null;
       if (l !== this.trackPick) {
-        this.trackPick = l; this.clearEarthPreview(false);
+        this.trackPick = l; this.showGround(null);
         this.trackPlan = l ? Net.gradeTrackPlan(l) : null;
         if (this.trackPlan && this.trackPlan.ops.length) {
           const m = new Map();
           for (const op of this.trackPlan.ops) { const ew = Terrain.computeEarthwork(op); ew.ks.forEach((k, n) => m.set(k, (m.get(k) || 0) + ew.dhs[n])); }
-          this.earthMesh = Terrain.earthOverlay(m); this.scene.add(this.earthMesh);
+          this.showGround(m);
         }
       }
       const tp = this.trackPlan, w = l && Net.lineInfo(l);
@@ -800,9 +821,9 @@ const App = {
     }
     else if (t === 'flatten') {
       const fs = this.stroke && this.stroke.flat, fp = this.flatPlan;
-      const doing = this.flatMode === 'smooth' ? '<b>Smoothing</b>' : this.flatMode === 'slope' && fp ? `Even slope <b>${fmt(Terrain.elev(fs.y))} → ${fmt(Terrain.elev(fp.op.pts[fp.op.pts.length - 1].y))} m</b>` : fs ? `Levelling to <b>${fmt(Terrain.elev(fs.y))} m</b>` : '';
-      hint = fs && fp ? (fp.ok ? `${doing} · cut ${fmt(fp.ew.cut)} m³ · fill ${fmt(fp.ew.fill)} m³${fp.trees ? ` · ${fp.trees} trees` : ''} · <b>${money(fp.cost)}</b> · release to build` : `<span class="neg">${fp.msg}</span>`)
-        : `<b>${{ level: 'Level', slope: 'Even slope', smooth: 'Smooth' }[this.flatMode]}</b>: ${{ level: 'drag to level the ground to the height where you start, or click to level one spot', slope: 'drag from one end of the track to the other to grade one even ramp', smooth: 'drag or click over bumps to smooth them' }[this.flatMode]}${h ? ` (here ${fmt(Terrain.elev(Terrain.height(h.x, h.z)))} m)` : ''}. ` +
+      const doing = this.flatMode === 'smooth' ? '<b>Smoothing</b>' : this.flatMode === 'back' ? '<b>Putting the mountain back</b>' : this.flatMode === 'raise' || this.flatMode === 'lower' ? `<b>${this.flatMode === 'raise' ? 'Raising' : 'Lowering'}</b> by ${this.flatBy} m` : this.flatMode === 'slope' && fp ? `Even slope <b>${fmt(Terrain.elev(fs.y))} → ${fmt(Terrain.elev(fp.op.pts[fp.op.pts.length - 1].y))} m</b>` : fs ? `Levelling to <b>${fmt(Terrain.elev(fs.y))} m</b>` : '';
+      hint = fs && fp ? (fp.ok ? `${doing}${fp.ew.cut >= 1 ? ` · ${fmt(fp.ew.cut)} m³ dug away` : ''}${fp.ew.fill >= 1 ? ` · ${fmt(fp.ew.fill)} m³ filled up` : ''}${fp.trees ? ` · ${fp.trees} ${fp.trees > 1 ? 'trees' : 'tree'}` : ''} · <b>${money(fp.cost)}</b> · release to build` : `<span class="neg">${fp.msg}</span>`)
+        : `<b>${FLAT[this.flatMode][0]}</b>: ${FLAT[this.flatMode][1]} · ` +
           `Brush ${this.brush} m, <span class="dim">[ ] to resize</span> · earthworks €${EARTH_COST.toFixed(2)}/m³, trees ${money(TREE_COST)}${at ? ` · ${at}` : ''}`;
     }
     else if (t === 'food') {
@@ -878,34 +899,11 @@ const App = {
           (plan.ok ? ' — click to build' : ` — <span class="neg">${plan.msg}</span>`) + ' · Esc to cancel';
       }
     } else if (t === 'run') {
-      const pts = h ? (this.holdAngle && d.pts.length ? this.heldPath(d.pts, h) : [...d.pts, h]) : d.pts;
-      if (!d.pts.length) hint = h && h.junction
-        ? `Start here to <b>branch off ${h.junction.run.name}</b>. Skiers can choose either way at the junction.`
-        : 'Drag from a lift top, or from the middle of a piste to branch off, down the slope. The map shows the steepness. <span class="dim">Right-drag to rotate.</span>';
-      else if (pts.length >= 2) {
-        const plan = Net.runPlan(pts, this.planMode, this.grade(), this.bridging);
-        if (plan.dense) {
-          this.preview = makeRibbon(plan.dense, null, 0.7, plan.gradeDeg ? GRADE_HALF * 2 : RUN_WIDTH, plan.colors, !!plan.gradeDeg);
-          if (plan.gradeDeg) { this.preview.material.depthTest = false; this.preview.renderOrder = 9; }
-          this.scene.add(this.preview);
-          const sp = plan.dense[plan.steepAt];
-          Object.assign(this.steepPos, { x: sp.x, y: sp.y + 30, z: sp.z });
-          this.steepLabel.set(`steepest ${Math.round(plan.maxG * 100)}%`); this.steepLabel.show(plan.maxG > 0.05);
-          hint = `<b style="color:${DIFF[plan.diff].css === '#18181c' ? '#fff' : DIFF[plan.diff].css}">${DIFF[plan.diff].name}</b> · ${(plan.len / 1000).toFixed(2)} km · drop ${fmt(plan.drop)} m · steepest ${Math.round(plan.maxG * 100)}% · <b>${money(plan.cost)}</b>` +
-            (plan.trees ? ` <span class="dim">(incl. ${plan.trees} trees)</span>` : '') +
-            (plan.gradeDeg ? `<br>Grading to ≤ ${plan.gradeDeg}°: ${fmt(plan.volume)} m³ of cut and fill · ${money(plan.earthCost)}` : '') +
-            (plan.bridges && plan.bridges.length ? `<br>🌉 ${plan.bridges.length > 1 ? `${plan.bridges.length} bridges` : 'Bridge'}: ${plan.bridges.map((m) => `${Math.round(m)} m`).join(' + ')} · ${money(plan.bridgeCost)}` : '') +
-            this.gradingNeeds(plan) +
-            (this.holdAngle && pts[pts.length - 2] && pts[pts.length - 2].fallAngle ? `<br><span class="dim">Holding ${this.gradeDeg}° by heading ${Math.round(pts[pts.length - 2].fallAngle)}° off the fall line</span>` : '') +
-            (plan.ok ? '' : ` — <span class="neg">${plan.msg}</span>`) +
-            (h && h.junction ? `<br><b class="join">Release or click to join ${h.junction.run.name} here</b> (shortcut / merge)` : '') +
-            '<br><span class="dim">Keep dragging or clicking · end on a lift, a lodge or another piste to finish, or press Enter · Backspace undo · Esc cancel</span>';
-        }
-        $('#finish-run').hidden = d.pts.length < 2;
-        if (plan.gradeDeg && plan.dense && plan.path && plan.len) this.queueEarthPreview(plan.dense);
-        else this.clearEarthPreview();
-      }
-    } else this.clearEarthPreview();
+      this.queueRun();
+      hint = this.runHint(h);
+      $('#finish-run').hidden = d.pts.length < 2 || d.done;
+    }
+    if (t !== 'run' && t !== 'flatten') this.showGround(null);
     if (this.planMode && (t === 'lift' || t === 'run')) hint = '<b class="plan-tag">📐 PLANNING</b> nothing is paid until you build it from the Plans panel · ' + hint;
     $('#hint').innerHTML = hint + (at ? ' ' + at : '');
   },
@@ -922,6 +920,7 @@ const App = {
     UI.ask(e.planned ? `Delete the plan for ${what}?` : `Remove ${what}?`, body, e.planned ? 'Delete plan' : 'Remove', () => {
       if (!(lift ? Net.lifts : Net.runs).includes(e)) return;           // already gone
       if (e === this.panelLift) this.closeLiftPanel();
+      if (e === this.panelRun) this.closeRunPanel();
       Net.remove(e); UI.toast(e.planned ? `Deleted the plan for ${e.name}` : `Removed ${e.name}. Refund ${money((lift ? w.cost : e.cost) / 2)}`);
       Save.write(); this.refreshPlans(); this.updateHover();
     });
@@ -939,7 +938,7 @@ const App = {
       if (!l) return UI.toast('Point at a T-bar or Poma');
       const r = Net.gradeTrack(l);
       if (!r.ok) return UI.toast(r.msg);
-      this.trackPick = null; this.clearEarthPreview();
+      this.trackPick = null; this.showGround(null);
       UI.toast(`Graded ${l.name}'s track: ${fmt(r.volume)} m³ of earthworks for ${money(r.cost)}${r.raised.length ? '; some pylons were raised to keep the rope clear' : ''}${r.issues.length ? `. Still failing: ${r.issues[0]}` : '. It passes.'}`);
       if (this.earthOn) this.refreshEarthworks();
       Save.write(); this.updateHover();
@@ -1004,10 +1003,12 @@ const App = {
       return;
     } else if (t === 'select') {
       const f = h && Net.foodNear(h.x, h.z);
+      this.closeRunPanel();
       if (f) { this.closeLiftPanel(); return this.openFoodPanel(f); }
       this.closeFoodPanel();
       const e = h && Net.edgeNear(h.x, h.z);
       if (e && e.kind === 'lift') this.openLiftPanel(e); else this.closeLiftPanel();
+      if (e && e.kind === 'run') this.openRunPanel(e);
     } else if (t === 'lift' && h) {
       if (!d.a) d.a = { ...h };
       else {
@@ -1025,75 +1026,266 @@ const App = {
       const n = Game.cutAt(h.x, h.z, this.brush);
       if (n) { UI.toast(`Felled ${n} trees for ${money(n * TREE_COST)}`); Save.write(); }
       else if (Terrain.treesNear([h], this.brush).length) UI.toast('Not enough money');
-    } else if (t === 'run' && h) {
-      const last = d.pts[d.pts.length - 1];
-      if (last && Math.hypot(last.x - h.x, last.z - h.z) < 15) return;
-      if (this.holdAngle && d.pts.length) { d.pts = this.heldPath(d.pts, h); }
-      else d.pts.push({ ...h });
-      const end = d.pts[d.pts.length - 1];
-      if (d.pts.length >= 2 && ((end.node && end.node !== d.pts[0].node) || end.junction)) return this.finishRun();
-    }
+    } else if (t === 'run' && h) this.clickRun(h);
     this.updateHover();
   },
 
-  grade() { return this.grading ? this.gradeDeg : null; },
-
-  // Tell the player when a run needs terraforming, and offer a one-click fix.
-  gradingNeeds(plan) {
-    if (plan.gradeDeg) return '';
-    const out = [], target = degToGrade(this.gradeDeg);
-    if (plan.cross > 0.3) out.push(`leans ${Math.round(gradeToDeg(plan.cross))}° sideways across the hill, which skiers dislike`);
-    if (plan.maxG > target) out.push(`is steeper than your ${this.gradeDeg}° angle (${Math.round(gradeToDeg(plan.maxG))}° at its worst)`);
-    if (!out.length) return '';
-    $('#grade-it').hidden = false;
-    $('#grade-it').textContent = `Terraform to ≤ ${this.gradeDeg}°`;
-    return `<br><span class="warn">⚠ Terraforming needed: this run ${out.join(' and ')}.</span>`;
+  // The ground as planned work would leave it, tinted where it is dug away (orange) or filled up (green); null = as it is.
+  showGround(changes, felled = []) {
+    const q = Terrain.showEarth(changes, felled), c = Terrain.cell;
+    if (q) Net.redrawRuns({ x0: q.i0 * c, x1: q.i1 * c, z0: q.j0 * c, z1: q.j1 * c });
+    if (this.earthMesh) { this.scene.remove(this.earthMesh); this.earthMesh.geometry.dispose(); this.earthMesh.material.dispose(); this.earthMesh = null; }
+    if (this.allEarth) this.allEarth.visible = !changes;
+    if (changes && changes.size) { this.earthMesh = Terrain.earthOverlay(changes); this.scene.add(this.earthMesh); }
   },
 
-  // live cut/fill overlay and price while dragging the Flatten brush
+  // ---------- laying a run ----------
+  // The draft: the points its curve runs through, `done` once it has an end (its points can be dragged then), and
+  // `edit`, the run it replaces. `plan` is what building it would come to, worked out again whenever it changes.
+  newDraft() { return { pts: [], undo: [], done: false, edit: null, leg: null, plan: null, rev: 0 }; },
+
+  // the points from the end of the line so far to `h`
+  legTo(h) {
+    const P = this.draft.pts, last = P[P.length - 1], before = P[P.length - 2];
+    if (!last || flatDist(last, h) < 12) return null;
+    if (!this.lay.find || (this.stroke && this.stroke.from != null)) return { pts: [{ ...h }], found: true };    // drawn by hand
+    const way = Piste.route({ x: last.x, z: last.z, dir: before && { x: last.x - before.x, z: last.z - before.z } }, h, degToGrade(RUN_DEG[this.lay.diff]), this.draft.edit);
+    if (!way) return { pts: [{ ...h }], found: false };
+    way[way.length - 1] = { ...h };
+    return { pts: way, found: true };
+  },
+  planRun(pts) {
+    const L = this.lay, d = this.draft;
+    return Net.runPlan(pts.map((p) => ({ ...p })), this.planMode && !d.edit || !!(d.edit && d.edit.planned), L.shape ? RUN_DEG[L.diff] : null, L.bridge, L.width, d.edit);
+  },
+  clickRun(h) {
+    const d = this.draft;
+    if (d.done) return;
+    if (!d.pts.length) { d.pts = [{ ...h }]; d.undo = [0]; d.rev++; return; }
+    const leg = this.legTo(h);
+    if (!leg) return;
+    if (!leg.found) return UI.toast(this.noWay());
+    d.undo.push(d.pts.length); d.pts = d.pts.concat(leg.pts); d.rev++;
+    this.endRun();
+  },
+  // a lift, a lodge or another piste ends the line
+  endRun() { const d = this.draft, end = d.pts[d.pts.length - 1]; if (d.pts.length > 1 && ((end.node && end.node !== d.pts[0].node) || end.junction)) d.done = true; },
+  noWay() { return `No ${DIFF[this.lay.diff].name.toLowerCase()} way down from there to here: it is uphill, too steep or blocked by cliffs. Click somewhere nearer, pick a steeper colour, or hold and drag to draw the line yourself.`; },
+  undoRun() {                                          // Backspace: the last click goes
+    const d = this.draft;
+    if (!d.undo.length) return;
+    d.done = false; d.pts.length = d.undo.pop(); d.rev++; this.updateHover();
+  },
+  dropRun() {                                          // Escape: the draft goes; a run being changed stays as it was
+    const r = this.draft.edit;
+    if (r) { this.setTool('select'); this.openRunPanel(r); } else this.setTool('run');
+  },
+  finishRun() {                                        // Enter: first the end of the line, then build it
+    const d = this.draft;
+    if (this.tool !== 'run' || d.pts.length < 2) return;
+    if (!d.done) { d.done = true; d.rev++; return this.updateHover(); }
+    const plan = this.planRun(d.pts), old = d.edit;
+    if (!plan.ok) return UI.toast(plan.msg);
+    this.clearRun();
+    if (old) {
+      Net.changeRun(old, plan);
+      UI.toast(old.planned ? `📐 Changed the plan for ${old.name}` : `Changed ${old.name} (${DIFF[old.diff].name}) for ${money(plan.cost)}`);
+    } else {
+      plan.planned = this.planMode;
+      const r = Net.buildRun(plan);
+      UI.toast(plan.planned ? `📐 Planned ${r.name} (${DIFF[r.diff].name}): about ${money(plan.cost)} when you build it` : `${r.name} (${DIFF[r.diff].name}) built for ${money(plan.cost)}`);
+    }
+    this.refreshPlans(); this.refreshEarthworks();
+    Save.write();
+    if (old) { this.setTool('select'); this.openRunPanel(old); } else this.setTool('run');
+  },
+  buildLabel() {
+    const { plan, edit } = this.draft, free = edit ? edit.planned : this.planMode;
+    return !plan || !plan.ok ? 'Can\'t be built like this' : `${edit ? 'Change it' : free ? 'Save the plan' : 'Build it'} · ${free ? 'about ' : ''}${money(plan.cost)}`;
+  },
+
+  // Changes are drawn at most every 25 ms, and only when something is different.
+  queueRun() {
+    const key = () => { const d = this.draft, h = d.done || !d.pts.length ? null : this.hover; return [d.rev, d.done, h && [Math.round(h.x / 3), Math.round(h.z / 3), h.node && h.node.id, !!h.junction], ...Object.values(this.lay), this.planMode, Net.version, Terrain.version].join(); };
+    if (this.runTimer || key() === this.runKey) return;
+    this.runTimer = setTimeout(() => { this.runTimer = null; if (this.tool === 'run') { this.runKey = key(); this.drawRun(); } }, 25);
+  },
+  drawRun() {
+    const d = this.draft, h = this.hover;
+    d.leg = !d.done && d.pts.length && h ? this.legTo(h) : null;
+    const pts = d.leg ? d.pts.concat(d.leg.pts) : d.pts, P = d.plan = pts.length > 1 ? this.planRun(pts) : null;
+    this.clearDraft();
+    if (P && P.dense) {
+      this.showGround(P.ew ? new Map(P.ew.ks.map((k, n) => [k, P.ew.dhs[n]])) : new Map(), P.felled || []);
+      const xs = P.dense.map((p) => p.x), zs = P.dense.map((p) => p.z);
+      const met = Net.fieldsNear({ x0: Math.min(...xs) - 40, x1: Math.max(...xs) + 40, z0: Math.min(...zs) - 40, z1: Math.max(...zs) + 40 }, d.edit);
+      this.preview = Piste.skin(P.dense, P.width, P.colors, met, 'draft'); this.scene.add(this.preview);
+      const sp = P.dense[P.steepAt];
+      Object.assign(this.steepPos, { x: sp.x, y: sp.y + 30, z: sp.z });
+      this.steepLabel.set(`steepest ${Math.round(P.maxG * 100)}%`); this.steepLabel.show(P.maxG > 0.05);
+    } else this.showGround(null);
+    if (d.done) {
+      this.handles = new THREE.Group();
+      d.pts.forEach((p, k) => { if (k && k < d.pts.length - 1) { const s = new THREE.Sprite(this.dotMat()); s.scale.setScalar(0.022); s.position.set(p.x, Terrain.facet(p.x, p.z).y + 2, p.z); s.renderOrder = 12; this.handles.add(s); } });
+      this.scene.add(this.handles);
+    }
+    this.runResult();
+    this.updatePreview();
+  },
+  dotMat() {
+    if (this._dot) return this._dot;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'); g.beginPath(); g.arc(32, 32, 24, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 9; g.strokeStyle = '#1b2430'; g.stroke();
+    return (this._dot = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), sizeAttenuation: false, depthTest: false }));
+  },
+  clearDraft() {
+    if (this.preview) { this.scene.remove(this.preview); this.preview.geometry.dispose(); this.preview = null; }
+    if (this.handles) { this.scene.remove(this.handles); this.handles = null; }
+    if (this.steepLabel) this.steepLabel.show(false);
+  },
+  clearRun() {
+    clearTimeout(this.runTimer); this.runTimer = null; this.runKey = null;
+    if (this.tool !== 'run') return;
+    this.clearDraft(); this.showGround(null);
+    if (this.draft && this.draft.edit) this.draft.edit.vis.visible = true;
+    $('#ro-result').hidden = true;
+  },
+
+  // the nearest of some places to the pointer on screen, if within `reach` pixels
+  pickPoint(list, reach) {
+    const v = new THREE.Vector3(); let best = -1, bd = reach;
+    if (this.mouse) list.forEach((p, i) => {
+      v.set(p.x, Terrain.facet(p.x, p.z).y + 2, p.z).project(this.camera);
+      const d = v.z > 1 ? Infinity : Math.hypot(((v.x + 1) / 2) * innerWidth - this.mouse.x, ((1 - v.y) / 2) * innerHeight - this.mouse.y);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return best;
+  },
+  // press on a point of the finished line to move it, or on the line between two for a new one; null = neither
+  grabRun() {
+    const d = this.draft, P = d.pts, k = this.pickPoint(P, 16);
+    if (k > 0 && k < P.length - 1) return k;
+    const D = d.plan && d.plan.dense, i = D ? this.pickPoint(D, 14) : -1;
+    if (i < 1 || i > D.length - 2) return null;
+    let q = 0; for (let c = 0; q < P.length - 2; q++) { c += Math.max(1, Math.ceil(flatDist(P[q], P[q + 1]) / 8)); if (i <= c) break; }    // smoothLine's steps
+    P.splice(q + 1, 0, { x: D[i].x, z: D[i].z }); d.rev++;
+    return q + 1;
+  },
+  dropHandle() {
+    const d = this.draft, k = this.pickPoint(d.pts, 16);
+    if (k > 0 && k < d.pts.length - 1) { d.pts.splice(k, 1); d.rev++; this.updateHover(); }
+  },
+
+  runHint(h) {
+    const d = this.draft, P = d.plan;
+    if (!d.pts.length) return h && h.junction ? `Click to <b>branch off ${h.junction.run.name}</b> here` : '<b>Click where the piste starts</b>: the top of a lift, or any piste to branch off it.';
+    const what = P && P.dense ? ` · <b>${DIFF[P.diff].name}</b>, ${fmt(P.len)} m, <b>${money(P.cost)}</b>` : '', no = P && P.msg ? ` <span class="neg">${P.msg}</span>` : '';
+    if (d.done) return `<b>Drag a white point</b> to change the line, or the line itself to add one. Right-click removes a point.${no}`;
+    if (d.leg && !d.leg.found) return `<span class="neg">${this.noWay()}</span>`;
+    return `<b>${h && h.node ? 'Click to end it here' : h && h.junction ? `Click to join ${h.junction.run.name} here` : 'Click where it should go'}</b>${h && (h.node || h.junction) ? '' : ': the bottom of a lift, a lodge or another piste ends it. Or hold and drag to draw it by hand'}${what}${no}`;
+  },
+  // what the line comes to, beside its profile
+  runResult() {
+    const P = this.draft.plan, on = !!(P && P.dense), row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
+    $('#ro-result').hidden = !on;
+    if (!on) return;
+    this.profile($('#ro-profile'), P.dense, P.was || P.dense.map((p) => Terrain.height(p.x, p.z)));
+    const lean = !P.gradeDeg && P.cross > 0.3 ? `<p class="small warn">⚠ It leans ${Math.round(P.cross * 100)}% sideways across the hill, which skiers dislike. “Shape the ground” evens it out.</p>` : '';
+    $('#ro-stats').innerHTML = row('Colour', `${DIFF[P.diff].name}, up to ${Math.round(P.maxG * 100)}% steep`) + row('Length / drop', `${fmt(P.len)} m / ${fmt(P.drop)} m`) +
+      (P.volume >= 1 ? row('Digging', `${fmt(P.volume)} m³ · ${money(P.earthCost)}`) : '') + (P.trees ? row('Trees to fell', `${P.trees} · ${money(P.trees * TREE_COST)}`) : '') +
+      (P.bridges && P.bridges.length ? row(P.bridges.length > 1 ? 'Bridges' : 'Bridge', `${P.bridges.map((m) => `${Math.round(m)} m`).join(' + ')} · ${money(P.bridgeCost)}`) : '') +
+      lean + (P.msg ? `<p class="small danger">${P.msg}</p>` : '');
+    $('#ro-build').textContent = this.draft.done ? this.buildLabel() : 'End it here'; $('#ro-build').disabled = this.draft.done && !P.ok;
+    $('#ro-clear').textContent = this.draft.edit ? 'Leave it as it was' : 'Start again';
+  },
+
+  // A run seen from the side: the hill (`was`: its heights), the piste in the colours of its steepness, and what is
+  // dug away or filled up between them. Pointing at it reads it out and shows the place on the mountain.
+  profile(box, dense, was) {
+    const W = 272, H = 92, top = 14, bottom = 78, s = [0];
+    for (let i = 1; i < dense.length; i++) s.push(s[i - 1] + flatDist(dense[i - 1], dense[i]));
+    const L = s[s.length - 1] || 1, ys = dense.map((p) => p.y).concat(was), lo = Math.min(...ys), hi = Math.max(...ys, lo + 20);
+    const X = (i) => (s[i] / L) * W, Y = (y) => bottom - ((y - lo) / (hi - lo)) * (bottom - top), n = dense.length, at = (i, y) => `${X(i).toFixed(1)},${Y(y).toFixed(1)}`;
+    const all = dense.map((_, i) => i), hill = all.map((i) => at(i, was[i])).join(' ');
+    const between = (f) => `${all.map((i) => at(i, f(was[i], dense[i].y))).join(' ')} ${[...all].reverse().map((i) => at(i, dense[i].y)).join(' ')}`;
+    const steep = (i) => { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3); return (dense[a].y - dense[b].y) / (s[b] - s[a] || 1); };
+    const lines = [];
+    for (let i = 1; i < n; i++) { const c = '#' + GRADE_COLORS[gradeClass(steep(i))].toString(16).padStart(6, '0'), l = lines[lines.length - 1]; if (l && l.c === c) l.p += ' ' + at(i, dense[i].y); else lines.push({ c, p: at(i - 1, dense[i - 1].y) + ' ' + at(i, dense[i].y) }); }
+    const dug = dense.some((p, i) => !p.deck && Math.abs(was[i] - p.y) > 1), m = (v) => `${fmt(Terrain.elev(v))} m`;
+    const rest = `<span>${dug ? '<i class="key" style="background:#d9772b;margin-left:0"></i>dug away<i class="key" style="background:#2a9d8f"></i>filled up' : 'Seen from the side'}</span><span>${fmt(L)} m</span>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Profile of the piste from ${m(dense[0].y)} down to ${m(dense[n - 1].y)} over ${fmt(L)} m">
+      <polygon points="0,${H} ${hill} ${W},${H}" fill="#e9eef4"/>
+      <polygon points="${between(Math.max)}" fill="#d9772b" fill-opacity="0.5"/><polygon points="${between(Math.min)}" fill="#2a9d8f" fill-opacity="0.5"/>
+      <polyline points="${hill}" fill="none" stroke="#9aa6b2" stroke-width="1"/>
+      ${lines.map((l) => `<polyline points="${l.p}" fill="none" stroke="${l.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+      <text x="0" y="9">${m(dense[0].y)}</text><text x="${W}" y="${H - 3}" text-anchor="end">${m(dense[n - 1].y)}</text>
+      <line class="here" y1="${top}" y2="${bottom}" stroke="#5b6673" visibility="hidden"/></svg><div class="read">${rest}</div>`;
+    const svg = box.querySelector('svg'), here = box.querySelector('.here'), read = box.querySelector('.read');
+    svg.onpointermove = (e) => {
+      const r = svg.getBoundingClientRect(), to = clamp((e.clientX - r.left) / r.width, 0, 1) * L; let i = s.findIndex((v) => v >= to); if (i < 0) i = n - 1;
+      const p = dense[i], d = p.y - was[i];
+      here.setAttribute('x1', X(i)); here.setAttribute('x2', X(i)); here.setAttribute('visibility', 'visible');
+      read.innerHTML = `<span><b>${Math.round(steep(i) * 100)}%</b> steep at ${m(p.y)}</span><span>${p.deck ? 'bridge' : Math.abs(d) > 0.5 ? `${Math.abs(d).toFixed(1)} m ${d < 0 ? 'dug away' : 'filled up'}` : `after ${fmt(s[i])} m`}</span>`;
+      this.cursor.visible = true; this.cursor.position.set(p.x, p.y + 3, p.z);
+    };
+    svg.onpointerleave = () => { here.setAttribute('visibility', 'hidden'); read.innerHTML = rest; };
+  },
+
+  // ---------- a run's panel ----------
+  bindRunPanel() {
+    $('#rp-close').onclick = () => this.closeRunPanel();
+    $('#rp-edit').onclick = () => this.editRun(this.panelRun);
+    $('#rp-remove').onclick = () => this.askRemove(this.panelRun);
+  },
+  openRunPanel(r) {
+    this.closeLiftPanel(); this.closeFoodPanel();
+    this.panelRun = r; $('#run-panel').hidden = false;
+    this.profile($('#rp-profile'), r.dense, r.dense.map((p) => p.y));
+    this.refreshRunPanel();
+  },
+  closeRunPanel() { this.panelRun = null; $('#run-panel').hidden = true; },
+  refreshRunPanel() {
+    const r = this.panelRun, row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
+    if (!Net.runs.includes(r)) return this.closeRunPanel();                     // removed, split or joined up meanwhile
+    const on = Game.skiers.filter((s) => s.edge === r).length, crowd = Game.runCrowd(r);
+    $('#rp-name').innerHTML = `${r.name} · ${DIFF[r.diff].name}${r.planned ? ' · 📐 planned' : ''}`;
+    $('#rp-stats').innerHTML = row('Length / drop', `${fmt(r.len)} m / ${fmt(r.a.y - r.b.y)} m`) + row('Steepest', `${Math.round(r.maxG * 100)}%`) + row('Width', `${r.width} m`) +
+      (r.cross > 0.3 ? row('Leans sideways', `<span class="neg">${Math.round(r.cross * 100)}%, skiers dislike it</span>`) : '') +
+      (r.planned ? row('To build it', `about ${money(Net.planCost(r).total)}`) : row('Skiers on it', `${on}${crowd > 6 ? ' <span class="neg">· crowded, make it wider</span>' : ''}`));
+    $('#rp-remove').textContent = r.planned ? 'Delete this plan' : `Remove · ${money(r.cost / 2)} back`;
+  },
+  // lay a finished run anew: the same tool, starting from the line it has
+  editRun(r) {
+    const line = Piste.tidy(r.dense.map((p) => ({ x: p.x, z: p.z }))), d = this.newDraft();
+    line[0] = { x: r.a.x, z: r.a.z, node: r.a }; line[line.length - 1] = { x: r.b.x, z: r.b.z, node: r.b };
+    Object.assign(this.lay, { diff: r.gradeDeg ? RUN_DEG.findIndex((g, k) => r.gradeDeg <= g + 1 || k === 2) : r.diff, width: r.width });
+    this.setTool('run');
+    Object.assign(d, { pts: line, done: true, edit: r }); this.draft = d; r.vis.visible = false;
+    this.syncRunOptions();
+  },
+
+  // live cut/fill overlay and price while dragging the Terraform brush
   queueFlatPreview() {
     clearTimeout(this.flatTimer);
     this.flatTimer = setTimeout(() => {
       const st = this.stroke && this.stroke.flat;
       if (!st) return;
-      this.flatPlan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, this.flatMode));
-      this.clearEarthPreview(false);
+      this.flatPlan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, this.flatMode, this.flatBy));
       const ew = this.flatPlan.ew;
-      this.earthMesh = Terrain.earthOverlay(new Map(ew.ks.map((k, n) => [k, ew.dhs[n]])));
-      this.scene.add(this.earthMesh);
+      this.showGround(new Map(ew.ks.map((k, n) => [k, ew.dhs[n]])));
       this.updatePreview();
     }, 60);
   },
   applyFlatten(st) {
     clearTimeout(this.flatTimer);
     const mode = st.pts.length > 1 ? this.flatMode : this.flatMode === 'slope' ? 'level' : this.flatMode;
-    const plan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, mode));
-    this.flatPlan = null; this.clearEarthPreview();
+    const plan = Net.flattenPlan(Net.flattenOp(st.pts, st.y, this.brush, mode, this.flatBy));
+    this.flatPlan = null; this.showGround(null);
     if (!plan.ok) { UI.toast(plan.msg); this.updateHover(); return; }
     Net.flatten(plan);
-    const what = mode === 'smooth' ? 'Smoothed the ground' : mode === 'slope' ? `Graded an even slope from ${fmt(Terrain.elev(st.y))} m to ${fmt(Terrain.elev(plan.op.pts[plan.op.pts.length - 1].y))} m` : `Levelled the ground to ${fmt(Terrain.elev(st.y))} m`;
+    const what = mode === 'smooth' ? 'Smoothed the ground' : mode === 'back' ? 'Put the mountain back' : mode === 'raise' || mode === 'lower' ? `${mode === 'raise' ? 'Raised' : 'Lowered'} the ground by up to ${this.flatBy} m` : mode === 'slope' ? `Graded an even slope from ${fmt(Terrain.elev(st.y))} m to ${fmt(Terrain.elev(plan.op.pts[plan.op.pts.length - 1].y))} m` : `Levelled the ground to ${fmt(Terrain.elev(st.y))} m`;
     UI.toast(`${what}: ${fmt(plan.volume)} m³ of earthworks${plan.trees ? ` and ${plan.trees} trees` : ''} for ${money(plan.cost)}`);
     Save.write(); this.updateHover();
-  },
-
-  queueEarthPreview(dense) {
-    clearTimeout(this.earthTimer);
-    this.earthTimer = setTimeout(() => {
-      const ew = runEarthwork(dense);
-      const changes = new Map(ew.ks.map((k, n) => [k, ew.dhs[n]]));
-      this.clearEarthPreview(false);
-      this.earthMesh = Terrain.earthOverlay(changes);
-      this.scene.add(this.earthMesh);
-      $('#earth-info').innerHTML = ew.ks.length
-        ? `<span class="cut">■</span> cut ${fmt(ew.cut)} m³ (up to ${ew.maxCut.toFixed(1)} m deep) · <span class="fill">■</span> fill ${fmt(ew.fill)} m³ (up to ${ew.maxFill.toFixed(1)} m high)`
-        : 'No earthworks needed. The ground is already within the angle.';
-      $('#earth-info').hidden = false;
-    }, 90);
-  },
-  clearEarthPreview(cancel = true) {
-    if (cancel) clearTimeout(this.earthTimer);
-    if (this.earthMesh) { this.scene.remove(this.earthMesh); this.earthMesh.geometry.dispose(); this.earthMesh.material.dispose(); this.earthMesh = null; }
-    if (cancel) $('#earth-info').hidden = true;
   },
 
   toggleEarthworks(on = !this.earthOn) {
@@ -1105,8 +1297,8 @@ const App = {
     if (this.allEarth) { this.scene.remove(this.allEarth); this.allEarth.geometry.dispose(); this.allEarth.material.dispose(); this.allEarth = null; }
     if (!this.earthOn) return;
     const changes = Terrain.earthworksSoFar();
-    if (!changes.size) { UI.toast('No terraforming yet. Turn on "Terraform this run" in the Ski run tool.'); return; }
-    this.allEarth = Terrain.earthOverlay(changes, 0.8);
+    if (!changes.size) { UI.toast('Nothing dug or filled yet.'); return; }
+    this.allEarth = Terrain.earthOverlay(changes);
     this.scene.add(this.allEarth);
   },
 
@@ -1123,62 +1315,45 @@ const App = {
     try { localStorage.setItem('skiresort.contours', on ? '1' : '0'); } catch { /* ignore */ }
   },
 
-  // Extend the run from its last point toward `h`, traversing the hill at the held angle.
-  // Snaps onto a lift/lodge when the traverse arrives next to it. `partial` = mid-drag (no snapping).
-  heldPath(pts, h, partial = false) {
-    const out = pts.slice(), G = degToGrade(this.gradeDeg);
-    let cur = out[out.length - 1];
-    for (let k = 0; k < 120; k++) {
-      if (Math.hypot(h.x - cur.x, h.z - cur.z) < 30) break;
-      const n = traverseStep(cur, h, G, cur.dx != null ? cur : null);
-      if (!n || !Terrain.inside(n.x, n.z)) break;
-      out.push(n); cur = n;
-    }
-    if (!partial && (h.node || h.junction) && Math.hypot(h.x - cur.x, h.z - cur.z) < 90) {
-      if (Math.hypot(h.x - cur.x, h.z - cur.z) < 15) out.pop();
-      out.push({ ...h });
-    }
-    return out;
-  },
-
   bindFlatOptions() {
-    const notes = {
-      level: 'Drag to level the ground to the height where you start (or click one spot). For station platforms and flat tracks.',
-      slope: 'Drag along a line: the ground becomes one even ramp from the height where you start to the height where you let go. Use it on a surface lift\'s track.',
-      smooth: 'Drag over bumps and steps: they are shaved off and filled in, and the hill keeps its overall slope. Go over it again to smooth more.',
-      track: 'Point at a T-bar or Poma and click: its whole riders\' track is graded in one go, level side to side and without bumps, along a strip just wide enough for it.',
-    };
     const sync = () => {
       for (const b of document.querySelectorAll('[data-flat]')) b.classList.toggle('active', b.dataset.flat === this.flatMode);
-      $('#flat-note').textContent = notes[this.flatMode];
-      $('#flat-size-row').hidden = this.flatMode === 'track';
-      this.trackPick = null; this.clearEarthPreview();
+      $('#flat-note').textContent = FLAT[this.flatMode][2];
+      $('#flat-size-row').hidden = this.flatMode === 'track'; $('#flat-by-row').hidden = this.flatMode !== 'raise' && this.flatMode !== 'lower';
+      $('#flat-by').value = this.flatBy; $('#flat-by-v').textContent = `${this.flatBy} m`;
+      this.trackPick = null; this.showGround(null);
       this.updateHover();
     };
     $('#flat-size').oninput = (e) => this.setBrush(0, +e.target.value);
     this.setBrush(0, this.BRUSHES.indexOf(this.brush) >= 0 ? this.BRUSHES.indexOf(this.brush) : 7);
-    this.flatMode = 'level';
+    this.flatMode = 'level'; this.flatBy = 4;
+    $('#flat-by').oninput = (e) => { this.flatBy = +e.target.value; sync(); };
     for (const b of document.querySelectorAll('[data-flat]')) b.onclick = () => { this.flatMode = b.dataset.flat; sync(); };
     sync();
   },
 
   bindRunOptions() {
+    const about = ['Never steeper than 23%. Everybody can ski it, beginners nothing else.', 'Never steeper than 36%. For intermediates and better.', 'Up to 60% steep, for experts only. The most direct way down.'];
     const sync = this.syncRunOptions = () => {
-      const g = degToGrade(this.gradeDeg), cls = g <= 0.25 ? 0 : g <= 0.4 ? 1 : 2;
-      $('#ro-grade').checked = this.grading;
-      $('#ro-hold').checked = this.holdAngle;
-      $('#ro-bridge').checked = this.bridging;
-      $('#ro-deg').value = this.gradeDeg;
-      $('#ro-deg').disabled = !this.grading && !this.holdAngle;
-      $('#ro-deg-v').innerHTML = `${this.gradeDeg}° · ${Math.round(g * 100)}% · <b class="diff-${cls}">${DIFF[cls].name}</b>`;
-      for (const b of document.querySelectorAll('[data-deg]')) b.classList.toggle('active', this.grading && +b.dataset.deg === this.gradeDeg);
+      const L = this.lay;
+      for (const b of document.querySelectorAll('[data-rdiff]')) b.classList.toggle('active', +b.dataset.rdiff === L.diff);
+      $('#ro-title').textContent = this.draft && this.draft.edit ? `Change ${this.draft.edit.name}` : 'New piste';
+      $('#ro-about').textContent = L.shape ? about[L.diff] : 'Follows the natural ground, as steep as that is.';
+      $('#ro-width').value = L.width; $('#ro-width-v').textContent = `${L.width} m`;
+      $('#ro-find').checked = L.find; $('#ro-grade').checked = L.shape; $('#ro-bridge').checked = L.bridge;
+      $('#sl-good').style.background = ['#9cc9f5', '#f7b3ad', '#a5a5ae'][L.diff]; $('#sl-text').textContent = `up to ${[25, 40, 60][L.diff]}%: easy to shape`;
+      if (this.tool === 'run') Terrain.showSlopeMap(L.diff);
       this.updateHover();
     };
-    $('#ro-grade').onchange = (e) => { this.grading = e.target.checked; sync(); };
-    $('#ro-bridge').onchange = (e) => { this.bridging = e.target.checked; sync(); };
-    $('#ro-hold').onchange = (e) => { this.holdAngle = e.target.checked; sync(); };
-    $('#ro-deg').oninput = (e) => { this.gradeDeg = +e.target.value; sync(); };
-    for (const b of document.querySelectorAll('[data-deg]')) b.onclick = () => { this.grading = this.holdAngle = true; this.gradeDeg = +b.dataset.deg; sync(); };
+    const set = (k, v) => { this.lay[k] = v; sync(); };
+    [$('#ro-width').min, $('#ro-width').max] = RUN_WIDTHS;
+    for (const b of document.querySelectorAll('[data-rdiff]')) b.onclick = () => set('diff', +b.dataset.rdiff);
+    $('#ro-width').oninput = (e) => set('width', +e.target.value);
+    $('#ro-find').onchange = (e) => set('find', e.target.checked);
+    $('#ro-grade').onchange = (e) => set('shape', e.target.checked);
+    $('#ro-bridge').onchange = (e) => set('bridge', e.target.checked);
+    $('#ro-build').onclick = () => this.finishRun();
+    $('#ro-clear').onclick = () => this.dropRun();
     sync();
   },
 
@@ -1220,7 +1395,7 @@ const App = {
     $('#plans-list').innerHTML = plans.length ? '' : '<p class="dim small">No plans yet. Switch on <b>📐 Plan only</b> in the toolbar and place lifts or runs. Nothing is paid until you build them here.</p>';
     plans.forEach((e, i) => {
       const c = Net.planCost(e); total += c.total;
-      const what = e.kind === 'lift' ? `${e.T.icon} ${e.T.name} · ${fmt(Net.lineInfo(e).len)} m` : `${DIFF[e.diff].name} run · ${fmt(e.len)} m${e.gradeDeg ? ` · graded ≤ ${e.gradeDeg}°` : ''}`;
+      const what = e.kind === 'lift' ? `${e.T.icon} ${e.T.name} · ${fmt(Net.lineInfo(e).len)} m` : `${DIFF[e.diff].name} run · ${fmt(e.len)} m${e.gradeDeg ? ' · shaped' : ''}`;
       const warn = e.kind === 'lift' && Net.lineInfo(e).issues.length ? `<span class="neg small">⚠ would fail inspection</span>` : '';
       const row = document.createElement('div');
       row.className = 'plan-row';
@@ -2157,11 +2332,12 @@ const App = {
       st.cut += Game.cutAt(h.x, h.z, this.brush);
       return;
     }
-    const pts = this.draft.pts, last = pts[pts.length - 1];
-    if (!last) { pts.push({ ...h }); return; }
-    if (this.holdAngle) { this.draft.pts = this.heldPath(pts, h, true); return; }
+    const d = this.draft, pts = d.pts, last = pts[pts.length - 1];
+    if (st.handle != null) { pts[st.handle] = { x: h.x, z: h.z }; d.rev++; this.queueRun(); return; }
+    if (st.from == null) { st.from = pts.length; d.undo.push(st.from); }
+    if (!last) { pts.push({ ...h }); d.rev++; return; }
     const gap = Math.hypot(last.x - h.x, last.z - h.z);
-    if (gap >= 30 || (h.node && h.node !== last.node && gap > 5)) { const p = { ...h }; if (pts.length) delete p.junction; pts.push(p); }
+    if (gap >= 20) { pts.push({ x: h.x, z: h.z }); d.rev++; }
   },
 
   strokeEnd() {
@@ -2172,28 +2348,16 @@ const App = {
       if (this.stroke.cut) { UI.toast(`Felled ${this.stroke.cut} trees for ${money(this.stroke.cut * TREE_COST)}`); Save.write(); }
       return;
     }
-    const h = this.hover;
-    if (this.holdAngle && h) this.draft.pts = this.heldPath(this.draft.pts, h);
-    const pts = this.draft.pts, last = pts[pts.length - 1];
-    if (!this.holdAngle && h && last && Math.hypot(last.x - h.x, last.z - h.z) > 10) pts.push({ ...h });
-    const end = pts[pts.length - 1];
-    if (pts.length >= 2 && ((end.node && end.node !== pts[0].node) || end.junction)) this.finishRun();
-    else this.updateHover();
-  },
-
-  finishRun() {
-    const d = this.draft;
-    if (this.tool !== 'run' || !d || d.pts.length < 2) return;
-    const plan = Net.runPlan(d.pts, this.planMode, this.grade(), this.bridging);
-    if (!plan.ok) { d.pts.pop(); this.updateHover(); return UI.toast(plan.msg); }
-    plan.planned = this.planMode;
-    const r = Net.buildRun(plan);
-    UI.toast(plan.planned ? `📐 Planned ${r.name} (${DIFF[r.diff].name}): about ${money(plan.cost)} when you build it` : `${r.name} (${DIFF[r.diff].name}) built for ${money(plan.cost)}`);
-    this.refreshPlans();
-    this.clearEarthPreview();
-    if (plan.gradeDeg) this.refreshEarthworks();
-    Save.write();
-    this.draft = { pts: [] };
+    if (this.stroke.handle != null) return;
+    // drawn by hand: without the wobbles, from the last point before it on
+    const h = this.hover, d = this.draft, from = Math.max(0, (this.stroke.from || 0) - 1), drawn = d.pts.slice(from);
+    if (h && drawn.length && flatDist(drawn[drawn.length - 1], h) > 5) drawn.push({ ...h });
+    if (drawn.length > 1) {
+      const line = Piste.tidy(drawn), at = h && drawn.length > 1 && flatDist(drawn[drawn.length - 1], h) < 5 ? h : drawn[drawn.length - 1];
+      line[0] = drawn[0]; line[line.length - 1] = { ...at };
+      d.pts = d.pts.slice(0, from).concat(line);
+    }
+    d.rev++; this.endRun();
     this.updateHover();
   },
 
@@ -2292,7 +2456,7 @@ const App = {
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
     Looks.watchSpeed(dt, this.sun.castShadow); Terrain.treeDetail(this.camera.position); Lifts.eye = this.camera.position;
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera); Terrain.drawn();
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }
     requestAnimationFrame(() => this.loop());
@@ -2361,6 +2525,7 @@ const App = {
       }
     }
     if (this.panelLift) this.refreshLiftPanel();
+    if (this.panelRun) this.refreshRunPanel();
     if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();
   },

@@ -1058,7 +1058,7 @@ const Lifts = {
     const what = [];
     if (lean >= 5) what.push(`${lean} m of it leans sideways (up to ${Math.round(tc.worstLean * 100)}%, max ${Math.round(this.TRACK.cross * 100)}%)`);
     if (bumps >= 5) what.push(`${bumps} m has bumps or steps (the slope changes by up to ${Math.round(tc.worstBump * 100)}% in 10 m, max ${Math.round(this.TRACK.bump * 100)}%)`);
-    return [`The riders' track isn't graded: ${what.join(' and ')}. Grade it from the lift panel, or with the Flatten tool (Even slope, Smooth).`];
+    return [`The riders' track isn't graded: ${what.join(' and ')}. Grade it from the lift panel, or with the Terraform tool (Ramp, Smooth).`];
   },
   // the track drawn on the snow: packed grey-blue where it's fine, orange where it leans, red at bumps
   trackMesh(tc) {

@@ -17,6 +17,9 @@ function mulberry32(seed) {
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
+// see-through but drawn along with the solid things; the picture itself stays opaque, or the page would shine through
+const INKED = { blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
+
 const Terrain = {
   load(map) {
     this.map = map;
@@ -29,6 +32,9 @@ const Terrain = {
       if (H[i] > max) max = H[i];
     }
     this.H = H; this.maxY = max;
+    this.S = H.slice();                   // the heights on screen: H, or the mountain as it would be (showEarth)
+    this._plan = null; this.version = 0;
+    this.dirty = null;                    // the grid patch dug since Net.refreshHeights last looked
     this.H0 = H.slice();                  // the untouched mountain, for the earthworks overlay
     this.W = (this.nx - 1) * this.cell;
     this.D = (this.nz - 1) * this.cell;
@@ -112,22 +118,28 @@ const Terrain = {
     geo.setAttribute('color', new THREE.BufferAttribute(this.baseColors.slice(), 3));  // own copy: overlays swap into it
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
-    this.slopeOn = false;
+    this.slopeOn = null;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    // Drawn in the fragment shader so they stay crisp at any distance:
-    // - height lines every 10 m (5 m close up), stronger every 50 m, bold every 250 m; each set fades in
-    //   only once its lines are far enough apart on screen
-    // - relief: a fixed hillshade (light from the north-west, whatever the camera does), a cool tint on
-    //   shady slopes and a fine snow grain, so the shape of the ground reads even on plain white snow
     this.contours = { value: 0 };
     this.relief = { value: 1 };
-    const base = { value: this.map.minH };
-    mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uContours = this.contours;
-      sh.uniforms.uRelief = this.relief;
-      sh.uniforms.uBase = base;
-      sh.vertexShader = 'varying float vElev;\nvarying vec3 vWN;\nvarying vec2 vXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vElev = position.y; vXZ = position.xz; vWN = normal;');
-      sh.fragmentShader = `uniform float uContours;
+    this.base = { value: this.map.minH };
+    mat.onBeforeCompile = (sh) => this.groundLook(sh);
+    this.mesh = new THREE.Mesh(geo, mat); this.mesh.receiveShadow = true; this.mesh.renderOrder = -4;      // first: pistes blend onto it
+    return this.mesh;
+  },
+
+  // Drawn in the fragment shader so they stay crisp at any distance:
+  // - height lines every 10 m (5 m close up), stronger every 50 m, bold every 250 m; each set fades in
+  //   only once its lines are far enough apart on screen
+  // - relief: a fixed hillshade (light from the north-west, whatever the camera does), a cool tint on
+  //   shady slopes and a fine snow grain, so the shape of the ground reads even on plain white snow
+  // `grain` = how rough the snow is (pistes are groomed smooth).
+  groundLook(sh, grain = 1) {
+    sh.uniforms.uContours = this.contours;
+    sh.uniforms.uRelief = this.relief;
+    sh.uniforms.uBase = this.base;
+    sh.vertexShader = 'varying float vElev;\nvarying vec3 vWN;\nvarying vec2 vXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vElev = position.y; vXZ = position.xz; vWN = normal;');
+    sh.fragmentShader = `uniform float uContours;
 uniform float uRelief;
 uniform float uBase;
 varying float vElev;
@@ -145,7 +157,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     float hs = clamp(dot(n, normalize(vec3(-0.55, 0.65, -0.52))), 0.0, 1.0);
     float steep = clamp(1.0 - n.y, 0.0, 1.0);
     float grain = (tNoise(vXZ / 2.5) - 0.5) * 0.06 + (tNoise(vXZ / 11.0) - 0.5) * 0.07 + (tNoise(vXZ / 40.0) - 0.5) * 0.05;
-    gl_FragColor.rgb *= 0.80 + 0.24 * hs + grain * (0.6 + steep);
+    gl_FragColor.rgb *= 0.80 + 0.24 * hs + ${grain.toFixed(2)} * grain * (0.6 + steep);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.86, 0.92, 1.06), clamp(0.62 - hs, 0.0, 0.6));
   }
   if (uContours > 0.5) {
@@ -157,15 +169,12 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     float l250 = 1.0 - smoothstep(0.8, 2.1, tLine(e, 250.0, f));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.50, 0.30, 0.16), max(max(l5 * 0.2, l10 * 0.36), max(l50 * 0.62, l250 * 0.88)));
   }`);
-    };
-    this.mesh = new THREE.Mesh(geo, mat); this.mesh.receiveShadow = true;
-    return this.mesh;
   },
 
   // Terrain colours (snow, forest, rock, ice) and the slope-map tint. `r` = {i0, i1, j0, j1} limits the
   // work to the vertices in that patch of the grid (after an earthwork); without it, the whole map.
   computeColors(r = null) {
-    const { nx, nz, cell: c, H } = this, n = nx * nz * 3;
+    const { nx, nz, cell: c, S: H } = this, n = nx * nz * 3;
     if (!r || !this.baseColors) { r = { i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 }; this.baseColors = new Float32Array(n); this.slopeColors = new Float32Array(n); }
     const col = this.baseColors;
     const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
@@ -193,7 +202,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   // Vertex normals of the grid mesh in a patch: the area-weighted sum of the faces around each vertex,
   // as three.js computes them for the whole mesh, so a patch blends in seamlessly.
   patchNormals(r) {
-    const { nx, nz, H, cell: c } = this, N = this.mesh.geometry.attributes.normal.array;
+    const { nx, nz, S: H, cell: c } = this, N = this.mesh.geometry.attributes.normal.array;
     for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) { const k = 3 * (j * nx + i); N[k] = N[k + 1] = N[k + 2] = 0; }
     const add = (k, x, y, z) => {
       const i = k % nx, j = (k - i) / nx;
@@ -221,6 +230,10 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   // Cut-and-fill along a graded piste. op.pts = centreline with target heights {x, z, y}.
   // Flat across the piste. Beyond it the bank rises or falls at slope `bank` until it meets the natural
   // ground, at most `margin` away; without `bank`, it blends back to natural ground over `margin`.
+  // Runs shaped with `round` lean across by c (rise per metre to the right) and have their own bank slope b at each
+  // point; their banks start and end in a curve `round` m long, and past the ends the ground fades back to what it was.
+  // op.gaps = its bridges, [from, to] in pts.
+  // op.add raises or lowers the ground instead, op.back puts back the untouched mountain, op.smooth evens it out.
   // Height change per grid vertex for a graded piste (does not modify the terrain).
   computeEarthwork(op) {
     const { nx, nz, cell: c, H } = this, pts = op.pts;
@@ -244,23 +257,43 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = i * c, z = j * c, cbx = Math.floor(x / B), cbz = Math.floor(z / B);
-        let best = Infinity, ty = 0, bestK = -1, past = 0;
+        let best = Infinity, ty = 0, bestK = -1, at = 0, past = 0, bank = op.bank, side = 0;
         for (let bx = cbx - 1; bx <= cbx + 1; bx++) for (let bz = cbz - 1; bz <= cbz + 1; bz++) {
           const list = buckets.get(key(bx, bz));
           if (list) for (const k of list) {
             const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
             const raw = l2 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0, t = Math.max(0, Math.min(1, raw));
             const d = Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
-            if (d < best || (d === best && k < bestK)) { best = d; bestK = k; ty = a.y + (b.y - a.y) * t; past = (raw - t) * Math.sqrt(l2); }
+            if (d < best || (d === best && k < bestK)) {
+              best = d; bestK = k; at = t; ty = a.y + (b.y - a.y) * t; past = (raw - t) * Math.sqrt(l2);
+              if (op.round) {
+                const l = Math.sqrt(l2) || 1, o = ((z - a.z) * dx - (x - a.x) * dz) / l, end = (k === 0 && raw < 0) || (k === pts.length - 2 && raw > 1);
+                ty += (a.c + (b.c - a.c) * t) * Math.max(-half, Math.min(half, end ? o : Math.sign(o) * d)) + (end ? (past * (b.y - a.y)) / l : 0);
+                bank = a.b + (b.b - a.b) * t; past = end ? past : 0; side = end ? Math.abs(o) : d;
+              }
+            }
           }
         }
         if (best > reach) continue;
-        // a bridge starts here (stopA / stopB): nothing is dug or filled beyond the abutment
+        const span = op.gaps && op.gaps.find(([a, b]) => bestK >= a && bestK < b);
+        if (span) {                                    // a bridge: nothing is dug or filled between its abutments
+          const a = pts[bestK], b = pts[bestK + 1], off = (e) => Math.hypot(a.x + (b.x - a.x) * at - pts[e].x, a.z + (b.z - a.z) * at - pts[e].z);
+          if (Math.min(off(span[0]), off(span[1])) > c) continue;
+        }
+        // the same in older saves, where every stretch between bridges is a job of its own
         if ((op.stopA && bestK === 0 && past < -c) || (op.stopB && bestK === pts.length - 2 && past > c)) continue;
         if (soft) ty = soft[(j - j0) * (i1 - i0 + 1) + (i - i0)];      // smoothing: towards the blurred ground
-        const k = j * nx + i, gap = ty - H[k], d = best - half;
+        const k = j * nx + i, gap = ty - H[k], d = (op.round ? side : best) - half, R = op.round;
         let dh = gap;
-        if (d > 0 && op.bank) dh = Math.sign(gap) * Math.max(0, Math.abs(gap) - op.bank * d) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
+        if (op.add) dh = op.add * (1 - smoothstep(half, reach, best));
+        else if (op.back) dh = (this.H0[k] - H[k]) * (1 - smoothstep(half, reach, best));
+        else if (R) {
+          if (d > 0) {
+            const v = Math.abs(gap) - (d < R ? (bank * d * d) / (2 * R) : bank * (d - R / 2)), w = (bank * R) / 4;
+            dh = Math.sign(gap) * Math.min(Math.abs(gap), v <= -w ? 0 : v >= w ? v : ((v + w) * (v + w)) / (4 * w)) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
+          }
+          dh *= 1 - smoothstep(0, 14, Math.abs(past));
+        } else if (d > 0 && op.bank) dh = Math.sign(gap) * Math.max(0, Math.abs(gap) - op.bank * d) * (1 - smoothstep(op.margin * 0.6, op.margin, d));
         else if (d > 0) dh = gap * (1 - smoothstep(half, reach, best));      // smoothing, and earthworks from older saves
         if (Math.abs(dh) < 0.01) continue;
         ks.push(k); dhs.push(dh);
@@ -305,6 +338,8 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   // Flat across the piste, blending back to natural ground over `margin`. Returns m³ moved.
   // refresh = false skips rebuilding the mesh (call refreshMesh once after a batch, e.g. loading a save)
   applyEarthwork(op, refresh = true) {
+    if (this._plan) this.showEarth(null);
+    this.version++;
     const reach = op.half + op.margin, H = this.H;
     // trees in the zone: remember their ground height so they can follow the new surface (or be removed)
     const trees = this.trees ? this.treesNear(op.pts, reach).map((i) => {
@@ -323,10 +358,11 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       }
       this.cutTrees(cut);
     }
-    if (refresh) {
-      let i0 = Infinity, i1 = -1, j0 = Infinity, j1 = -1;
-      for (const k of ew.ks) { const i = k % this.nx, j = (k - i) / this.nx; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
-      if (i1 >= 0) this.refreshMesh({ i0, i1, j0, j1 });
+    let i0 = Infinity, i1 = -1, j0 = Infinity, j1 = -1;
+    for (const k of ew.ks) { const i = k % this.nx, j = (k - i) / this.nx; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+    if (i1 >= 0) {
+      const q = this.dirty; this.dirty = q ? { i0: Math.min(i0, q.i0), i1: Math.max(i1, q.i1), j0: Math.min(j0, q.j0), j1: Math.max(j1, q.j1) } : { i0, i1, j0, j1 };
+      if (refresh) this.refreshMesh({ i0, i1, j0, j1 });
     }
     return volume;
   },
@@ -335,42 +371,103 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   refreshMesh(r = null) {
     this.maxY = 0;
     for (const h of this.H) if (h > this.maxY) this.maxY = h;
+    this.S.set(this.H);
     if (!this.mesh) return;
-    const pos = this.mesh.geometry.attributes.position;
-    for (let k = 0; k < this.H.length; k++) pos.array[3 * k + 1] = this.H[k];
-    pos.needsUpdate = true;
-    if (r) {
-      // colours read neighbours up to 40 m away, normals one cell: grow the patch to cover both
-      const g = Math.max(1, Math.round(40 / this.cell)) + 1, { nx, nz } = this;
-      r = { i0: Math.max(0, r.i0 - g), i1: Math.min(nx - 1, r.i1 + g), j0: Math.max(0, r.j0 - g), j1: Math.min(nz - 1, r.j1 + g) };
-      this.patchNormals(r);
-      this.mesh.geometry.attributes.normal.needsUpdate = true;
-    } else this.mesh.geometry.computeVertexNormals();
+    this.paint(r);
     this.mesh.geometry.computeBoundingSphere();
-    this.computeColors(r);
-    const attr = this.mesh.geometry.attributes.color;
-    attr.array.set(this.slopeOn ? this.slopeColors : this.baseColors);
-    attr.needsUpdate = true;
   },
 
-  // Piste-grade overlay: blue <= 25 %, red <= 40 %, black <= 90 %, purple = too steep.
+  // Show the mountain as it would be after `changes` (Map: grid point -> metres), without the trees in `cut`;
+  // null shows it as it is. Only on screen: H, and so everything that asks for heights, stays untouched.
+  // Returns the grid patch that looks different now.
+  showEarth(changes, cut = []) {
+    const was = this._plan, { nx, H, S, cell: c, trees: T } = this;
+    if (!changes && !was) return null;
+    const r = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
+    const set = (k, y) => { const i = k % nx, j = (k / nx) | 0; S[k] = y; r.i0 = Math.min(r.i0, i); r.i1 = Math.max(r.i1, i); r.j0 = Math.min(r.j0, j); r.j1 = Math.max(r.j1, j); };
+    if (was) { for (const k of was.changes.keys()) set(k, H[k]); for (const [i, m] of was.trees) T.set(i, m); }
+    this._plan = null;
+    if (changes) {
+      const moved = new Map(), gone = new THREE.Matrix4().makeScale(0, 0, 0), to = this._plan = { changes, trees: moved };
+      for (const [k, dh] of changes) set(k, H[k] + dh);
+      const hide = (i) => { if (!moved.has(i)) { const m = new THREE.Matrix4(); T.get(i, m); moved.set(i, m); } T.set(i, gone); };
+      if (T) {
+        for (const i of cut) hide(i);
+        for (let bz = Math.floor((r.j0 * c) / T.B); bz <= Math.floor((r.j1 * c) / T.B); bz++) for (let bx = Math.floor((r.i0 * c) / T.B); bx <= Math.floor((r.i1 * c) / T.B); bx++) {
+          for (const i of T.buckets.get(bz * T.bw + bx) || []) {
+            if (!T.alive[i] || moved.has(i)) continue;
+            const x = T.pts[3 * i], z = T.pts[3 * i + 1];
+            if (!changes.has(Math.round(z / c) * nx + Math.round(x / c))) continue;
+            const y = this.facet(x, z).y, dy = y - this.height(x, z);
+            if (Math.abs(dy) > 1.5) { hide(i); continue; }                  // dug out or buried, as in applyEarthwork
+            const m = new THREE.Matrix4(); T.get(i, m); moved.set(i, m); const n = m.clone(); n.elements[13] = y - 1; T.set(i, n);
+          }
+        }
+      }
+      to.trees = [...moved];
+    }
+    if (r.i1 < 0) return null;
+    if (this.mesh) this.paint(r);
+    return r;
+  },
+
+  // The ground on screen at (x, z): exactly on the mesh's triangles, with its normal.
+  facet(x, z) {
+    const { nx, nz, cell: c, S } = this, N = this.mesh.geometry.attributes.normal.array;
+    const fx = Math.min(Math.max(x / c, 0), nx - 1.0001), fz = Math.min(Math.max(z / c, 0), nz - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j;
+    const a = j * nx + i, far = u + v > 1, p = far ? a + nx + 1 : a, q = far ? a + nx : a + 1, r = far ? a + 1 : a + nx, s = far ? 1 - u : u, t = far ? 1 - v : v;
+    const mix = (A, n, o) => A[n * p + o] + s * (A[n * q + o] - A[n * p + o]) + t * (A[n * r + o] - A[n * p + o]);
+    return { y: mix(S, 1, 0), nx: mix(N, 3, 0), ny: mix(N, 3, 1), nz: mix(N, 3, 2) };
+  },
+
+  // Redraw a patch of the ground from the heights on screen (all of it without `r`).
+  paint(r) {
+    const { nx, nz, S } = this, geo = this.mesh.geometry, { position, normal } = geo.attributes;
+    if (r) {
+      // colours read neighbours up to 40 m away, normals one cell: grow the patch to cover both
+      const g = Math.max(1, Math.round(40 / this.cell)) + 1;
+      r = { i0: Math.max(0, r.i0 - g), i1: Math.min(nx - 1, r.i1 + g), j0: Math.max(0, r.j0 - g), j1: Math.min(nz - 1, r.j1 + g) };
+    }
+    const q = r || { i0: 0, i1: nx - 1, j0: 0, j1: nz - 1 };
+    for (let j = q.j0; j <= q.j1; j++) for (let k = j * nx + q.i0; k <= j * nx + q.i1; k++) position.array[3 * k + 1] = S[k];
+    if (r) this.patchNormals(r); else geo.computeVertexNormals();
+    this.computeColors(r);
+    this.paintColors(q);
+    for (const a of [position, normal]) this.upload(a, q.j0, q.j1);
+  },
+  paintColors(q) {
+    const { nx } = this, color = this.mesh.geometry.attributes.color, from = this.slopeOn == null ? this.baseColors : this.slopeColors;
+    for (let j = q.j0; j <= q.j1; j++) { const a = 3 * (j * nx + q.i0), b = 3 * (j * nx + q.i1 + 1); color.array.set(from.subarray(a, b), a); }
+    this.upload(color, q.j0, q.j1);
+  },
+  // Send only the rows that changed to the graphics card. Rows still waiting for a frame go along (`drawn` clears them).
+  upload(attr, j0, j1) {
+    const w = attr.rows = attr.rows ? [Math.min(attr.rows[0], j0), Math.max(attr.rows[1], j1)] : [j0, j1];
+    attr.updateRange.offset = w[0] * this.nx * 3; attr.updateRange.count = (w[1] - w[0] + 1) * this.nx * 3; attr.needsUpdate = true;
+  },
+  drawn() { for (const a of Object.values(this.mesh.geometry.attributes)) a.rows = null; },
+
+  // Where a run of the chosen colour (slopeOn: 0 blue, 1 red, 2 black) can go without digging, tinted in that
+  // colour; purple = too steep to groom at all.
   makeSlopeColors(base, out, r) {
-    const { nx, nz, cell: c, H } = this;
+    if (this.slopeOn == null) return;
+    const { nx, nz, cell: c, S: H } = this;
     const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-    const tint = [[0.55, 0.72, 1.0], [1.0, 0.62, 0.6], [0.38, 0.38, 0.42], [0.62, 0.35, 0.75]];
+    const t = [[0.5, 0.74, 1.0], [1.0, 0.68, 0.64], [0.62, 0.62, 0.68]][this.slopeOn], max = [0.25, 0.4, 0.6][this.slopeOn], purple = [0.72, 0.58, 0.84];
     const d = Math.max(1, Math.round(40 / c));        // grade over 80 m, whatever the grid spacing
     for (let j = r.j0; j <= r.j1; j++) for (let i = r.i0; i <= r.i1; i++) {
       const k = j * nx + i;
       const g = Math.hypot(at(i + d, j) - at(i - d, j), at(i, j + d) - at(i, j - d)) / (2 * d * c);
-      const t = tint[g <= 0.25 ? 0 : g <= 0.4 ? 1 : g <= 0.9 ? 2 : 3];
-      for (let q = 0; q < 3; q++) out[3 * k + q] = base[3 * k + q] * 0.35 + t[q] * 0.65;
+      const on = 0.5 * (1 - smoothstep(max * 0.92, max * 1.08, g)), off = 0.3 * smoothstep(0.86, 0.96, g);
+      for (let q = 0; q < 3; q++) out[3 * k + q] = base[3 * k + q] * (1 - on - off) + t[q] * on + purple[q] * off;
     }
   },
 
-  // Transparent overlay of height changes: red = dug away, blue = filled up. Drawn on whichever
-  // surface is higher so it is never hidden. `changes` = Map(vertex index -> metres).
-  earthOverlay(changes, lift = 1.2) {
-    const { nx, cell: c, H } = this, pos = [], col = [];
+  // Transparent overlay of height changes, on the ground on screen: orange = dug away, green = filled up. Drawn right
+  // after the ground and the finished pistes, so a run being laid lies on top of it.
+  // `changes` = Map(vertex index -> metres).
+  earthOverlay(changes, lift = 0.4) {
+    const { nx, cell: c, S } = this, pos = [], col = [];
     const cells = new Set();
     for (const k of changes.keys()) {
       const i = k % nx, j = (k / nx) | 0;
@@ -380,10 +477,9 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     }
     const vert = (k) => {
       const dh = changes.get(k) || 0, i = k % nx, j = (k / nx) | 0, a = Math.abs(dh);
-      pos.push(i * c, Math.max(H[k], H[k] + dh) + lift, j * c);
-      const t = Math.min(1, a / 8), alpha = a < 0.15 ? 0 : 0.25 + 0.55 * t;
-      if (dh < 0) col.push(0.95, 0.35 - 0.2 * t, 0.25 - 0.15 * t, alpha);
-      else col.push(0.25 - 0.15 * t, 0.55 - 0.2 * t, 1.0, alpha);
+      pos.push(i * c, S[k] + lift, j * c);
+      const t = Math.min(1, a / 8), alpha = 0.62 * smoothstep(0.2, 7, a);
+      if (dh < 0) col.push(0.85, 0.47 - 0.12 * t, 0.17, alpha); else col.push(0.16, 0.62 - 0.1 * t, 0.56, alpha);
     };
     for (const k of cells) {
       const a = k, b = k + 1, d = k + nx, e = d + 1;
@@ -393,10 +489,10 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+      vertexColors: true, ...INKED, depthWrite: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6,
     }));
-    mesh.renderOrder = 8;
+    mesh.renderOrder = -1.5;
     return mesh;
   },
 
@@ -410,12 +506,11 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   showContours(on) { if (this.contours) this.contours.value = on ? 1 : 0; },
   showRelief(on) { if (this.relief) this.relief.value = on ? 1 : 0; },
 
-  showSlopeMap(on) {
+  showSlopeMap(on) {                                  // null, or the colour of run (0-2) to show good ground for
     if (!this.mesh || this.slopeOn === on) return;
     this.slopeOn = on;
-    const attr = this.mesh.geometry.attributes.color;
-    attr.array.set(on ? this.slopeColors : this.baseColors);
-    attr.needsUpdate = true;
+    const all = { i0: 0, i1: this.nx - 1, j0: 0, j1: this.nz - 1 };
+    this.makeSlopeColors(this.baseColors, this.slopeColors, all); this.paintColors(all);
   },
 
   // Earth-coloured walls around the map so it reads like a diorama block.

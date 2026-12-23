@@ -8,11 +8,14 @@ const SNAP = 70, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
 const FIXED_OP = 3000;                 // lodges, staff, ticket office per day
 const TREE_COST = 150;                 // felling + hauling one tree
 const EARTH_COST = 0.5;                // € per m³ of cut-and-fill
-const GRADE_HALF = RUN_WIDTH / 2 + 5;    // levelled half-width of a graded run
+const RUN_WIDTHS = [16, 60];              // how narrow and wide a run can be (m); RUN_WIDTH is the usual one, and what prices per metre are for
+const RUN_DEG = [13, 20, 31];            // steepest a shaped blue, red and black run gets (degrees), a little under the colours' limits
+const LEAN = 0.12;                       // how much a shaped run may lean sideways with the hill (rise per metre across)
 const BANK_SLOPE = 0.9, BANK_REACH = 60; // banks beside earthworks: rise/run (42°), and how far out they may go (m; further for big brushes)
 const earthOp = (pts, half) => ({ pts: pts.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2) })), half: +half.toFixed(1), margin: Math.max(BANK_REACH, Math.round(half * 2)), bank: BANK_SLOPE });
 // Bridges carry a run over a gorge: one is built where the ground would make skiers climb BRIDGE_DIP m or more.
-const BRIDGE_DIP = 6, BRIDGE_MAX = 320, BRIDGE_WIDTH = 26, BRIDGE_COST_PER_M = 2000, PIER_COST_PER_M = 800, PIER_GAP = 40;
+// Shaping fills up gullies less than BRIDGE_GORGE m deep, for much less than a bridge costs.
+const BRIDGE_DIP = 6, BRIDGE_GORGE = 12, BRIDGE_MAX = 320, BRIDGE_WIDTH = 26, BRIDGE_COST_PER_M = 2000, PIER_COST_PER_M = 800, PIER_GAP = 40;
 const MAX_DEBT = 100000, DEBT_DAYS = 3, MIN_REP = 15;
 const TICKET = 38, START_MONEY = 900000, MAX_SKIERS = 1500;
 
@@ -157,24 +160,42 @@ function steepest(dense) {
 }
 function rating(maxG) { const pct = Math.round(maxG * 100); return pct <= 25 ? 0 : pct <= 40 ? 1 : 2; }
 
-// Grade a run so no pitch is steeper than maxG, keeping both ends (the stations) at their real height.
-// Each point is pulled toward the natural ground but kept inside the band that still lets the run
-// reach the bottom without exceeding maxG and without going uphill.
-function gradeProfile(dense, maxG) {
+// The surface bulldozers leave behind: the run's own profile without its bumps, nowhere steeper than maxG and never
+// uphill, leaning with the hill but by no more than LEAN (so far less earth is moved than for a level one). Both ends
+// keep their height and their lie, so stations and the pistes it meets stay as they are. Points get their height y,
+// lean c (rise per metre to the right) and the slope b of the banks beside them, steeper where the hill is.
+function shapeRun(dense, maxG, width) {
   const n = dense.length, s = [0];
-  for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
-  const L = s[n - 1], y0 = dense[0].y, yn = dense[n - 1].y;
-  const avg = (y0 - yn) / (L || 1);
+  for (let i = 1; i < n; i++) s.push(s[i - 1] + flatDist(dense[i - 1], dense[i]));
+  const L = s[n - 1], y0 = dense[0].y, yn = dense[n - 1].y, avg = (y0 - yn) / (L || 1);
   if (avg > maxG) return { pts: null, avg };
-  const out = [{ x: dense[0].x, z: dense[0].z, y: y0 }];
-  for (let i = 1; i < n; i++) {
-    const prev = out[i - 1].y, ds = s[i] - s[i - 1];
-    const lo = Math.max(yn, y0 - maxG * s[i], prev - maxG * ds);
-    const hi = Math.min(y0, yn + maxG * (L - s[i]), prev);
-    out.push({ x: dense[i].x, z: dense[i].z, y: clamp(dense[i].y, lo, hi), deck: dense[i].deck });
-  }
-  out[n - 1].y = yn;
-  return { pts: out, avg };
+  // the mean over r metres either way, less near the ends, which stay as they are
+  const soften = (v, r) => v.map((own, i) => {
+    const R = Math.min(r, s[i], L - s[i]); let sum = own, w = 1;
+    for (const d of [-1, 1]) for (let q = i + d; q >= 0 && q < n && Math.abs(s[q] - s[i]) < R; q += d) { const g = 1 - Math.abs(s[q] - s[i]) / R; sum += v[q] * g; w += g; }
+    return sum / w;
+  });
+  const mid = [], hill = [];
+  dense.forEach((p, i) => {
+    const a = dense[Math.max(0, i - 1)], b = dense[Math.min(n - 1, i + 1)], l = flatDist(a, b) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+    const at = (o) => Terrain.height(p.x - dz * o, p.z + dx * o), lo = at(-width / 2), hi = at(width / 2);
+    hill.push(p.deck ? 0 : (hi - lo) / width);
+    mid.push(p.deck || !i || i === n - 1 ? p.y : (lo + hi + 2 * p.y) / 4);
+  });
+  // within the band that still reaches the bottom: worked out from the top and from the bottom, and the mean of the
+  // two taken, so what is dug here is filled there
+  const fit = (y) => {
+    const f = [y0], b = []; b[n - 1] = yn;
+    for (let i = 1; i < n; i++) { const d = maxG * (s[i] - s[i - 1]); f[i] = clamp(y[i], Math.max(yn, y0 - maxG * s[i], f[i - 1] - d), Math.min(y0, yn + maxG * (L - s[i]), f[i - 1])); }
+    for (let i = n - 2; i >= 0; i--) { const d = maxG * (s[i + 1] - s[i]); b[i] = clamp(y[i], Math.max(yn, y0 - maxG * s[i], b[i + 1]), Math.min(y0, yn + maxG * (L - s[i]), b[i + 1] + d)); }
+    return f.map((v, i) => (v + b[i]) / 2);
+  };
+  const y = fit(soften(fit(soften(mid, 45)), 25)), lean = soften(hill, 30), flat = soften(lean.map((c) => clamp(c, -LEAN, LEAN)), 20);
+  const pts = dense.map((p, i) => {
+    const own = smoothstep(0, 18, Math.min(s[i], L - s[i])), deck = [i - 1, i, i + 1].some((q) => dense[q] && dense[q].deck);
+    return { x: p.x, z: p.z, y: i === n - 1 ? yn : y[i], c: deck ? 0 : lean[i] + (flat[i] - lean[i]) * own, b: clamp(Math.abs(lean[i]) + 0.35, 0.65, 1.1), deck: p.deck };
+  });
+  return { pts, avg };
 }
 
 // ---------- bridges ----------
@@ -203,13 +224,13 @@ function layOnGround(dense) {
 }
 // Mark a bridge over every dip the run would have to climb out of: from the near rim to the top of the far
 // side, always a little downhill. Returns false if some dip can't be bridged (too wide, or the far side too high).
-function markBridges(dense) {
+function markBridges(dense, dip = BRIDGE_DIP) {
   const n = dense.length, y = dense.map((p) => p.y), s = [0];
   for (let i = 1; i < n; i++) s.push(s[i - 1] + flatDist(dense[i - 1], dense[i]));
   let from = 0, low = 0, all = true;
   for (let k = 1; k < n; k++) {
     if (y[k] < y[low]) low = k;
-    if (y[k] - y[low] < BRIDGE_DIP) continue;
+    if (y[k] - y[low] < dip) continue;
     let top = k; for (let q = k; q < n && y[q] > y[top] - BRIDGE_DIP; q++) if (y[q] > y[top]) top = q;
     let j = low; while (y[j] < y[top] - 2) j++;      // the last 2 m they coast over
     const fall = (i) => (y[i] - y[j]) / (s[j] - s[i]);
@@ -256,31 +277,16 @@ function bridgeCost(dense) {
   }
   return c;
 }
-// the stretches of a run that lie on the ground (`low`: also decks less than this far above it)
-function groundParts(dense, low = 0) {
-  const out = []; let cur = [];
-  for (const p of dense) {
-    if (!p.deck || (low && p.y - Terrain.height(p.x, p.z) < low)) { cur.push(p); continue; }
-    if (cur.length) out.push(cur); cur = [];
-  }
-  if (cur.length) out.push(cur);
-  return out;
+// trees in the way: a bridge 18 m up or more passes over them
+function runTrees(dense, width) {
+  const parts = [[]];
+  for (const p of dense) if (!p.deck || p.y - Terrain.height(p.x, p.z) < 18) parts[parts.length - 1].push(p); else parts.push([]);
+  return [...new Set(parts.filter((g) => g.length).flatMap((g) => Terrain.treesNear(g, width / 2 + 5)))];
 }
-// trees in the way: a high bridge passes over them
-function runTrees(dense) { return [...new Set(groundParts(dense, 18).flatMap((g) => Terrain.treesNear(g, RUN_WIDTH * 0.65)))]; }
-// Terraforming a run: one job per stretch of ground, stopping at the abutments so the gorge isn't filled in.
-function runEarthOps(dense) {
-  return groundParts(dense).filter((g) => g.length > 1).map((g) => Object.assign(earthOp(g, GRADE_HALF),
-    g[0] !== dense[0] ? { stopA: 1 } : {}, g[g.length - 1] !== dense[dense.length - 1] ? { stopB: 1 } : {}));
-}
-function runEarthwork(dense) {
-  const t = { ks: [], dhs: [], cut: 0, fill: 0, maxCut: 0, maxFill: 0 };
-  for (const op of runEarthOps(dense)) {
-    const w = Terrain.computeEarthwork(op);
-    t.ks = t.ks.concat(w.ks); t.dhs = t.dhs.concat(w.dhs); t.cut += w.cut; t.fill += w.fill;
-    t.maxCut = Math.max(t.maxCut, w.maxCut); t.maxFill = Math.max(t.maxFill, w.maxFill);
-  }
-  return t;
+// Terraforming a run. `gaps`: its bridges [[i, j]], abutment to abutment, where the gorge isn't filled in.
+function runEarthOp(dense, width) {
+  const lie = (p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +p.y.toFixed(2), c: +(p.c || 0).toFixed(3), b: +(p.b || BANK_SLOPE).toFixed(2) }), gaps = bridgeSpans(dense);
+  return { pts: dense.map(lie), half: width / 2 + 6, margin: BANK_REACH, bank: BANK_SLOPE, round: 8, ...(gaps.length ? { gaps } : {}) };
 }
 // The bridges of a run: a snow-covered deck on a tapered steel box girder, wooden side walls with a rail,
 // concrete piers, and an abutment at each end.
@@ -342,28 +348,6 @@ function makeBridges(dense) {
     const m = new THREE.Mesh(geo, M[key]); m.castShadow = m.receiveShadow = true; g.add(m);
   }
   return g;
-}
-
-// Next point when drawing at a held angle: head across the fall line so the natural ground drops
-// at exactly `maxG`, on whichever side is closer to where the player is pointing.
-function traverseStep(from, toward, maxG, prev = null, step = 25) {
-  const e = 8;
-  const gx = (Terrain.height(from.x + e, from.z) - Terrain.height(from.x - e, from.z)) / (2 * e);
-  const gz = (Terrain.height(from.x, from.z + e) - Terrain.height(from.x, from.z - e)) / (2 * e);
-  const S = Math.hypot(gx, gz);
-  let tx = toward.x - from.x, tz = toward.z - from.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-  if (S < 0.01) return null;
-  const fx = -gx / S, fz = -gz / S;                               // fall line
-  if (S <= maxG) {                                                  // gentle ground: go straight if it is downhill
-    return tx * fx + tz * fz > 0 ? { x: from.x + tx * step, z: from.z + tz * step, dx: tx, dz: tz } : null;
-  }
-  const th = Math.acos(maxG / S), c = Math.cos(th), sn = Math.sin(th);
-  const opts = [[fx * c - fz * sn, fz * c + fx * sn], [fx * c + fz * sn, fz * c - fx * sn]];
-  // keep traversing the same way (no zig-zag) unless the other side is clearly closer to the target
-  const score = (o) => o[0] * tx + o[1] * tz + (prev ? 0.6 * (o[0] * prev.dx + o[1] * prev.dz) : 0);
-  const [dx, dz] = opts.sort((p, q) => score(q) - score(p))[0];
-  if (dx * tx + dz * tz < 0.15) return null;                        // can't head that way at this angle
-  return { x: from.x + dx * step, z: from.z + dz * step, dx, dz, fallAngle: (th * 180) / Math.PI };
 }
 
 // An off-piste line from one node down to a lower one, found on the real terrain: always downhill,
@@ -524,7 +508,7 @@ function makeFoodVisual(n) {
 const Net = {
   reset(scene) {
     this.nodes = []; this.lifts = []; this.runs = []; this.paths = [];
-    this.seq = { lift: 1, run: 1, node: 1 }; this.version = 0;
+    this.seq = { lift: 1, run: 1, node: 1 }; this.version = 0; this.stale = new Set();
     this.group = new THREE.Group(); scene.add(this.group);
   },
 
@@ -572,7 +556,7 @@ const Net = {
   mergeAt(n) {
     if (n.base || n.food || n.lifts.length || n.links.length || n.runs.length !== 2) return null;
     const r1 = n.runs.find((r) => r.b === n), r2 = n.runs.find((r) => r.a === n);
-    if (!r1 || !r2 || r1 === r2 || r1.piste !== r2.piste || !!r1.planned !== !!r2.planned || r1.a === r2.b) return null;
+    if (!r1 || !r2 || r1 === r2 || r1.piste !== r2.piste || r1.width !== r2.width || !!r1.planned !== !!r2.planned || r1.a === r2.b) return null;
     const dense = r1.dense.concat(r2.dense.slice(1)), L1 = r1.len;
     for (const r of [r1, r2]) {
       this.runs.splice(this.runs.indexOf(r), 1);
@@ -581,7 +565,7 @@ const Net = {
     }
     const m = this.addRunEdge({ a: r1.a, b: r2.b, dense, drop: r1.a.y - r2.b.y, cost: (r1.cost || 0) + (r2.cost || 0), points: thinLine(dense),
       diff: Math.max(r1.diff, r2.diff), maxG: Math.max(r1.maxG || 0, r2.maxG || 0), gradeDeg: r1.gradeDeg || r2.gradeDeg, cross: Math.max(r1.cross || 0, r2.cross || 0),
-      piste: r1.piste, planned: r1.planned });
+      piste: r1.piste, planned: r1.planned, width: r1.width });
     for (const sk of Game.skiers) {                  // skiers on either half carry on along the whole run
       if (sk.edge === r1) sk.edge = m;
       else if (sk.edge === r2) { sk.edge = m; sk.d += L1; }
@@ -869,13 +853,18 @@ const Net = {
     return mp;
   },
 
-  // ---------- flattening (the Flatten tool) ----------
+  // ---------- the Terraform tool ----------
   // A brush stroke along pts, levelling the ground to height y: flat within `half`, blending back
   // to the natural slope over `margin`. Stored with the other earthworks, so it is saved and replayed.
-  // The Flatten brush: 'level' to the start height, 'slope' from the start height down/up to the end's
-  // in an even ramp (a lift track), or 'smooth' the bumps away and keep the hill's lie.
-  flattenOp(pts, y, r, mode = 'level') {
+  // Its brush: 'level' to the start height, 'slope' from the start height down/up to the end's
+  // in an even ramp (a lift track), or 'smooth' the bumps away and keep the hill's lie. 'raise' and 'lower' change its
+  // height by up to `by` metres in a soft mound or hollow, 'back' puts the untouched mountain back.
+  flattenOp(pts, y, r, mode = 'level', by = 0) {
     const P = pts.length === 1 ? [pts[0], pts[0]] : pts;
+    if (mode === 'raise' || mode === 'lower' || mode === 'back') {
+      const soft = mode === 'back' ? 0.35 : 0.85, op = earthOp(P.map((p) => ({ x: p.x, z: p.z, y })), r * (1 - soft));
+      return { ...op, margin: +(r * soft).toFixed(1), bank: undefined, ...(mode === 'back' ? { back: 1 } : { add: mode === 'raise' ? by : -by }) };
+    }
     let ys = P.map(() => y);
     if (mode === 'slope' && pts.length > 1) {
       const end = P[P.length - 1], y1 = Terrain.height(end.x, end.z), d = [0];
@@ -891,14 +880,13 @@ const Net = {
     const ew = Terrain.computeEarthwork(op), trees = Terrain.treesNear(op.pts, op.half).length;
     const volume = ew.cut + ew.fill, cost = volume * EARTH_COST + trees * TREE_COST;
     const out = { op, ew, trees, volume, cost, ok: false };
-    if (volume < 1) return { ...out, msg: op.smooth ? 'The ground here is already smooth' : 'The ground here is already level' };
+    if (volume < 1) return { ...out, msg: op.back ? 'Nothing was dug or filled here' : op.smooth ? 'The ground here is already smooth' : 'The ground here is already level' };
     if (cost > Game.money) return { ...out, msg: `Not enough money (${money(cost)})` };
     return { ...out, ok: true, msg: null };
   },
   flatten(plan) {
     Terrain.clearTrees(plan.op.pts, plan.op.half);
-    Terrain.applyEarthwork(plan.op);
-    Game.earthworks.push(plan.op);
+    Game.dig(plan.op);
     Game.spend(plan.cost);
     this.refreshHeights();                          // stations, runs and lifts follow the new ground
     this.version++;
@@ -1054,7 +1042,7 @@ const Net = {
     a.links.push(b); b.links.push(a);
     const pts = [], n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 6));
     for (let k = 0; k <= n; k++) { const x = a.x + ((b.x - a.x) * k) / n, z = a.z + ((b.z - a.z) * k) / n; pts.push({ x, y: Terrain.height(x, z), z }); }
-    const vis = makeRibbon(pts, 0x8d7a66, 0.85, 6);
+    const vis = Piste.skin(pts, 6, 0xb9ab98, [], 'path');
     this.group.add(vis);
     this.paths.push({ a, b, vis });
   },
@@ -1109,8 +1097,12 @@ const Net = {
     return l;
   },
 
+  // Everything standing where the ground was dug or filled since the last time follows it.
   refreshHeights() {
+    const c = Terrain.cell, q = Terrain.dirty, far = 80; Terrain.dirty = null;
+    const moved = (...p) => !q || (Math.max(...p.map((v) => v.x)) > q.i0 * c - far && Math.min(...p.map((v) => v.x)) < q.i1 * c + far && Math.max(...p.map((v) => v.z)) > q.j0 * c - far && Math.min(...p.map((v) => v.z)) < q.j1 * c + far);
     for (const n of this.nodes) {
+      if (!moved(n)) continue;
       n.y = Terrain.height(n.x, n.z); n.vis.position.y = n.y;
       if (n.village) {                                 // its houses sit on the ground around it: lay them out again
         this.group.remove(n.vis); disposeGroup(n.vis);
@@ -1118,21 +1110,21 @@ const Net = {
       }
       if (n.label) n.label.pos.y = n.y + 40;
     }
-    for (const p of this.paths.splice(0)) {          // footpaths follow the new ground
+    for (const p of this.paths.filter((p) => moved(p.a, p.b))) {          // footpaths follow the new ground
+      this.paths.splice(this.paths.indexOf(p), 1);
       this.group.remove(p.vis); disposeGroup(p.vis);
       p.a.links = p.a.links.filter((x) => x !== p.b); p.b.links = p.b.links.filter((x) => x !== p.a);
       this.linkNodes(p.a, p.b);
     }
     for (const r of this.runs) {
+      if (!moved({ x: r.box.x0, z: r.box.z0 }, { x: r.box.x1, z: r.box.z1 })) continue;
       if (!(r.planned && r.gradeDeg)) layOnGround(r.dense);   // graded plans keep their target
-      r.path = new Path(r.dense);
-      this.group.remove(r.vis); disposeGroup(r.vis);
-      r.vis = this.ribbonFor(r); this.group.add(r.vis);
-      const s = r.dense[Math.min(6, r.dense.length - 1)]; r.label.pos.y = s.y + 22;
+      this.placeRun(r); this.stale.add(r);
     }
     const now = new Map(this.rateRuns().filter((r) => !r.planned).map((r) => [r.name, r]));
     for (const r of now.values()) UI.toast(`${r.name} is now ${DIFF[r.diff].name.toLowerCase()} (steepest ${Math.round(r.maxG * 100)}%): the ground under it changed.`);
     for (const l of this.lifts) {
+      if (!moved(l.a, l.b)) continue;
       this.group.remove(l.vis); Lifts.dispose(l.vis);
       Lifts.build(l); this.group.add(l.vis);
       l.label.pos.y = l.a.y + Math.max(l.T.towerH, 6) + 26;
@@ -1158,7 +1150,7 @@ const Net = {
   gradeTrack(l) {
     const plan = this.gradeTrackPlan(l);
     if (!plan.ok) return plan;
-    for (const op of plan.ops) { Terrain.clearTrees(op.pts, op.half); Terrain.applyEarthwork(op); Game.earthworks.push(op); }
+    for (const op of plan.ops) { Terrain.clearTrees(op.pts, op.half); Game.dig(op); }
     Game.spend(plan.cost);
     for (const x of this.whole(l)) { x.oldTrack = false; if (!x.opt.open) x.awaitTrack = true; }
     this.refreshHeights();
@@ -1464,23 +1456,25 @@ const Net = {
     if (l.issues.length) this.setLiftOpen(l, false);
   },
 
-  // bridges: true = bridge the gorges on the way, or a save's list of them
-  runPlan(points, free = false, gradeDeg = null, bridges = null) {
+  // bridges: true = bridge the gorges on the way, or a save's list of them. `old`: the run this line is to replace.
+  runPlan(points, free = false, gradeDeg = null, bridges = null, width = RUN_WIDTH, old = null) {
     if (points.length < 2) return { ok: false, msg: 'Click more points down the slope' };
     let dense = smoothLine(points).map((p) => ({ x: p.x, y: Terrain.height(p.x, p.z), z: p.z }));
     let earth = null, bridged = true;
-    if (Array.isArray(bridges)) restoreBridges(dense, bridges); else if (bridges) bridged = markBridges(dense);
+    const perM = (RUN_COST_PER_M * width) / RUN_WIDTH;
+    if (Array.isArray(bridges)) restoreBridges(dense, bridges); else if (bridges) bridged = markBridges(dense, gradeDeg ? BRIDGE_GORGE : BRIDGE_DIP);
     spanDecks(dense);
     if (gradeDeg) {
-      earth = gradeProfile(dense, degToGrade(gradeDeg));
+      earth = shapeRun(dense, degToGrade(gradeDeg), width);
       if (!earth.pts) {
-        return { ok: false, dense, path: new Path(dense), len: 0, drop: 0, maxG: earth.avg, diff: 2, cost: 0, colors: dense.map(() => GRADE_COLORS[3]), steepAt: 0, points, trees: 0, gradeDeg, volume: 0, earthCost: 0,
-                 msg: `This line averages ${gradeToDeg(earth.avg).toFixed(0)}°. Grading can't make it ≤ ${gradeDeg}° without moving the stations, so draw it across the slope (try Hold angle).` };
+        return { ok: false, dense, path: new Path(dense), len: 0, drop: 0, maxG: earth.avg, diff: 2, cost: 0, colors: dense.map(() => GRADE_COLORS[3]), steepAt: 0, points, trees: 0, gradeDeg, volume: 0, earthCost: 0, width, was: dense.map((p) => p.y),
+                 msg: `This line drops ${Math.round(earth.avg * 100)}% on average, too steep for this colour however much you dig (${Math.round(degToGrade(gradeDeg) * 100)}% at most). Take a longer way round, or pick a steeper colour.` };
       }
+      earth.was = dense.map((p) => p.y);
       dense = spanDecks(earth.pts);
-      // exact cut-and-fill on the 20 m grid: the same numbers the preview overlay shows
-      const ew = runEarthwork(dense);
-      earth.volume = ew.cut + ew.fill; earth.cut = ew.cut; earth.fill = ew.fill;
+      // exact cut-and-fill on the ground's grid: what the preview shows
+      earth.ew = Terrain.computeEarthwork(runEarthOp(dense, width));
+      earth.volume = earth.ew.cut + earth.ew.fill;
     }
     const hc = [0];
     for (let i = 1; i < dense.length; i++) hc.push(hc[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].z - dense[i - 1].z));
@@ -1499,33 +1493,36 @@ const Net = {
       const g = hc[j] - hc[i] > 20 ? (dense[i].y - dense[j].y) / (hc[j] - hc[i]) : -1;
       if (g > best) { best = g; steepAt = (i + j) >> 1; }
     }
-    // side-hill: how much the piste would lean sideways (worst ~50 m stretch); a graded piste is level
+    // side-hill: how much the piste would lean sideways (worst ~50 m stretch)
     let cross = 0;
-    if (!earth) {
+    {
       const cs = dense.map((p, i) => {
         if (p.deck) return 0;
+        if (earth) return Math.abs(p.c);
         const a = dense[Math.max(0, i - 1)], b = dense[Math.min(dense.length - 1, i + 1)];
         let dx = b.x - a.x, dz = b.z - a.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        const o = RUN_WIDTH / 2;
-        return Math.abs(Terrain.height(p.x - dz * o, p.z + dx * o) - Terrain.height(p.x + dz * o, p.z - dx * o)) / RUN_WIDTH;
+        const o = width / 2;
+        return Math.abs(Terrain.height(p.x - dz * o, p.z + dx * o) - Terrain.height(p.x + dz * o, p.z - dx * o)) / width;
       });
       for (let i = 0; i + 6 <= cs.length; i++) { let m = 0; for (let q = i; q < i + 6; q++) m += cs[q]; cross = Math.max(cross, m / 6); }
     }
-    const trees = runTrees(dense).length, bridgeCosts = bridgeCost(dense), spans = bridgeSpans(dense);
+    const felled = runTrees(dense, width), trees = felled.length, bridgeCosts = bridgeCost(dense), spans = bridgeSpans(dense);
     const blocked = spans.length ? this.liftAtDeck(dense) : null;
     const path = new Path(dense), len = path.length;
     const drop = dense[0].y - dense[dense.length - 1].y;
     const diff = rating(maxG);
     const earthCost = earth ? earth.volume * EARTH_COST : 0;
-    const build = len * RUN_COST_PER_M + earthCost + bridgeCosts, cost = build + trees * TREE_COST;
+    // changing a run: only what is more than there was is paid for, besides the digging
+    const lay = Math.max(0, len * perM + bridgeCosts - (old ? (old.len * RUN_COST_PER_M * old.width) / RUN_WIDTH + bridgeCost(old.dense) : 0));
+    const build = lay + earthCost, cost = build + trees * TREE_COST;
     let msg = null;
-    if (drop < 25) msg = 'A run has to go downhill';
+    if (drop < 25) msg = drop < 1 ? 'A run has to go downhill' : `This drops only ${Math.round(drop)} m; a run needs 25 m at least`;
     else if (climb > 10) msg = `This line climbs ${Math.round(climb)} m uphill — follow the slope down${bridged ? '' : ` (too far or too high on the other side for a bridge of ${BRIDGE_MAX} m)`}`;
     else if (blocked) msg = `${blocked.name} is in the way of the bridge`;
-    else if (maxG > 0.9) msg = earth ? 'Too steep to groom (over 42°)' : 'Too steep to groom (over 42°). Turn on grading to flatten it.';
+    else if (maxG > 0.9) msg = `Too steep to groom (${Math.round(maxG * 100)}% in places, at most 90%)${earth ? '' : '. Turn on “Shape the ground” or take a gentler line'}`;
     else if (!free && cost > Game.money) msg = 'Not enough money';
     return { ok: !msg, msg, dense, path, len, drop, maxG, diff, cost, build, trees, colors, steepAt, points,
-             gradeDeg, volume: earth ? earth.volume : 0, earthCost, cross,
+             gradeDeg, volume: earth ? earth.volume : 0, earthCost, cross, width, felled, ew: earth ? earth.ew : null, was: earth ? earth.was : null,
              bridgeCost: bridgeCosts, bridges: spans.map(([i, j]) => new Path(dense.slice(i, j + 1)).length) };
   },
 
@@ -1550,11 +1547,9 @@ const Net = {
   buildRun(plan, free = false) {
     if (plan.planned) free = true;                 // a plan: no earthworks, no felling, no payment
     if (plan.gradeDeg && !free) {
-      for (const op of runEarthOps(plan.dense)) { Terrain.applyEarthwork(op); Game.earthworks.push(op); }
+      Game.dig(runEarthOp(plan.dense, plan.width));
       this.refreshHeights();
       layOnGround(plan.dense);
-      plan.path = new Path(plan.dense);
-      plan.len = plan.path.length;
     }
     // branching off / joining another piste: split it there and use the junction
     const ends = [plan.points[0], plan.points[plan.points.length - 1]];
@@ -1565,10 +1560,10 @@ const Net = {
     spanDecks(plan.dense);
     const r = this.addRunEdge({
       a: A, b: B, dense: plan.dense, diff: plan.diff, drop: plan.drop, maxG: plan.maxG, cost: plan.build,
-      gradeDeg: plan.gradeDeg || null, cross: plan.cross || 0, piste: plan.piste || null, planned: !!plan.planned,
+      gradeDeg: plan.gradeDeg || null, cross: plan.cross || 0, piste: plan.piste || null, planned: !!plan.planned, width: plan.width,
       points: plan.points.map((p) => ({ x: p.x, z: p.z })),
     });
-    if (!free) Terrain.cutTrees(runTrees(plan.dense));
+    if (!free) Terrain.cutTrees(runTrees(plan.dense, plan.width));
     this.version++;
     if (free) return r;
     Game.spend(plan.cost);
@@ -1581,13 +1576,13 @@ const Net = {
     const r = Object.assign({ kind: 'run', id: this.seq.run++ }, o);
     r.piste = r.piste || r.id;                 // segments of one piste share its number
     r.name = `Run ${r.piste}`;
-    r.path = new Path(r.dense); r.len = r.path.length;
+    r.width = r.width || RUN_WIDTH;
     if (r.planned) r.cost = 0;
-    r.vis = this.ribbonFor(r);
-    this.group.add(r.vis);
-    const s = r.dense[Math.min(6, r.dense.length - 1)];
-    r.label = Labels.add(String(r.piste), `run run-${r.diff}${r.planned ? ' planned' : ''}`, { x: s.x, y: s.y + 22, z: s.z });
+    r.vis = new THREE.Group(); this.group.add(r.vis);
+    r.label = Labels.add(String(r.piste), `run run-${r.diff}${r.planned ? ' planned' : ''}`, { x: 0, y: 0, z: 0 });
+    this.placeRun(r, true);
     r.a.runs.push(r); r.b.runs.push(r); this.runs.push(r);
+    this.redrawRuns(r.box);
     this.rateRuns();
     return r;
   },
@@ -1602,18 +1597,57 @@ const Net = {
       const diff = rating(r.maxG);
       if (diff === r.diff) continue;
       r.label.el.classList.remove('run-' + r.diff); r.label.el.classList.add('run-' + diff);
-      r.diff = diff; changed.push(r);
-      this.group.remove(r.vis); disposeGroup(r.vis);
-      r.vis = this.ribbonFor(r); this.group.add(r.vis);
+      r.diff = diff; changed.push(r); this.stale.add(r);
     }
     return changed;
   },
 
-  // planned runs are a faint blueprint; graded plans show the target surface (flat, not yet dug)
-  ribbonFor(r) {
-    if (r.planned) return makeRibbon(r.dense, DIFF[r.diff].color, 0.3, RUN_WIDTH, null, !!r.gradeDeg);
-    const line = makeRibbon(r.dense, DIFF[r.diff].color);
-    return bridgeSpans(r.dense).length ? makeBridges(r.dense).add(line) : line;
+  // after a run's points changed (`line`: where they lie, not only how high)
+  placeRun(r, line = false) {
+    const s = r.dense[Math.min(6, r.dense.length - 1)], xs = r.dense.map((p) => p.x), zs = r.dense.map((p) => p.z), m = r.width / 2 + 9;
+    r.path = new Path(r.dense); r.len = r.path.length;
+    r.box = { x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, z0: Math.min(...zs) - m, z1: Math.max(...zs) + m };
+    Object.assign(r.label.pos, { x: s.x, y: s.y + 22, z: s.z });
+    if (line) r.field = null;
+  },
+  // Runs are drawn once per frame, however often they changed: here they are marked, all those that touch `box`
+  // (m), because a run's edges are left out where another one meets it.
+  redrawRuns(box) { for (const r of this.runs) if (this.meet(r.box, box)) this.stale.add(r); },
+  meet(a, b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1; },
+  drawRuns() {
+    for (const r of this.stale) {
+      if (!this.runs.includes(r)) continue;
+      const met = this.fieldsNear(r.box, r);
+      disposeGroup(r.vis); r.vis.clear();
+      r.vis.add(Piste.skin(r.dense, r.width, DIFF[r.diff].color, met, r.planned ? 'plan' : 'snow', r.field || (r.field = Piste.field(r.dense, r.width))));
+      if (r.planned) continue;
+      if (bridgeSpans(r.dense).length) r.vis.add(makeBridges(r.dense));
+      const posts = Piste.posts(r, met); if (posts) r.vis.add(posts);
+    }
+    this.stale.clear();
+  },
+  // where the finished runs in a box lie, for drawing one that meets them
+  fieldsNear(box, except = null) {
+    return this.runs.filter((x) => x !== except && !x.planned && this.meet(x.box, box)).map((x) => x.field || (x.field = Piste.field(x.dense, x.width)));
+  },
+
+  // Give a run another line, width or steepness. Its ends stay, and so do the skiers on it.
+  changeRun(r, plan) {
+    const was = r.len;
+    this.redrawRuns(r.box);
+    if (plan.gradeDeg && !r.planned) {
+      Game.dig(runEarthOp(plan.dense, plan.width));
+      this.refreshHeights();
+      layOnGround(plan.dense);
+    }
+    plan.dense[0] = { x: r.a.x, y: r.a.y, z: r.a.z }; plan.dense[plan.dense.length - 1] = { x: r.b.x, y: r.b.y, z: r.b.z };
+    Object.assign(r, { dense: spanDecks(plan.dense), width: plan.width, gradeDeg: plan.gradeDeg || null, cross: plan.cross || 0, points: plan.points.map((p) => ({ x: p.x, z: p.z })) });
+    this.placeRun(r, true);
+    for (const s of Game.skiers) if (s.edge === r) s.d *= r.len / was;
+    if (!r.planned) { r.cost += plan.build; Terrain.cutTrees(runTrees(r.dense, r.width)); Game.spend(plan.cost); }
+    this.rateRuns(); this.redrawRuns(r.box);
+    this.version++;
+    return r;
   },
 
   // What confirming a plan costs right now (trees and earthworks are counted on today's terrain).
@@ -1628,9 +1662,9 @@ const Net = {
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
     let earth = 0;
-    if (e.gradeDeg) earth = (() => { const w = runEarthwork(e.dense); return (w.cut + w.fill) * EARTH_COST; })();
-    const build = e.len * RUN_COST_PER_M + earth + bridgeCost(e.dense);
-    return { build, total: build + runTrees(e.dense).length * TREE_COST };
+    if (e.gradeDeg) { const w = Terrain.computeEarthwork(runEarthOp(e.dense, e.width)); earth = (w.cut + w.fill) * EARTH_COST; }
+    const build = (e.len * RUN_COST_PER_M * e.width) / RUN_WIDTH + earth + bridgeCost(e.dense);
+    return { build, total: build + runTrees(e.dense, e.width).length * TREE_COST };
   },
 
   plans() { return [...this.lifts, ...this.runs].filter((e) => e.planned && !(e.kind === 'lift' && atCurve(e))); },
@@ -1663,11 +1697,13 @@ const Net = {
       if (e.issues.length && e.track) e.awaitTrack = true;
     } else {
       if (e.gradeDeg) {
-        for (const op of runEarthOps(e.dense)) { Terrain.applyEarthwork(op); Game.earthworks.push(op); }
+        Game.dig(runEarthOp(e.dense, e.width));
       }
       e.planned = false; e.cost = c.build;
-      Terrain.cutTrees(runTrees(e.dense));
-      this.refreshHeights();                       // this run now sits on the real (dug) ground
+      Terrain.cutTrees(runTrees(e.dense, e.width));
+      this.refreshHeights();
+      layOnGround(e.dense); this.placeRun(e); this.redrawRuns(e.box);   // it now sits on the real (dug) ground
+      this.rateRuns();
       e.label.el.classList.remove('planned');
     }
     Game.spend(c.total);
@@ -1701,7 +1737,7 @@ const Net = {
     const jp = { x: J.x, y: J.y, z: J.z };
     const first = d.slice(0, i).concat([jp]), second = [jp].concat(d.slice(i + 1));
     const cutAt = r.path.cum[i], frac = cutAt / r.path.length;
-    const base = { diff: r.diff, maxG: r.maxG, gradeDeg: r.gradeDeg, cross: r.cross, piste: r.piste, planned: r.planned };
+    const base = { diff: r.diff, maxG: r.maxG, gradeDeg: r.gradeDeg, cross: r.cross, piste: r.piste, planned: r.planned, width: r.width };
     // detach the old segment (no refund: it is being re-used)
     this.runs.splice(this.runs.indexOf(r), 1);
     for (const n of [r.a, r.b]) n.runs = n.runs.filter((x) => x !== r);
@@ -1724,6 +1760,7 @@ const Net = {
   remove1(e) {
     const partners = e.kind === 'lift' ? [Lifts.partnerBelow(e), Lifts.partnerAbove(e)].filter(Boolean) : [];
     const list = e.kind === 'lift' ? this.lifts : this.runs, key = e.kind === 'lift' ? 'lifts' : 'runs';
+    if (e.kind === 'run') this.redrawRuns(e.box);
     list.splice(list.indexOf(e), 1);
     for (const n of [e.a, e.b]) n[key] = n[key].filter((x) => x !== e);
     this.group.remove(e.vis); (e.kind === 'lift' ? Lifts.dispose(e.vis) : disposeGroup(e.vis)); e.label.remove();
@@ -1848,6 +1885,7 @@ const Game = {
   // guests come for the views: clear more than 10 % of the forest and demand drops
   scenery() { return 1 - clamp(1 - this.forestLeft() - 0.1, 0, 0.5) * 1.2; },
 
+  dig(op) { Terrain.applyEarthwork(op); this.earthworks.push(op); },
   cutAt(x, z, r) {
     const idx = Terrain.treesNear([{ x, z }], r);
     const n = Math.min(idx.length, Math.floor(Math.max(0, this.money) / TREE_COST));
@@ -2157,8 +2195,8 @@ const Game = {
   // ---------- spreading out ----------
   // how much a guest minds crowds: everyone a little, better skiers a lot
   crowdAversion(skill) { return 0.5 + (SKILL[skill].crowd || 0); },
-  // skiers per 100 m of piste right now
-  runCrowd(r) { return (r.load || 0) / Math.max(1, r.path.length / 100); },
+  // skiers per 100 m of piste right now, as if it had the usual width
+  runCrowd(r) { return (r.load || 0) / Math.max(1, (r.path.length * r.width) / RUN_WIDTH / 100); },
   // what a crowded piste costs, in seconds of queueing it feels like: the ride is that much less fun
   runCrowdCost(r, skill) {
     const d = this.runCrowd(r) / 6;                  // up to 6 skiers per 100 m feels fine
@@ -2707,7 +2745,7 @@ const Game = {
   dailyCost() {
     let ops = Net.lifts.some((l) => !l.planned) || Net.runs.some((r) => !r.planned) ? FIXED_OP : 0;
     for (const l of Net.lifts) if (!l.planned) ops += Lifts.dailyCost(l);
-    for (const r of Net.runs) if (!r.planned) ops += r.len * RUN_OP_PER_M;
+    for (const r of Net.runs) if (!r.planned) ops += (r.len * RUN_OP_PER_M * r.width) / RUN_WIDTH;
     for (const n of Net.nodes) if (n.food) ops += FOOD_TYPES[n.food.type].op;
     return ops;
   },
@@ -2727,7 +2765,7 @@ const Game = {
       lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined, cost: l.cost,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
-      runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
+      runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, width: r.width === RUN_WIDTH ? undefined : r.width, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
       trees: Terrain.treeMask(),
       earthworks: this.earthworks,
     };
@@ -2736,7 +2774,7 @@ const Game = {
   restore(d) {
     // replay terrain edits first so everything is rebuilt on the graded ground
     for (const op of d.earthworks || []) { Terrain.applyEarthwork(op, false); this.earthworks.push(op); }
-    if (this.earthworks.length) { Terrain.refreshMesh(); Net.refreshHeights(); }
+    if (this.earthworks.length) { Terrain.refreshMesh(); Terrain.dirty = null; Net.refreshHeights(); }
     const byId = new Map();
     for (const b of d.bases) { const n = Net.nodes.find((x) => x.base && x.name === b.name); if (n) byId.set(b.id, n); }
     for (const n of d.nodes) byId.set(n.id, Net.addNode(n.x, n.z, n.food ? { food: { ...n.food } } : {}));
@@ -2757,7 +2795,7 @@ const Game = {
       const pts = r.points.map((p) => ({ ...p }));
       pts[0].node = byId.get(r.a); pts[pts.length - 1].node = byId.get(r.b);
       // built runs: the terrain is already graded, recompute on the real surface; graded plans: target profile
-      const plan = Net.runPlan(pts, true, r.planned ? r.gradeDeg : null, r.bridges || null);
+      const plan = Net.runPlan(pts, true, r.planned ? r.gradeDeg : null, r.bridges || null, r.width);
       plan.planned = !!r.planned;
       if (plan.dense) {
         if (r.gradeDeg) plan.gradeDeg = r.gradeDeg;
@@ -2827,6 +2865,7 @@ const Game = {
 
   render() {
     const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
+    Net.drawRuns();
     for (const k in this.people) this.people[k].count = 0;
     for (const n of Net.nodes) if (n.vis && n.vis.userData.post) n.vis.visible = !n.lifts.length;      // no signpost where a station stands
     // person s in a pose, feet (or seat) at (x, y, z), facing yaw, pitched along the slope and leaning into a turn
@@ -2841,9 +2880,9 @@ const Game = {
     for (const s of this.skiers) {
       if (s.state === 'ski') {
         const p = s.edge.path.at(s.d, TMP), h = Math.hypot(p.dx, p.dz) || 1;
-        const off = Math.sin(s.d / 28 + s.wig) * RUN_WIDTH * 0.33;
+        const swing = s.edge.width * 0.33, off = Math.sin(s.d / 28 + s.wig) * swing;
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
-        const w = Math.atan2(Math.cos(s.d / 28 + s.wig) * RUN_WIDTH * 0.33 / 28, 1);           // heading of the turn against the run's
+        const w = Math.atan2((Math.cos(s.d / 28 + s.wig) * swing) / 28, 1);           // heading of the turn against the run's
         put('ski', s, x, p.deck ? Math.max(p.y, Terrain.height(x, z)) : Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE, -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 28 + s.wig) * 0.3);
       } else if (s.state === 'eat' && s.seated && s.place) {
         const p = s.place, k = s.seat;
@@ -3150,6 +3189,7 @@ const Save = {
     return s.nodes.every((n) => n && Number.isFinite(n.x) && Number.isFinite(n.z) && (!n.food || Object.hasOwn(FOOD_TYPES, n.food.type))) &&
       s.lifts.every((l) => ends(l) && Object.hasOwn(LIFT_TYPES, LIFT_ALIASES[l.type] || l.type)) &&
       s.runs.every((r) => ends(r) && Array.isArray(r.points) && r.points.length > 1 &&
+        (r.width == null || (r.width >= RUN_WIDTHS[0] && r.width <= RUN_WIDTHS[1])) &&
         (r.bridges == null || (Array.isArray(r.bridges) && r.bridges.every((b) => Array.isArray(b) && b.length === 2 && b.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))))));
   },
   importData(d) {

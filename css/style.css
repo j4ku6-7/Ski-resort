@@ -141,7 +141,7 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 #lp-name { flex: 1; min-width: 0; font: inherit; font-weight: 700; font-size: 16px; border: 1px solid transparent; border-radius: 6px; padding: 3px 5px; }
 #lp-name:hover, #lp-name:focus { border-color: #cfd8e3; }
 #lp-close { border: 0; background: #e8eef5; border-radius: 6px; padding: 4px 8px; }
-#food-types .row, #lift-panel .row, #food-panel .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eef1f5; font-size: 13px; }
+#food-types .row, #lift-panel .row, #food-panel .row, #run-panel .row, #run-options .row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eef1f5; font-size: 13px; }
 .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-top: 10px; font-size: 13px; }
 .slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; accent-color: #1f6feb; }
 .slider > span:last-child { grid-column: 2; grid-row: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -155,22 +155,27 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .danger-btn.confirm { background: #c62f2f; color: #fff; }
 
 /* ---------- run grading ---------- */
-#run-options b.diff-0 { color: #2f7de1; } #run-options b.diff-1 { color: #e0393e; } #run-options b.diff-2 { color: #18181c; }
 .presets { display: flex; gap: 6px; margin-top: 8px; }
 .presets button { flex: 1; border: 1px solid #cfd8e3; background: #fff; border-radius: 8px; padding: 6px 4px; font-size: 12.5px; }
 .presets button.active { border-color: #1f6feb; background: #eef4ff; font-weight: 700; }
-#run-options .presets button:nth-child(1) { color: #2f7de1; } #run-options .presets button:nth-child(2) { color: #d6332f; }
-#flat-modes { display: grid; grid-template-columns: 1fr 1fr; }
+#ro-diff button { font-weight: 700; border-width: 2px; }
+#ro-diff button:nth-child(1) { color: #2f7de1; } #ro-diff button:nth-child(2) { color: #d6332f; }
+#ro-diff button:nth-child(1).active { background: #2f7de1; } #ro-diff button:nth-child(2).active { background: #d6332f; } #ro-diff button:nth-child(3).active { background: #18181c; }
+#ro-diff button.active { color: #fff; border-color: transparent; }
+.go-btn { width: 100%; margin-top: 10px; border: 0; border-radius: 8px; padding: 10px; background: #1a8f4c; color: #fff; font-weight: 700; font-size: 15px; }
+.go-btn:disabled { background: #cfd8e3; color: #5b6673; cursor: default; }
+/* a run's profile: grey = the hill as it is, the line = the piste in the colour of its steepness */
+.profile { margin: 10px 0 4px; } .profile svg { display: block; width: 100%; touch-action: none; }
+.profile text { font-size: 10.5px; fill: #5b6673; } .profile .read { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #5b6673; min-height: 17px; }
+.profile .key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 8px; }
+#flat-modes { display: grid; grid-template-columns: repeat(3, 1fr); }
 .tb-row #contours.active { background: #8a5a2e; color: #fff; }
 .tb-row #relief.active { background: #5d6f86; color: #fff; }
 
 /* ---------- earthworks ---------- */
 #hintbar { flex-wrap: wrap; }
-#earth-info { flex-basis: 100%; font-size: 13px; }
-#earth-info .cut { color: #ff5a3c; } #earth-info .fill { color: #4a8dff; }
 .warn { color: #ffcf5a; }
 .side-panel .warn { color: #a05a00; }
-#grade-it { border: 0; border-radius: 8px; padding: 6px 12px; background: #ffcf5a; font-weight: 700; white-space: nowrap; }
 .tb-row #earthworks.active { background: #b5452b; color: #fff; }
 .join { color: #35e0ff; }
 
@@ -273,8 +278,8 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .conn-row button { border: 1px solid #cfd8e3; background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 12px; cursor: pointer; }
 .conn-end .ghost-btn { margin-top: 4px; width: 100%; }
 #lp-track { margin: 6px 0; }
-#food-panel .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-#food-panel .ph button { border: 0; background: none; font-size: 16px; cursor: pointer; }
+#food-panel .ph, #run-panel .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+#food-panel .ph button, #run-panel .ph button { border: 0; background: none; font-size: 16px; cursor: pointer; }
 #fp-conn-box { margin: 8px 0; font-size: 13px; }
 #fp-conn-box summary { cursor: pointer; font-weight: 600; }
 #fp-conn .ghost-btn { margin-top: 6px; width: 100%; }
