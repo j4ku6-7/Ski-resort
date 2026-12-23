@@ -235,6 +235,8 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
    - Experts ski all runs.
    - Freeriders (about 1 in 12) ride the lifts and then ski their own off-piste lines down the real mountain, up to 45°, to a lift bottom or a lodge. They pick the biggest lines from each lift top, and they'll also ski red and black runs. A lift whose top has no run but does have a freeride line down still gets freeriders.
 
+   Nobody takes a lift or a run to a place they can't get home from, not even for lunch or a view. If a blue run ends where only a black one goes on, beginners stay off it, and off the lift that leads to it.
+
    **Villages and viewpoints.** Each map has a few real villages (🏘) and viewpoints (🔭):
    - Some guests stay in a **village**. While no lift or run reaches it, they come by bus to a lodge. Join it to your lifts (start a lift there, or end a run there), and they start the day from their doorstep and ski home in the evening, which they enjoy. Each joined village also brings more visitors (up to +40 % in all). Villages have cafés with 200 seats, and their houses are decoration, so you can build between them.
    - A **viewpoint** is reached from any lift station, run end or restaurant within 250 m. Guests walk over, stay a few minutes and come back happier. While you build, a yellow ring shows that range, and the label says *no lift within 250 m* until something is close enough.

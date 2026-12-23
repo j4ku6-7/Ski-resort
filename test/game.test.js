@@ -598,6 +598,27 @@ test('at a tramway mid-station each section has its own berth, level with the pl
   }
 });
 
+test('guests go nowhere they cannot get home from', () => {
+  boot(sample().save); Game.money = 1e9; Game.time = 11 * 3600;
+  const runsFrom = (n) => Net.hubOf(n).flatMap((h) => h.runs.filter((r) => r.a === h));
+  // Run 53 and the reds after it end where only blacks go on: intermediates keep off it, until those are made red
+  const red = Net.runs.find((r) => r.name === 'Run 53'), blacks = Net.runs.filter((r) => r.diff === 2);
+  assert.ok(red.diff === 1 && !Game.skis(red, red.a, 1) && Game.skis(red, red.a, 2));
+  for (const r of blacks) r.diff = 1;
+  Net.version++;
+  assert.ok(Game.skis(red, red.a, 1));
+  // a chairlift with only blacks down from its top: not even hungry beginners go up to the hut there
+  const l = Net.lifts.find((x) => !x.T.enclosed && Game.rides(x, x.a, 0) && Net.hubOf(x.a).some((h) => h.base) && !Net.hubOf(x.b).some((h) => h.lifts.some((y) => y !== x)));
+  for (const r of runsFrom(l.b)) r.diff = 2;
+  l.b.food = { type: 'hut', name: 'Top hut' }; Net.version++;
+  const hungry = (skill) => { const s = { skill, node: l.a, need: { kind: 'lunch', at: Game.time }, fav: l.b, done: 1, want: 5, happy: 80, trips: [], meals: [], seen: new Set(), state: 'atNode', wig: 0, pace: 1 }; Game.decide(s); return s; };
+  for (let k = 0; k < 40; k++) assert.notEqual(hungry(0).edge, l);
+  assert.equal(hungry(2).edge, l, 'an expert does');
+  for (const r of runsFrom(l.b)) r.planned = true;
+  Net.version++;
+  assert.ok(Game.rides(l, l.a, 0), 'where nobody gets home the pistes are not finished: they go, and the game says who gets stuck');
+});
+
 test('a single-cabin tramway has one cabin on one track and no pylons: up with one queue, down with the other', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);

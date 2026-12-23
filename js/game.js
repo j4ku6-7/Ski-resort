@@ -2283,6 +2283,9 @@ const Game = {
   // ---------- spreading out ----------
   // how much a guest minds crowds: everyone a little, better skiers a lot
   crowdAversion(skill) { return 0.5 + (SKILL[skill].crowd || 0); },
+  // Can they ski run r from node h, and get on lift l there? Not if it takes them where the only ways home are too hard for them.
+  skis(r, h, skill) { return r.a === h && !r.planned && r.diff <= SKILL[skill].maxDiff && !this.trap(h, r.b, skill); },
+  rides(l, h, skill) { return l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && !this.trap(h, l.b, skill); },
   // skiers per 100 m of piste right now, as if it had the usual width
   runCrowd(r) { return (r.load || 0) / Math.max(1, (r.path.length * r.width) / RUN_WIDTH / 100); },
   // what a crowded piste costs, in seconds of queueing it feels like: the ride is that much less fun
@@ -2298,11 +2301,11 @@ const Game = {
     const k = n.id * 4 + skill;
     if (this._wa.has(k)) return this._wa.get(k);
     this._wa.set(k, 0);                                  // guards against loops through footpaths
-    const max = SKILL[skill].maxDiff, hubs = Net.hubOf(n);
+    const hubs = Net.hubOf(n);
     let best = Infinity, any = false;
     for (const h of hubs) {
-      for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && this.liftUseful(l, skill)) { any = true; best = Math.min(best, Lifts.waitTime(l)); }
-      for (const r of h.runs) if (r.a === h && !r.planned && r.diff <= max && !hubs.includes(r.b)) { any = true; best = Math.min(best, this.runCrowdCost(r, skill) + this.hassleAhead(r.b, skill)); }
+      for (const l of h.lifts) if (this.rides(l, h, skill) && this.liftUseful(l, skill)) { any = true; best = Math.min(best, Lifts.waitTime(l)); }
+      for (const r of h.runs) if (this.skis(r, h, skill) && !hubs.includes(r.b)) { any = true; best = Math.min(best, this.runCrowdCost(r, skill) + this.hassleAhead(r.b, skill)); }
     }
     const v = Math.min(1800, any ? best : 0);
     this._wa.set(k, v);
@@ -2311,7 +2314,7 @@ const Game = {
   // at a base area: the shortest queue for a lift that leads somewhere for this guest, plus what's above it
   baseHassle(b, skill) {
     let best = 1800;
-    for (const h of Net.hubOf(b)) for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && this.liftUseful(l, skill))
+    for (const h of Net.hubOf(b)) for (const l of h.lifts) if (this.rides(l, h, skill) && this.liftUseful(l, skill))
       best = Math.min(best, Lifts.waitTime(l) + 0.25 * this.hassleAhead(l.b, skill));
     return best;
   },
@@ -2333,14 +2336,27 @@ const Game = {
   // (queue + ride), rides down and footpaths. Refreshed every few game minutes, since queues change.
   travelEdges(skill) {
     const key = Net.version + ':' + Math.floor(this.time / 120);
-    if (this._teKey !== key) { this._teKey = key; this._te = []; }
+    if (this._teKey !== key) { this._teKey = key; this._te = []; this._home = []; }
     if (this._te[skill]) return this._te[skill];
     const sk = SKILL[skill], out = [];
     for (const r of Net.runs) if (!r.planned && r.diff <= sk.maxDiff) out.push([r.a, r.b, r.path.length / (sk.speed * 0.9)]);
     for (const l of Net.lifts) if (!l.planned && Lifts.running(l)) out.push([l.a, l.b, Lifts.waitTime(l) + Lifts.rideTime(l)]);
     for (const l of Net.lifts) if (this.canRideDown(l)) out.push([l.b, l.a, this.downWait(l) + Lifts.rideTime(l)]);
     for (const p of Net.paths) { const t = Math.hypot(p.a.x - p.b.x, p.a.z - p.b.z) / 1.4; out.push([p.a, p.b, t], [p.b, p.a, t]); }
-    return (this._te[skill] = out);
+    this._te[skill] = out; this._home[skill] = this.dijkstra(this.goalSeeds('home'), this.arriving(out));
+    return (this._te[skill] = out.filter(([a, b]) => !this.trap(a, b, skill)));
+  },
+  arriving(edges) {                                  // node -> [ [from node, seconds] ] edges arriving here
+    const into = new Map();
+    for (const [a, b, t] of edges) { if (!into.has(b)) into.set(b, []); into.get(b).push([a, t]); }
+    return into;
+  },
+  // Does going from a to b strand guests of this skill: better skiers get home from there, they don't? (Where nobody
+  // gets home the network isn't finished: they go, get stuck, and the game says so.)
+  trap(a, b, skill) {
+    this.travelEdges(skill); this.travelEdges(2);
+    const stuck = (n) => !this._home[skill].has(n) && this._home[2].has(n);
+    return stuck(b) && !stuck(a);
   },
   dijkstra(seeds, adj) {
     const dist = new Map(seeds), done = new Set();
@@ -2371,9 +2387,7 @@ const Game = {
     if (this._ftKey !== key) { this._ftKey = key; this._ft = {}; }
     const k = goal + '|' + skill;
     if (this._ft[k]) return this._ft[k];
-    const into = new Map();                          // node -> [ [from node, seconds] ] edges arriving here
-    for (const [a, b, t] of this.travelEdges(skill)) { if (!into.has(b)) into.set(b, []); into.get(b).push([a, t]); }
-    return (this._ft[k] = this.dijkstra(this.goalSeeds(goal), into));
+    return (this._ft[k] = this.dijkstra(this.goalSeeds(goal), this.arriving(this.travelEdges(skill))));
   },
   // Travel time from one node to every other (forward Dijkstra), for picking where to go next.
   routeFrom(skill, node) {
@@ -2422,13 +2436,13 @@ const Game = {
     s.recheck = 0;
     const place = s.place, wait = this.seatWait(place);
     if (wait < 5 * 60) return false;
-    const hubs = Net.hubOf(place), max = SKILL[s.skill].maxDiff;
+    const hubs = Net.hubOf(place);
     const next = hubs.find((h) => h !== place && this.hasFood(h) && !this.seatWait(h));
     if (next) { s.place = null; this.sitDown(s, next); return true; }          // room next door
     const opts = [];
     for (const h of hubs) {
-      for (const r of h.runs) if (r.a === h && !r.planned && r.diff <= max) opts.push([r, 1]);
-      for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l)) opts.push([l, 1]);
+      for (const r of h.runs) if (this.skis(r, h, s.skill)) opts.push([r, 1]);
+      for (const l of h.lifts) if (this.rides(l, h, s.skill)) opts.push([l, 1]);
     }
     for (const d of this.downRides(hubs)) opts.push([d, 1]);
     const go = this.toward(s, opts, 'food');
@@ -2460,19 +2474,20 @@ const Game = {
   },
 
   reach(node, skill) {
-    const seen = new Set(Net.hubOf(node)), q = [...seen], max = SKILL[skill].maxDiff;
+    const seen = new Set(Net.hubOf(node)), q = [...seen];
     while (q.length) {
       const n = q.shift();
       for (const m of n.links) if (!seen.has(m)) { seen.add(m); q.push(m); }
-      for (const r of n.runs) if (r.a === n && !r.planned && r.diff <= max) return true;
+      if (n.runs.some((r) => this.skis(r, n, skill))) return true;
       if (SKILL[skill].offPiste && this.freeLines(n).length) return true;
-      for (const l of n.lifts) if (l.a === n && Lifts.running(l) && !l.planned && !seen.has(l.b)) { seen.add(l.b); q.push(l.b); }
+      for (const l of n.lifts) if (l.a === n && Lifts.running(l) && !l.planned && !seen.has(l.b) && !this.trap(n, l.b, skill)) { seen.add(l.b); q.push(l.b); }
     }
     return false;
   },
 
   liftUseful(l, skill) {
-    if (l._uv !== Net.version) { l._uv = Net.version; l._u = SKILL.map(() => null); }
+    const key = Net.version + ':' + Math.floor(this.time / 120);          // (the wind stops lifts and lets them go again)
+    if (l._uv !== key) { l._uv = key; l._u = SKILL.map(() => null); }
     if (l._u[skill] === null) l._u[skill] = this.reach(l.b, skill);
     return l._u[skill];
   },
@@ -2498,8 +2513,7 @@ const Game = {
   },
 
   canStart(n0, skill) {
-    return Net.hubOf(n0).some((n) => n.runs.some((r) => r.a === n && !r.planned && r.diff <= SKILL[skill].maxDiff) ||
-           n.lifts.some((l) => l.a === n && Lifts.running(l) && !l.planned && !atCurve(l) && this.liftUseful(l, skill)));
+    return Net.hubOf(n0).some((n) => n.runs.some((r) => this.skis(r, n, skill)) || n.lifts.some((l) => this.rides(l, n, skill) && this.liftUseful(l, skill)));
   },
 
   decide(s) {
@@ -2542,15 +2556,14 @@ const Game = {
     if (s.done >= s.want + 4) return this.leave(s);
     const opts = [];
     for (const h of hubs) for (const r of h.runs) {
-      if (r.a !== h || r.planned || r.diff > sk.maxDiff) continue;
+      if (!this.skis(r, h, s.skill)) continue;
       let w = 1 + sk.pref[r.diff] + (r !== s.last ? 2 : 0);
       if (tired && r.b.base) w *= 4;
       w *= this.dodge(this.runCrowdCost(r, s.skill) + this.hassleAhead(r.b, s.skill), s.skill);   // a quieter piste, a short queue at the bottom
       opts.push([r, w]);
     }
     for (const h of hubs) for (const l of h.lifts) {
-      if (l.a !== h || !Lifts.running(l) || l.planned || !this.liftUseful(l, s.skill)) continue;
-      if (atCurve(l)) continue;                                    // no getting on at a curve pylon
+      if (!this.rides(l, h, s.skill) || !this.liftUseful(l, s.skill)) continue;
       // pick by expected wait + ride time; beginners avoid T-bars, everyone likes a warm cabin
       let w = 3 / (1 + (Lifts.waitTime(l) + Lifts.rideTime(l) * 0.3) / 300);
       if (l.T.beginnerPenalty && s.skill === 0) w *= 0.3;
@@ -2571,7 +2584,7 @@ const Game = {
     const downs = this.downRides(hubs);
     const goalOpts = () => {
       const all = opts.filter(([e]) => e.kind === 'run').map(([e]) => [e, 1]);
-      for (const h of hubs) for (const l of h.lifts) if (l.a === h && Lifts.running(l) && !l.planned && !atCurve(l)) all.push([l, 1]);
+      for (const h of hubs) for (const l of h.lifts) if (this.rides(l, h, s.skill)) all.push([l, 1]);
       return all.concat(downs.map((d) => [d, 1]));
     };
     if (fav) {
@@ -2595,7 +2608,7 @@ const Game = {
     }
     if (!opts.length) {
       if (atBase) {
-        if (!s.done) { s.happy -= 50; this.note('refund', -50, sk.name); this.money -= TICKET; this.stats.revenue -= TICKET; this.stats.refunds++; this.warn('skill' + s.skill, `${sk.name} can't find anything to ski — they need ${sk.maxDiff ? 'easier' : 'blue'} runs from a lift.`); }
+        if (!s.done) { s.happy -= 50; this.note('refund', -50, sk.name); this.money -= TICKET; this.stats.revenue -= TICKET; this.stats.refunds++; this.warn('skill' + s.skill, `${sk.name} can't find anything to ski — they need ${sk.maxDiff ? 'easier' : 'blue'} runs all the way down from a lift to a lodge.`); }
         return this.leave(s);
       }
       return this.strand(s);
@@ -2669,7 +2682,7 @@ const Game = {
       if (!(n.village || n.lifts.some((l) => l.b === n && !l.planned && Lifts.running(l)))) continue;
       const t = from.get(n), d = Math.hypot(n.x - s.node.x, n.z - s.node.z);
       if (t == null || t < 240 || t > 3600 || d < 900 || !this.canStart(n, s.skill)) continue;
-      const starts = Net.hubOf(n).reduce((a, h) => a + h.runs.filter((r) => r.a === h && !r.planned && r.diff <= SKILL[s.skill].maxDiff).length, 0);
+      const starts = Net.hubOf(n).reduce((a, h) => a + h.runs.filter((r) => this.skis(r, h, s.skill)).length, 0);
       c.push([n, (1 + starts) * (n.village ? 0.5 : 1) * (1 + Math.min(1, d / 3000)) * Math.exp(-t / 1800)]);
     }
     if (!c.length) { this.missed('explore', 'anywhere'); return null; }

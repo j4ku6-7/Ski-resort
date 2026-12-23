@@ -23,7 +23,7 @@ const FILES = {
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
   'js/lifts.js': 'sha256-inM5OFcZqM8RRYRXMqDzwfjCjsJyTmsLN7Dk+QibVOk=',
   'js/piste.js': 'sha256-YnIb9vyrePmDQrbOW+4H/eCl+7qNlfy3eHSSOPitpFg=',
-  'js/game.js': 'sha256-4IPerbCMUppq4X4wblOgArYGp5fhCksd6jXdhl6FIxE=',
+  'js/game.js': 'sha256-Iy0433nauzChU7toLfTyScw/rPoq1w9RjyF8BzGa92Y=',
   'js/main.js': 'sha256-5/8hy5iUrQngPZ3aw3c5i8j0dV6vdssp6NAvc/czRVY=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
