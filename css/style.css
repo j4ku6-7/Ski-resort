@@ -322,8 +322,11 @@ html, body { overscroll-behavior: none; }
   #hintbar { bottom: 10px; padding: 8px 12px; gap: 8px; font-size: 13px; }
   #hintbar button { padding: 10px 16px; font-size: 14px; }
   #toasts { top: calc(var(--top) + 52px); bottom: auto; }
-  .pd-head .dim, #pylon-panel > p.dim { display: none; }
-  #profile-dock { bottom: 120px; height: 170px; }
+  #pylon-panel > p.dim { display: none; }
+  /* the pylon editor: its panel above, the side view below, and the mountain between them */
+  .pylons #hintbar, .pd-head .wide { display: none; }
+  .pylons #pylon-panel { max-height: 32vh; }
+  #profile-dock { bottom: 10px; height: 160px; }
 }
-@media (max-height: 520px) { .side-panel { max-height: calc(100vh - var(--top) - 10px); } :root { --right: 320px; } #toasts { top: var(--top); } #profile-dock { bottom: 64px; height: 130px; } }
+@media (max-height: 520px) { .side-panel { max-height: calc(100vh - var(--top) - 10px); } :root { --right: 320px; } #toasts { top: var(--top); } #profile-dock { height: 120px; } .pylons #pylon-panel { max-height: calc(100vh - var(--top) - 10px); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

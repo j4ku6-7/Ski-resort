@@ -194,7 +194,7 @@ const FLAT = {
 
 const App = {
   tool: 'select', draft: null, hover: null, preview: null, liftType: 'chair4', foodType: 'hut', panelLift: null,
-  manualPylons: false, edit: null, planMode: false, pylonFocus: true,
+  manualPylons: false, edit: null, planMode: false, pylonFocus: true, shift: { x: 0, y: 0 }, hold: null,
   lay: { diff: 0, width: RUN_WIDTH, find: true, shape: true, bridge: true },      // how the next run is laid
 
   init() {
@@ -497,7 +497,8 @@ const App = {
     this.last = performance.now();
     this.hudTimer = 0;
     addEventListener('resize', () => {
-      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); this.shiftView(0, 0);
+      if (this.edit && this.edit.sel != null) this.focusPylon(this.edit.sel);
     });
     if (save) UI.toast(`Welcome back: day ${Game.day}, ${money(Game.money)}.`);
     const un = save && Game.untangled;
@@ -720,6 +721,7 @@ const App = {
     $('#flat-options').hidden = t !== 'flatten';
     $('#pylon-panel').hidden = t !== 'pylons';
     $('#profile-dock').hidden = t !== 'pylons';
+    $('#hud').classList.toggle('pylons', t === 'pylons');
     for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === t);
     const drawing = t === 'run' || t === 'cut';
     Terrain.showSlopeMap(t === 'run' ? this.lay.diff : null);
@@ -1319,10 +1321,7 @@ const App = {
     this.signSteep(spots, r.diff - 1);
     box.innerHTML = `<p class="small">${DIFF[r.diff].name}, not ${DIFF[r.diff - 1].name.toLowerCase()}: over ${RATE_MAX[r.diff - 1]}% steep in ${spots.length > 1 ? `${spots.length} places` : 'one place'}, marked on the mountain</p>` +
       spots.slice(0, 6).map((s, k) => `<button data-steep="${k}" aria-label="Show this place">▲ ${Math.round(s.g * 100)}% · ${fmt(s.len)} m${s.here ? '' : ', another part'}</button>`).join('');
-    for (const b of box.querySelectorAll('button')) b.onclick = () => {
-      const { p } = spots[b.dataset.steep], c = this.camera.position, d = flatDist(c, p) || 1, on = innerWidth <= 760 ? 40 : 0;      // (on a phone the panel lies over the middle: the place goes below it)
-      this.flyTo({ x: p.x + ((p.x - c.x) / d) * on, y: p.y, z: p.z + ((p.z - c.z) / d) * on }, 260);
-    };
+    for (const b of box.querySelectorAll('button')) b.onclick = () => this.flyTo(spots[b.dataset.steep].p, 260);
   },
   // lay a finished run anew: the same tool, starting from the line it has
   editRun(r) {
@@ -1723,10 +1722,10 @@ const App = {
     this.profScale = null;
     this.setTool('pylons');
     this.applyPylons();
-    const hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z), mid = { x: (l.a.x + l.b.x) / 2, z: (l.a.z + l.b.z) / 2 };
-    mid.y = Terrain.height(mid.x, mid.z);
-    const side = Math.sign((this.camera.position.x - mid.x) * l.dir.px + (this.camera.position.z - mid.z) * l.dir.pz) || 1;
-    this.flyTo(mid, Math.max(400, hl * 0.85), { x: l.dir.px * side, y: 0.45, z: l.dir.pz * side });
+    const hl = flatDist(l.a, l.b), mid = { x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2, z: (l.a.z + l.b.z) / 2 }, { ux, uz, px, pz } = l.dir;
+    const side = Math.sign((this.camera.position.x - mid.x) * px + (this.camera.position.z - mid.z) * pz) || 1, dist = Math.max(150, this.fitDist(hl * 1.25, l.b.y - l.a.y + T.towerH * 2 + 30));
+    const at = (k) => ({ x: mid.x + ux * hl * k, y: mid.y + (l.b.y - l.a.y) * k + T.towerH, z: mid.z + uz * hl * k });
+    this.flyTo(mid, dist, this.clearWay([at(-0.4), at(0), at(0.4)], dist, [[px * side, 0.45, pz * side], [-px * side, 0.45, -pz * side], [px * side, 0.9, pz * side], [-px * side, 0.9, -pz * side]]));
   },
 
   applyPylons() {
@@ -2058,7 +2057,7 @@ const App = {
       cv.setPointerCapture(ev.pointerId);
       this.applyPylons();
     });
-    cv.addEventListener('pointerup', () => { if (this.profDrag != null) { this.profDrag = null; this.profScale = null; this.applyPylons(); } });
+    cv.addEventListener('pointerup', () => { if (this.profDrag != null) { const i = this.profDrag; this.profDrag = null; this.profScale = null; this.applyPylons(); this.focusPylon(i); } });
     cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
     addEventListener('resize', () => this.drawProfile());
   },
@@ -2072,17 +2071,18 @@ const App = {
     if (focus) this.focusPylon(i);
   },
 
-  // side view of one pylon, framed to its height, from whichever side of the line the camera is on
+  // side view of one pylon, framed to its height, from where the camera is if nothing stands in the way there
   focusPylon(i) {
     const e = this.edit;
     if (!e || !this.pylonFocus) return;
-    const l = e.l, t = e.towers[i], inf = this.pylonInfo(i);
-    const hs = inf ? inf.head : t.s, x = l.a.x + l.dir.ux * hs, z = l.a.z + l.dir.uz * hs;
-    const g = Terrain.height(l.a.x + l.dir.ux * t.s, l.a.z + l.dir.uz * t.s), top = inf ? inf.y : g + t.h;
-    const span = inf && inf.heads.length > 1 ? Math.abs(inf.heads[1].s - inf.heads[0].s) : 0;
-    const side = Math.sign((this.camera.position.x - x) * l.dir.px + (this.camera.position.z - z) * l.dir.pz) || 1;
-    const dist = Math.max(70, (top - g) * 2.4 + span * 1.2);
-    this.flyTo({ x, y: g + (top - g) * 0.6, z }, dist, { x: l.dir.px * side + l.dir.ux * 0.35, y: 0.32, z: l.dir.pz * side + l.dir.uz * 0.35 });
+    const l = e.l, t = e.towers[i], inf = this.pylonInfo(i), { ux, uz, px, pz } = l.dir, c = this.camera.position;
+    const hs = inf ? inf.head : t.s, x = l.a.x + ux * hs, z = l.a.z + uz * hs;
+    const g = Terrain.height(l.a.x + ux * t.s, l.a.z + uz * t.s), top = inf ? inf.y : g + t.h, tall = top - g;
+    const span = Math.abs(hs - t.s) * 2 + (inf && inf.heads.length > 1 ? Math.abs(inf.heads[1].s - inf.heads[0].s) : 0);
+    const p = { x, y: g + tall * 0.55, z }, dist = Math.max(50, this.fitDist(span + l.T.gauge * 2 + 16, tall * 1.3 + 8));
+    const side = Math.sign((c.x - x) * px + (c.z - z) * pz) || 1, end = Math.sign((c.x - x) * ux + (c.z - z) * uz) || 1;
+    const ways = [0.32, 0.75].flatMap((up) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([s, a]) => [px * side * s + ux * end * a * 0.35, up, pz * side * s + uz * end * a * 0.35]));
+    this.flyTo(p, dist, this.clearWay([p, { x, y: top, z }], dist, ways));
   },
 
   // previous / next pylon along the line
@@ -2140,6 +2140,7 @@ const App = {
     $('#pp-part-prev').onclick = () => part(-1);
     $('#pp-part-next').onclick = () => part(1);
     $('#pp-h').oninput = (ev) => { const e = this.edit; if (e && e.sel != null) { e.towers[e.sel].h = +ev.target.value; this.applyPylons(); } };
+    $('#pp-h').onchange = () => { const e = this.edit; if (e && e.sel != null) this.focusPylon(e.sel); };
     $('#pp-del').onclick = () => this.removePylon();
     $('#pp-prev').onclick = () => this.stepPylon(-1);
     $('#pp-next').onclick = () => this.stepPylon(1);
@@ -2517,13 +2518,51 @@ const App = {
 
   // Smoothly move the orbit centre to `target`, ending `dist` metres away, optionally from direction `dir`.
   flyTo(target, dist, dir = null) {
-    const c = this.camera, t = this.controls.target;
+    const c = this.camera, t = this.controls.target, a = this.clearArea();
     const off = dir ? new THREE.Vector3(dir.x, dir.y, dir.z).normalize() : c.position.clone().sub(t).normalize();
     this.fly = {
       t0: performance.now(), dur: 700,
       fromT: t.clone(), toT: new THREE.Vector3(target.x, target.y, target.z),
       fromP: c.position.clone(), toP: new THREE.Vector3(target.x, target.y, target.z).add(off.multiplyScalar(dist)),
+      fromS: this.shift, toS: { x: a.x - innerWidth / 2, y: a.y - innerHeight / 2 },
     };
+    this.hold = this.fly.toT;
+  },
+  // the part of the window that no panel lies over, its middle (x, y) and size in px: the whole window as long as none is open
+  clearArea() {
+    const shown = (q) => [...document.querySelectorAll(q)].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height), panels = shown('.side-panel, #profile-dock');
+    let l = 0, t = 0, r = innerWidth, b = innerHeight;
+    if (panels.length) for (const q of [...panels, ...shown('#topbar, #tools, #hintbar')]) {
+      if (q.right <= l || q.left >= r || q.bottom <= t || q.top >= b) continue;
+      const size = ([l, t, r, b]) => Math.max(0, r - l) * Math.max(0, b - t);                    // cut it off where the least goes
+      [l, t, r, b] = [[l, t, r, q.top], [l, q.bottom, r, b], [l, t, q.left, b], [q.right, t, r, b]].sort((A, B) => size(B) - size(A))[0];
+    }
+    return { x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t };
+  },
+  // draw the middle of the view x, y px beside the middle of the window
+  shiftView(x, y) {
+    this.shift = { x, y };
+    if (x || y) this.camera.setViewOffset(innerWidth, innerHeight, -x, -y, innerWidth, innerHeight); else this.camera.clearViewOffset();
+  },
+  // how far away something w m wide and h m high just fits into that part of the window
+  fitDist(w, h) { const a = this.clearArea(); return (Math.max(w / a.w, h / a.h) * innerHeight) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)); },
+  // the clearest way to look at some places from dist m off: of these directions [x, y, z] the one with the least ground, buildings and trees between
+  clearWay(places, dist, ways) {
+    const fps = Net.footprints();
+    let best = null, least = Infinity;
+    ways.forEach((w, k) => {
+      const d = new THREE.Vector3(...w).normalize(), near = Math.min(dist, 60);
+      let cost = k * 0.5;                                         // (rather the first ones)
+      for (const p of places) {
+        for (let i = 1; i <= 14; i++) {
+          const u = (dist * i) / 14, x = p.x + d.x * u, z = p.z + d.z * u, over = p.y + d.y * u - (Terrain.inside(x, z) ? Terrain.height(x, z) : -1e4);
+          if (over < 2 || (over < 14 && u > 10 && Net.within(fps, x, z, 2))) cost += 4;
+        }
+        cost += 0.3 * Terrain.treesNear([p, { x: p.x + d.x * near, z: p.z + d.z * near }], 4).length;
+      }
+      if (cost < least) { least = cost; best = d; }
+    });
+    return best;
   },
 
   updateCamera(dt) {
@@ -2531,7 +2570,11 @@ const App = {
     if (this.fly) {
       const f = this.fly, u = Math.min(1, (performance.now() - f.t0) / f.dur), e = u * u * (3 - 2 * u);
       t.lerpVectors(f.fromT, f.toT, e); c.position.lerpVectors(f.fromP, f.toP, e);
+      this.shiftView(f.fromS.x + (f.toS.x - f.fromS.x) * e, f.fromS.y + (f.toS.y - f.fromS.y) * e);
       if (u >= 1) this.fly = null;
+    } else if ((this.shift.x || this.shift.y) && !document.querySelector('.side-panel:not([hidden])')) {        // the panels are gone: back to the middle
+      const k = Math.max(0, 1 - dt * 6), to = (v) => (Math.abs(v * k) < 0.5 ? 0 : v * k);
+      this.shiftView(to(this.shift.x), to(this.shift.y));
     }
     // keyboard: WASD / arrows pan, Q/E rotate
     const k = this.keys || new Set(), dist = this.camDist();
@@ -2555,7 +2598,8 @@ const App = {
     // keep the orbit centre on the map and resting on the ground, and the camera above the snow
     const cx = clamp(t.x, 0, Terrain.W), cz = clamp(t.z, 0, Terrain.D);
     if (cx !== t.x || cz !== t.z) { c.position.x += cx - t.x; c.position.z += cz - t.z; t.x = cx; t.z = cz; }
-    if (!this.fly) {
+    if (!this.fly && this.hold && this.hold.distanceToSquared(t) > 0.01) this.hold = null;       // (what it flew to stays the middle, also high above the ground, until the map is moved)
+    if (!this.fly && !this.hold) {
       const dy = (Terrain.height(t.x, t.z) - t.y) * Math.min(1, dt * 6);
       t.y += dy; c.position.y += dy;
     }
