@@ -353,7 +353,14 @@ const Lifts = {
   // The height a lift's station stands on, at its end 'a' or 'b': its ground, or for a mid-station a level above it.
   level(l, end) {
     const n = l[end], low = end === 'a' ? this.below(l) : l, up = end === 'a' ? l : this.above(l);
-    return n.y + (low && up ? this.raise(l.T, n, [up.b, low.a]) : 0);
+    return n.y + (low && up ? this.raise(l.T, n, [up.b, low.a]) : l.T.single && end === 'b' ? this.summitRise(l.T, l.a, l.a.y, n, n.y) : 0);
+  },
+  // How far above its own ground a single-cabin tramway's top station stands (m), at most 40: as high as its one free span
+  // needs to pass over the ridge below the summit. (The maps round off sharp peaks: Lomnický štít itself is 48 m too low.)
+  summitRise(T, a, ya, b, yb) {
+    const P = this.profile(T, a, ya, b, yb); let r = 0;
+    for (let s = P.hl / 2; s < P.hl - P.dock; s += 5) r = Math.max(r, ((2 + this.hangOf(T) + this.loadSag(T, P.hl, s / P.hl) + P.ground(s) - P.cableY(...P.prof, s)) * P.hl) / s);
+    return Math.min(40, Math.ceil(r));
   },
   // A mid-station at n, with sections towards `ends`, is long and level: on a slope it stands so high that the hill stays
   // under its platform all along it, and under the carriers where they leave it. How far above its own ground (m).
@@ -414,8 +421,9 @@ const Lifts = {
     const approach = T.stationH ? 45 : 0;            // where the rope comes down into a low station
     // surface lifts: the rope stays above the riders' heads (they're drawn at map scale too)
     const minClear = T.kind === 'surface' ? 9.5 : this.hangOf(T) + 3;
+    const flat = T.single ? out.dock : 0;            // one free span between the level tracks in its two stations, as ropeLine draws it
     const cy = (p, q, s) => {
-      const span = q.s - p.s, u = (s - p.s) / span;
+      const span = q.s - p.s - 2 * flat, u = flat ? clamp((s - p.s - flat) / span, 0, 1) : (s - p.s) / span;
       return p.y + (q.y - p.y) * u - 4 * sagOf(T.sag, span) * span * u * (1 - u);
     };
     out.cableY = cy;
@@ -3387,7 +3395,7 @@ const Lifts = {
 
   station(parts, l, node, s, drive, rotY, P) {
     const T = l.T, a = l.a, x = a.x + P.ux * s, z = a.z + P.uz * s;
-    const F = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(x, node.y, z));
+    const F = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(x, this.level(l, drive ? 'a' : 'b'), z));
     const o = drive ? -1 : 1, H = this.stationH(T), g = T.gauge, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs));
     const accent = 'accent';
     this._dy = T.model === 'poma' ? null : this._ropeOff(P, a, !drive);

@@ -496,6 +496,19 @@ test('a single-cabin tramway has one cabin on one track and no pylons: up with o
   assert.ok(Math.abs(Lifts.capacity(l) - (15 * 3600) / (2 * Lifts.tripTime(l))) < 1e-6);
 });
 
+test('the real tramway from Skalnaté pleso up Lomnický štít can be built on its own map', () => {
+  vm.runInThisContext(read('data/lomnica.js'), { filename: 'data/lomnica.js' });
+  const map = window.SKI_MAPS.lomnica, open = () => { const scene = new THREE.Scene(); Terrain.load(map); scene.add(Terrain.buildMesh(), Terrain.buildTrees()); Labels.items.clear(); Labels.init(el()); Game.init(map, scene); };
+  open(); Game.money = 1e9;
+  const plan = Net.liftPlan('tramSingle', { x: 4613, z: 2546 }, { x: 3100, z: 1890 });
+  assert.ok(plan.ok, plan.msg);
+  const l = Net.buildLift(plan), up = Lifts.level(l, 'b') - l.b.y;
+  assert.ok(!l.issues.length && up > 0 && up <= 40, 'its top station stands high enough to clear the ridge');
+  const saved = copy(Game.serialize());
+  open(); Game.restore(saved);
+  assert.ok(Net.lifts.length === 1 && !Net.lifts[0].issues.length && Lifts.level(Net.lifts[0], 'b') - Net.lifts[0].b.y === up);
+});
+
 test('a modern Poma has platters all round the rope and never runs out of them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);

@@ -627,6 +627,7 @@ const Net = {
     const wing = joinWith ? [joinWith.b === a.node ? Lifts.wingOf(T) : 0, joinWith.a === b.node ? Lifts.wingOf(T) : 0] : null;
     if (wing && wing[0]) ya += Lifts.raise(T, a, [b, joinWith.a]);         // the station they share stands as high as the slope needs
     if (wing && wing[1]) yb += Lifts.raise(T, b, [a, joinWith.b]);
+    if (T.single) yb += Lifts.summitRise(T, a, ya, b, yb);
     const P = Lifts.profile(T, a, ya, b, yb, manual && T.pylons.length ? [] : null, wing);
     const trees = Terrain.treesNear([a, b], T.gauge + 8).length;
     let towersCost = 0;
