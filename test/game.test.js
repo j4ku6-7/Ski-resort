@@ -710,6 +710,31 @@ test('one grading makes a Poma pass: round its bends, and where a pitch is too s
   passes(l, 'a bend pulled out of a graded line');
 });
 
+test('riders stay on a bent Poma round its curve pylon, and the wind stops the line as a whole', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.skiers = []; Game.spawn = () => {};
+  const n = Net.nodes.find((x) => x.base), leg = (m, a) => Net.buildLift(Net.liftPlan('poma', { x: m.x, z: m.z, node: m }, { x: m.x + Math.cos(a) * 400, z: m.z + Math.sin(a) * 400 }));
+  const low = leg(n, 1.05), high = leg(low.b, Math.atan2(low.dir.uz, low.dir.ux) + 0.35), secs = [low, high];
+  Net.gradeTrack(low);
+  assert.ok(Net.lineOf(low).length === 2 && secs.every((l) => Lifts.running(l)), 'a bent line that runs');
+  const riders = Array.from({ length: 12 }, () => ({ state: 'queue', skill: 1, happy: 80, edge: low })), at = new Map(), total = low.upPath.length + high.upPath.length;
+  low.queue.push(...riders);
+  for (let i = 0; i < 600; i++) {
+    Game.step(1);
+    for (const r of riders) {
+      const l = secs.find((x) => x.carriers.some((c) => c.riders.includes(r))), was = at.get(r);
+      if (!l) { assert.ok(was == null ? r.state === 'queue' : was > total - 2 * Lifts.speed(low) && r.node === high.b, `off the lift ${was} m up, of ${total}`); continue; }
+      const d = l.carriers.find((c) => c.riders.includes(r)).d + (l === high ? low.upPath.length : 0);
+      assert.ok(r.state === 'lift' && r.edge === l && (was == null || Math.abs(d - was - Lifts.speed(low)) < 1e-6), `${d} m up, after ${was}`);
+      at.set(r, d);
+    }
+  }
+  assert.ok(riders.every((r) => r.state === 'atNode' && r.node === high.b), 'all at the top');
+  Game.windAt = (y) => (y > high.b.y - 1 ? low.T.windMax + 5 : low.T.windMax * 0.8); Game.checkWind();
+  assert.ok(secs.every((l) => l.windHold), 'too windy at the top: all of it stops');
+  Game.windAt = () => 5; Game.checkWind(); assert.ok(secs.every((l) => Lifts.running(l)), 'and starts again');
+});
+
 test('a Poma bend and a mid-station look right as soon as they are built or moved, not only after loading', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   const drawn = (l) => Net.lineOf(l).map((x) => {

@@ -407,6 +407,8 @@ function traceFreeride(from, to) {
 
 // the upper section of a bent Poma starts at a curve pylon: riders only pass through, nobody gets on there
 const atCurve = (l) => !!(l.T.bends && Lifts.partnerBelow(l));
+// the section its riders go on with at the top of this one, round a curve pylon
+const roundBend = (l) => { const up = l.T.bends && !l.planned && Lifts.partnerAbove(l); return up && !up.planned ? up : null; };
 const degToGrade = (d) => Math.tan((d * Math.PI) / 180);
 const gradeToDeg = (g) => (Math.atan(g) * 180) / Math.PI;
 
@@ -1401,7 +1403,8 @@ const Net = {
   },
 
   evacuate(l) {
-    for (const s of Game.skiers) if (s.edge === l) { const top = s.down && s.state === 'queue'; s.state = 'atNode'; s.edge = null; s.node = top ? l.b : l.a; s.down = false; }
+    const foot = l.T.bends ? this.head(l).a : l.a;             // not to a curve pylon: nobody could get away from there
+    for (const s of Game.skiers) if (s.edge === l) { const top = s.down && s.state === 'queue'; s.state = 'atNode'; s.edge = null; s.node = top ? l.b : foot; s.down = false; }
     l.queue.length = 0; l.carriers.length = 0; l.downQueue = []; l.downCarriers = [];
   },
 
@@ -1923,7 +1926,8 @@ const Game = {
   checkWind() {
     for (const l of Net.lifts) {
       if (l.planned) continue;
-      const lim = l.T.windMax || 999, w = this.windAt(Math.max(l.a.y, l.b.y));
+      // a bent Poma hangs on one rope: it stops as a whole, for the wind at its highest point
+      const lim = l.T.windMax || 999, w = this.windAt(Math.max(...(l.T.bends ? Net.whole(l) : [l]).map((x) => Math.max(x.a.y, x.b.y))));
       l.wind = w;
       if (!l.windHold && w > lim) {
         l.windHold = true;
@@ -2020,6 +2024,10 @@ const Game = {
     this.windClock = (this.windClock || 0) + dt;
     if (this.windClock >= 60) { this.windClock = 0; this.checkWind(); }       // every game minute
     for (const l of Net.lifts) this.stepLift(l, dt);
+    for (const l of Net.lifts) for (const up = roundBend(l); up && l.carriers.length && l.carriers[0].d >= l.upPath.length;) {    // nobody gets off at a curve pylon
+      const c = l.carriers.shift(); c.d -= l.upPath.length; up.carriers.push(c); up.ridesToday += c.riders.length;
+      for (const s of c.riders) s.edge = up;
+    }
     // how busy each piste and restaurant is right now: guests choose the quieter ones
     for (const r of Net.runs) r.load = 0;
     for (const n of Net.nodes) n.waiting = 0;
@@ -2143,12 +2151,10 @@ const Game = {
       const loop = Lifts.pomaLoop(l);
       while (l.launch.length && l.dist - l.launch[0] >= loop.up + loop.down + 2 * loop.turn) { l.launch.shift(); l.mag = Math.min(l.fleet, l.mag + 1); }
     }
-    while (l.carriers.length && l.carriers[0].d >= L + off) {
-      const bend = T.bends && Lifts.partnerAbove(l);           // round a curve pylon: still riding
+    while (l.carriers.length && l.carriers[0].d >= L + off && !roundBend(l)) {
       for (const s of l.carriers.shift().riders) {
         if (s.state !== 'lift') continue;
         s.state = 'atNode'; s.node = l.b; s.edge = null; s.cameBy = l;
-        if (bend) continue;
         // ride comfort: long open rides are cold, cabins are cosy, T-bars are hard for beginners
         const mins = L / v / 60, cold = T.cold * Math.max(0, mins - 5) * 1.2 * WEATHER[(this.weather && this.weather.kind) || 'sun'].cold, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
         const h = 1 + (T.comfort || 0) * 0.5 - cold - tb;
@@ -2495,12 +2501,6 @@ const Game = {
   },
 
   decide(s) {
-    // on a bent Poma the riders stay hooked on round the curve pylon
-    const onBend = s.cameBy && s.cameBy.T.bends && s.cameBy.b === s.node && Lifts.partnerAbove(s.cameBy);
-    if (onBend && Lifts.running(onBend)) {
-      s.edge = onBend; s.cameBy = null; s.state = 'queue'; s.wait = 0; onBend.queue.unshift(s);
-      return;
-    }
     const n = s.node, sk = SKILL[s.skill], tired = s.done >= s.want, hubs = Net.hubOf(n), atBase = hubs.some((h) => h.base);
     if (!s.need && s.meals && s.meals.length && this.time >= s.meals[0].at) s.need = s.meals.shift();
     if (s.need && this.time - s.need.at > 75 * 60) {          // gave up looking for food

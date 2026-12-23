@@ -130,7 +130,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Ropes on the sheaves:** every rope is drawn through each point of its line, so on a pylon it lies on top of the support wheels (or under the hold-down wheels) all the way along the train, even over a big bend.
 
-   **Bending a Poma:** a Poma line can turn round **curve pylons**, up to 35° at each, with no station there. Riders stay on through the curve. Nobody can get on or off there, and runs and other lifts can't start or end on one.
+   **Bending a Poma:** a Poma line can turn round **curve pylons**, up to 35° at each, with no station there. Riders stay on through the curve, and the wind stops the line as a whole. Nobody can get on or off there, and runs and other lifts can't start or end on one.
    - Press **↪ Bend this line · move its curve pylons** in the Poma's panel. Then:
      - **drag the line** to pull a bend out of it, with the curve pylon following the cursor;
      - **drag an existing curve pylon** (it lights up cyan) to move it;
