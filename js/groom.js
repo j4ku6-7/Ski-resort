@@ -38,27 +38,28 @@ const Groom = {
   },
   // the pistes to groom, each with its stretches from the top down
   pistes() { return Net.chains().filter((c) => !c[0].planned && !c[0].natural && !c.some((r) => r.heap)); },
-  // The night's work with `snow` cm of new snow: which team does which piste, from when to when (s after closing time), and how
-  // much of it is done (0 to 1) when the shift ends. Black pistes first, as few can do them, then the busiest.
-  plan(snow) {
+  // The night's work with `snow` cm of new snow, or as the wind lays it on each piste (see Wind.night): which team does which piste, from when to when (s after
+  // closing time), and how much of it is done (0 to 1) when the shift ends. Black pistes first, as few can do them, then the busiest.
+  plan(snow, night = null) {
+    const on = new Map(Net.runs.map((r) => [r, night ? Wind.on(r, night) : snow]));
     const teams = this.teams(), done = new Map(), busy = (p) => Math.max(...p.map((r) => r.skied || 0));
     const pistes = this.pistes().sort((a, b) => (b[0].diff === 2) - (a[0].diff === 2) || busy(b) - busy(a));
     for (const runs of pistes) {
       const t = teams.filter((x) => (x.winch || runs[0].diff < 2) && x.at + CAT_GAP < SHIFT).sort((a, b) => a.at - b.at)[0];
       let part = 0;
       if (t) {
-        const from = t.at + CAT_GAP, need = (runs.reduce((a, r) => a + r.len * r.width, 0) * (1 + snow / SNOW_WORK)) / t.rate;
+        const from = t.at + CAT_GAP, need = runs.reduce((a, r) => a + r.len * r.width * (1 + on.get(r) / SNOW_WORK), 0) / t.rate;
         t.at = Math.min(SHIFT, from + need); part = (t.at - from) / need;
         t.jobs.push({ runs, from, to: t.at, part });
       }
       for (const r of runs) done.set(r, part);
     }
-    return { teams, pistes, done, snow, cost: teams.reduce((a, t) => a + (t.at / 3600) * CAT_HOUR * t.cats.length, 0) };
+    return { teams, pistes, done, snow, on, cost: teams.reduce((a, t) => a + (t.at / 3600) * CAT_HOUR * t.cats.length, 0) };
   },
   // Tonight's plan: by day with as much snow as is expected, after closing time with what falls.
   tonight() {
     const key = [Net.version, Game.day, Game.cats.map((c) => c.type + !!c.late), Net.runs.filter((r) => r.natural).map((r) => r.id), Game.nextWeather ? 'night' : Math.floor(Game.time / 600)].join();
-    if (this._key !== key) { this._key = key; this._plan = this.plan(Game.nextWeather ? Game.nextWeather.fresh : this.forecast()); }
+    if (this._key !== key) { this._key = key; this._plan = Game.nextWeather ? this.plan(Game.nextWeather.fresh, Wind.night(Game.nextWeather)) : this.plan(this.forecast()); }
     return this._plan;
   },
   // cm of snow expected tonight: it comes with today's clouds, and some more if tomorrow's bring it
@@ -71,8 +72,8 @@ const Groom = {
   // morning: what was groomed is smooth, what was not lies under the new snow
   morning(plan) {
     for (const r of Net.runs) {
-      const left = 1 - (plan.done.get(r) || 0);
-      r.wear = Math.min(1, r.wear + plan.snow / SNOW_WEAR) * left; r.cover = Math.min(1, plan.snow / 25) * left; r.skied = 0;
+      const left = 1 - (plan.done.get(r) || 0), snow = plan.on.get(r) || 0;
+      r.wear = Math.min(1, r.wear + snow / SNOW_WEAR) * left; r.cover = Math.min(1, snow / 25) * left; r.skied = 0;
     }
   },
   buy(type) { Game.spend(CATS[type].cost); Game.cats.push({ type }); this.share(); },

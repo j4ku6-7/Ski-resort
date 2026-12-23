@@ -142,7 +142,7 @@ const Terrain = {
     this.contours = { value: 0 };
     this.relief = { value: 1 };
     this.base = { value: this.map.minH };
-    mat.onBeforeCompile = (sh) => this.groundLook(sh);
+    mat.onBeforeCompile = (sh) => { this.groundLook(sh); this.driftLook(sh); };
     // Drawn in squares sharing the same corners, so that the graphics card skips those out of sight. The mesh itself
     // draws nothing, but it is always looked at, so changed corners always get there.
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.frustumCulled = false; geo.setDrawRange(0, 0);
@@ -277,6 +277,25 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     float l250 = 1.0 - smoothstep(0.8, 2.1, tLine(e, 250.0, f));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.50, 0.30, 0.16), max(max(l5 * 0.2, l10 * 0.36), max(l50 * 0.62, l250 * 0.88)));
   }`);
+  },
+
+  // Where the wind has blown the loose snow away lies old hard snow with some bare ground, and where it dropped it a smooth drift (see Wind.paint). With driftView in strong colours.
+  drift: { value: null }, driftSize: { value: new THREE.Vector2(1, 1) }, driftView: { value: 0 },
+  driftLook(sh) {
+    Object.assign(sh.uniforms, { uDrift: this.drift, uDriftSize: this.driftSize, uDriftView: this.driftView });
+    sh.fragmentShader = 'uniform sampler2D uDrift;\nuniform vec2 uDriftSize;\nuniform float uDriftView;\n' + sh.fragmentShader.replace('  if (uContours > 0.5) {', `  float lies = texture2D(uDrift, vXZ / uDriftSize).r * 3.98;
+  if (uDriftView > 0.5) {
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.52, 0.33, 0.16), 0.75 * smoothstep(0.92, 0.25, lies));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.26, 0.80), 0.70 * smoothstep(1.10, 2.60, lies));
+  } else {
+    vec2 p = mat2(0.8, 0.6, -0.6, 0.8) * vXZ;
+    float up = clamp(vWN.y / length(vWN), 0.0, 1.0), white = dot(vColor.rgb, vec3(0.33)), light = min(0.86, dot(gl_FragColor.rgb, vec3(0.33)) / max(0.2, white)), far = smoothstep(1.0, 4.0, fwidth(vXZ.x) + fwidth(vXZ.y));
+    float rough = 0.5 * tNoise(p / 31.0) + 0.3 * tNoise(p / 11.0 + 7.0) + 0.2 * mix(tNoise(p / 3.3), 0.5, far), thin = smoothstep(0.85, 0.10, lies + (rough - 0.5) * 0.9) * smoothstep(0.55, 0.8, white);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.76, 0.78, 0.81) * light, 0.75 * thin);                                      // the old hard snow under it
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.44, 0.41, 0.39) * light, 0.8 * thin * smoothstep(0.44, 0.32, rough));       // and here and there the ground
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.94, 0.96, 1.0) * light, 0.9 * smoothstep(1.2, 2.2, lies + (rough - 0.5) * 0.5) * smoothstep(0.45, 0.65, up));
+  }
+  if (uContours > 0.5) {`);
   },
 
   // Terrain colours (snow, forest, rock, ice) and the slope-map tint. `r` = {i0, i1, j0, j1} limits the

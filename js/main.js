@@ -67,9 +67,9 @@ const UI = {
   chip(n) { return `<i class="danger-chip" style="background:${DANGER[n].css};color:${n > 1 && n < 4 ? '#1b2430' : '#fff'}">${n}</i>`; },
   // tomorrow's avalanche danger, if it is worth a word
   slides() {
-    const A = Avalanche, p = A.ahead()[0], n = A.level(p), come = A.slopes().filter((s) => A.harms(A.slide(s, (q) => A.deep(q, p, SETTLE)))), open = come.filter((s) => !A.reached(s)).length, hand = Game.shoot.auto ? 0 : come.length - open;
+    const A = Avalanche, p = A.ahead()[0], n = A.level(p), next = Game.nextWeather ? Wind.night(Game.nextWeather) : { pack: Game.pack }, come = A.slopes().filter((s) => A.harms(A.slide(s, (q) => A.deep(q, next.pack, SETTLE, next.share)))), open = come.filter((s) => !A.reached(s)).length, hand = Game.shoot.auto ? 0 : come.length - open;
     const heaps = Groom.buried().filter((r) => !r.heap.sent).length, snowed = heaps ? `<p class="rep-why"><span class="warn">⚠ ${heaps} piste${heaps > 1 ? 's lie' : ' lies'} under avalanche snow and stay${heaps > 1 ? '' : 's'} closed until you send groomers: see ❄ Avalanches.</span></p>` : '';
-    return snowed + (n < 3 || !A.slopes().length ? '' : `<p class="rep-why"><b>Avalanches:</b> ${UI.chip(n)} ${DANGER[n].name} tomorrow, with ${Math.round(p)} cm of loose snow. ` +
+    return snowed + (n < 3 || !A.slopes().length ? '' : `<p class="rep-why"><b>Avalanches:</b> ${UI.chip(n)} ${DANGER[n].name} tomorrow, with ${Math.round(p)} cm of loose snow where the wind drifts it. ` +
       (hand ? `<span class="warn">⚠ ${hand} slope${hand > 1 ? 's' : ''} will wait for you to shoot in the morning.</span> ` : '') + (open ? `<span class="warn">⚠ ${open} slope${open > 1 ? 's' : ''} without protection can reach your pistes, lifts or huts: what lies below stays closed until the ski patrol has been there.</span>` : hand ? '' : 'Your slopes are taken care of.') + '</p>');
   },
   // the coming night's grooming in a few words, and what is missing to get it all done
@@ -632,7 +632,7 @@ const App = {
       this.setTool('select'); Game.render(); this.nextCat();
     };
     $('#next-cat').onclick = () => this.nextCat();
-    this.bindGroomPanel(); this.bindAvaPanel();
+    this.bindGroomPanel(); this.bindAvaPanel(); this.bindWindPanel();
     $('#rp-dig').onclick = () => { const r = this.panelRun; if (r && r.heap) this.sendCats([r], !r.heap.sent); this.refreshRunPanel(); };
     $('#dawn-btns').onclick = (e) => { const b = e.target.closest('[data-dawn]'); if (b) this.dawnPress(b.dataset.dawn); };
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
@@ -679,7 +679,7 @@ const App = {
         if (e.key === 'Enter') { this.finishPylons(); return; }
       }
       if (this.dawn) return;
-      const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten', '8': 'groom', '9': 'avalanche' };
+      const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten', '8': 'groom', '9': 'avalanche', '0': 'wind' };
       if (keys[e.key]) this.setTool(keys[e.key]);
       else if (e.key === '[' || e.key === ']') {
         this.setBrush(e.key === ']' ? 1 : -1);
@@ -718,7 +718,7 @@ const App = {
   // A finger doesn't hover. Where a click would spend money a tap therefore only points, which shows the plan and its
   // price, and the button in the hint bar builds it. Everywhere else a tap is a click.
   tap(e) {
-    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze' && t !== 'groom' && t !== 'avalanche';
+    const t = this.tool, asks = t === 'lift' ? !!this.draft.a : t !== 'select' && t !== 'bulldoze' && t !== 'groom' && t !== 'avalanche' && t !== 'wind';
     this.aim = null; this.mouse = { x: e.clientX, y: e.clientY };
     if (asks) this.aim = this.pickTerrain();
     this.updateHover();
@@ -759,6 +759,7 @@ const App = {
     $('#flat-options').hidden = t !== 'flatten';
     $('#groom-panel').hidden = t !== 'groom'; if (t === 'groom') this.refreshGroomPanel();
     $('#ava-panel').hidden = t !== 'avalanche'; $('#ava-stat').classList.toggle('active', t === 'avalanche'); this.slope = this.guard = null; this.refreshAvaPanel();
+    $('#wind-panel').hidden = t !== 'wind'; this.windAt = null; this.showWind(); this.refreshWindPanel();
     $('#pylon-panel').hidden = t !== 'pylons';
     $('#profile-dock').hidden = t !== 'pylons';
     $('#hud').classList.toggle('pylons', t === 'pylons');
@@ -864,7 +865,7 @@ const App = {
     if (!e || !this.mouse || this.touch) return;
     if (e.kind === 'lift') {
       const w = Net.lineInfo(e), h = w.head;            // a bent Poma shows as the one lift it is
-      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${h.windHold ? ` <span class="neg">🌬️ stopped by the wind (${Math.round(h.wind || 0)} km/h, limit ${h.T.windMax})</span>` : ''}${h.shut ? `<br><span class="neg">❄ ${Avalanche.why(h)}</span>` : ''}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
+      tt.innerHTML = `<b>${h.name} · ${h.T.name}</b>${w.open ? '' : ' <span class="neg">CLOSED</span>'}${h.windHold ? ` <span class="neg">🌬️ stopped by the wind (gusts of ${Math.round(h.wind || 0)} km/h ${Wind.where(h)}, limit ${h.T.windMax})</span>` : ''}${h.shut ? `<br><span class="neg">❄ ${Avalanche.why(h)}</span>` : ''}${w.issues.length ? ' <span class="neg">⚠ failed inspection</span>' : ''}<br>
         ${fmt(w.len)} m long · climbs ${fmt(w.vert)} m · ${w.towers} towers${w.bends ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : ''}<br>
         ${fmt(Lifts.capacity(h))} skiers/h · ride ${(w.ride / 60).toFixed(1)} min<br>
         queue ${h.queue.length}${h.queue.length ? ` · wait ~${Math.round(Lifts.waitTime(h) / 60)} min` : ''}` +
@@ -955,6 +956,12 @@ const App = {
       $('#finish-run').hidden = !p.n; $('#finish-run').disabled = p.cost > Game.money; $('#finish-run').textContent = `Build · ${money(p.cost)}`;
     }
     else if (t === 'avalanche') hint = '<b>Avalanches</b>: click a coloured slope to manage it · <span style="color:#ff8a80">red</span> has no protection, <span style="color:#8ec5ff">blue</span> is shot down, <span style="color:#8fe3a2">green</span> is held · <span style="color:#ffb074">orange</span>: how far the snow would run now';
+    else if (t === 'wind') {
+      const p = this.windAt, dir = Wind.view && Wind.view.dir != null ? Wind.view.dir : null, d = dir == null ? Game.weather.dir : dir, k = p && Avalanche.key(p.x, p.z);
+      if (!p) hint = '<b>Wind</b>: click the ground to see how hard it blows there and how the snow lies';
+      else { const [u, v] = Wind.flow(p.x, p.z, d), g = Wind.gust(p.x, p.z, 10, d) * (dir == null ? Game.gale() : STORM * FREE), s = dir == null ? Wind.share[k] : Wind.storm(dir)[k] / 30;
+        hint = `<b>${Math.round(Terrain.elev(p.y))} m</b> · gusts of <b>${Math.round(g)} km/h</b>${g > 5 ? ` from the ${FROM[(Math.round((Math.atan2(-u, v) * 4) / Math.PI) + 8) % 8]}` : ''} · ${s < 0.75 ? `${Math.round(100 - s * 100)}% of the loose snow is blown away` : s > 1.25 ? `<b>${s.toFixed(1)} times</b> the usual snow, drifted in` : 'snow lies as it fell'}${dir == null ? ` (${Math.round(s * Game.pack)} cm)` : ''}`; }
+    }
     else if (t === 'cut') {
       const n = h ? Terrain.treesNear([h], this.brush).length : 0;
       hint = (this.touch ? `Drag over trees to fell them · <b>${money(TREE_COST)}</b> each` : `Click or drag to fell trees · ${n} under the brush · <b>${money(n * TREE_COST)}</b> · <span class="dim">[ ] brush size · right-drag to rotate</span>`) +
@@ -983,7 +990,7 @@ const App = {
           `${fmt(plan.len)} m · climbs ${fmt(plan.vert)} m · ${plan.towers} towers · ${fmt(cap)} skiers/h · ride ${(plan.len / T.speed / 60).toFixed(1)} min · <b>${money(plan.cost)}</b>` +
           (plan.trees ? ` <span class="dim">(incl. ${plan.trees} trees to fell)</span>` : '') +
           (plan.ok && plan.steep ? ` · <span class="warn">⚠ ${plan.steep}</span>` : '') +
-          (plan.ok && plan.rough ? ` · <span class="warn">⚠ ${plan.rough}</span>` : '') +
+          (plan.ok && plan.rough ? ` · <span class="warn">⚠ ${plan.rough}</span>` : '') + (plan.ok ? ` · ${this.windy(T, [[plan.P, plan.a]])}` : '') +
           (plan.ok ? ' — click to build' : ` — <span class="neg">${plan.msg}</span>`) + ' · Esc to cancel';
       }
     } else if (t === 'run') {
@@ -1083,6 +1090,8 @@ const App = {
     } else if (t === 'avalanche') {
       const s = h && Avalanche.at(h.x, h.z);
       if (s) { this.slope = s; this.refreshAvaPanel(); $('#ava-panel').scrollTop = 0; }
+    } else if (t === 'wind') {
+      this.windAt = h || null; this.updateHover();
     } else if (t === 'groom') {
       const e = h && Net.edgeNear(h.x, h.z);
       if (e && e.kind === 'run') { this.setTool('select'); this.openRunPanel(e); }
@@ -1420,6 +1429,34 @@ const App = {
     put('#gr-pistes', all.map(({ r, wear, done }) => `<div class="row"><button class="see" data-see="${r.id}"><span style="color:${DIFF[r.diff].css}">●</span> ${r.name}<br><span class="dim small">${Groom.word({ wear })}${r.heap ? ' · <span class="warn">under avalanche snow</span>' : r.natural || done > 0.999 ? '' : ' · <span class="warn">not finished tonight</span>'}</span></button>` +
       `<input type="checkbox" data-leave="${r.id}" aria-label="Groom ${r.name} at night"${r.natural ? '' : ' checked'}></div>`).join('') || '<p class="dim small">No pistes yet.</p>');
   },
+  // ---------- wind ----------
+  // how often the wind would stop a lift, in words
+  windy(T, all) {
+    if (T.windMax > 900) return 'no wind stops it';
+    const { part, dir } = Wind.idle(T, all);
+    return part < 0.005 ? 'the wind hardly ever stops it' : `<span class="${part > 0.1 ? 'warn' : ''}">the wind stops it about ${Math.max(1, Math.round(part * 100))}% of the time, mostly from the ${FROM[dir]}</span>`;
+  },
+  // the wind is on the map while its tool is open, while a fence is placed (the one that loads the slope most), and with other tools if wanted
+  showWind() {
+    const g = this.guard && GUARDS[this.guard.type].keeps;
+    if (this.tool === 'wind') Wind.view = Wind.view && !Wind.view.fence ? Wind.view : { dir: null };
+    else Wind.view = g ? { dir: this.slope ? Wind.loads(this.slope.squares)[0][0] : Game.weather.dir, fence: true } : this.keepWind ? (Wind.view && !Wind.view.fence ? Wind.view : { dir: null }) : null;
+  },
+  bindWindPanel() {
+    const c = [0, 0, 0]; $('.wind-bar').innerHTML = [15, 35, 50, 65, 85, 110].map((v) => { Wind.color(v, c, 0); return `<span style="background:rgb(${c.map((x) => Math.round(x * 255))})">${v}</span>`; }).join('');
+    $('#wi-dirs').innerHTML = `<button class="now" data-dir="">As it is now</button>${DIRS.map((d, i) => `<button data-dir="${i}" title="How a storm from the ${FROM[i]} would blow">${d}</button>`).join('')}`;
+    $('#wi-dirs').onclick = (e) => { const b = e.target.closest('[data-dir]'); if (!b) return; Wind.view = { dir: b.dataset.dir === '' ? null : +b.dataset.dir }; this.refreshWindPanel(); this.updateHover(); };
+    $('#wi-keep').onchange = (e) => { this.keepWind = e.target.checked; };
+    $('#wi-lifts').onclick = (e) => { const b = e.target.closest('[data-see]'), l = b && Net.lifts.find((x) => x.id === +b.dataset.see); if (!l) return; const { l: x, s } = Wind.along(l, Wind.view.dir == null ? Game.weather.dir : Wind.view.dir); const X = x.a.x + x.dir.ux * s, Z = x.a.z + x.dir.uz * s; this.flyTo({ x: X, y: Terrain.height(X, Z), z: Z }, 500); };
+  },
+  refreshWindPanel() {
+    if ($('#wind-panel').hidden) return;
+    const put = (id, html) => { const el = $(id); if (el._html !== html) el.innerHTML = el._html = html; }, dir = Wind.view.dir, d = dir == null ? Game.weather.dir : dir, gale = dir == null ? Game.gale() : STORM * FREE;
+    for (const b of $('#wi-dirs').children) b.classList.toggle('active', b.dataset.dir === (dir == null ? '' : String(dir)));
+    put('#wi-now', `<p class="small"><b>${dir == null ? 'Now' : 'A storm'} from the ${FROM[d]}:</b> gusts of about ${Math.round((gale * Wind.home(d)) / 5) * 5} km/h at the lodge and ${Math.round((gale * Wind.crest(d) * (Wind.higher(10) + GUST)) / 5) * 5} km/h on the windiest crest.</p>`);
+    const all = Net.lifts.filter((l) => !l.planned && !(l.T.bends && Lifts.partnerBelow(l)) && l.T.windMax < 900).map((l) => ({ l, part: Wind.idle(l.T, Wind.parts(l).map((x) => [x.profileP, x.a])).part, g: Wind.along(l, d).share * gale })).sort((a, b) => b.part - a.part);
+    put('#wi-lifts', all.map(({ l, part, g }) => `<div class="row"><button class="see" data-see="${l.id}">${l.name} · ${l.T.name}<br><span class="dim small">stopped ${part < 0.005 ? 'hardly ever' : `about ${Math.max(1, Math.round(part * 100))}% of the time`}</span></button><span class="nowrap ${g > l.T.windMax ? 'neg' : ''}">${Math.round(g / 5) * 5} of ${l.T.windMax} km/h</span></div>`).join('') || '<p class="dim small">No lifts yet.</p>');
+  },
   // ---------- avalanches ----------
   bindAvaPanel() {
     $('#ava-stat').onclick = () => this.setTool(this.tool === 'avalanche' ? 'select' : 'avalanche');
@@ -1454,15 +1491,18 @@ const App = {
     if (on && !Game.cats.length) return UI.toast('You have no groomers: buy one under 🚜 Grooming.');
     Groom.send(runs, on); Save.write();
   },
+  // the winds that bring slope s more snow than falls on it
+  loaders(s) { const l = Wind.loads(s.squares).filter((x) => x[1] > 1.15).slice(0, 2); return l.length ? 'storms from the ' + l.map(([d, n]) => `${FROM[d]} (×${n.toFixed(1)})`).join(' and ') : 'no wind, it lies sheltered or bare'; },
   chance(s) { const p = 100 * Avalanche.risk(s) * BY_DAY; return p < 1 ? 'under 1%' : `${Math.round(p)}%`; },
   // slopes whose exploders could bring something down now, and were not told to yet
   loadedGuns() { const told = new Set(Avalanche.jobs.filter((j) => j.now).map((j) => j.s)); return Avalanche.slopes().filter((s) => Avalanche.reached(s) && Avalanche.slide(s) && !told.has(s)); },
   // a tap on the map while protection is placed by hand: a new spot, or an old one taken back
   placeGuard(h) {
-    const { type, spots } = this.guard, R = GUARDS[type].reach, q = R ? { x: h.x, z: h.z } : Avalanche.squares.get(Avalanche.key(h.x, h.z)), k = spots.findIndex((p) => (R ? Math.hypot(p.x - h.x, p.z - h.z) < 30 : p === q));
+    const { type, spots } = this.guard, R = GUARDS[type].reach, fence = GUARDS[type].keeps, q = R ? { x: h.x, z: h.z } : fence ? Avalanche.square(Avalanche.key(h.x, h.z)) : Avalanche.squares.get(Avalanche.key(h.x, h.z)), k = spots.findIndex((p) => (R ? Math.hypot(p.x - h.x, p.z - h.z) < 30 : q && p.k === q.k));
     if (k >= 0) spots.splice(k, 1);
     else if (!q) return UI.toast('No avalanche starts there: it takes 35 to 50 degrees.');
-    else if (R && Avalanche.onPiste(h.x, h.z)) return UI.toast('Not on a piste.');
+    else if ((R || fence) && Avalanche.onPiste(h.x, h.z)) return UI.toast('Not on a piste.');
+    else if (fence && Wind.woods()[q.k] > 2) return UI.toast('The forest there keeps the wind off already.');
     else spots.push(q);
     this.refreshAvaPanel(); this.updateHover();
   },
@@ -1475,12 +1515,20 @@ const App = {
   guardHint() {
     const { type, spots } = this.guard, T = GUARDS[type], s = this.slope;
     const near = s && T.reach ? s.squares.filter((q) => q.guns || spots.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < T.reach)).length / s.squares.length : 0;
-    return `<b>${T.name}</b>: click ${T.reach ? `where it should stand, it reaches ${T.reach} m round` : T.holds ? 'the parts of the slope they should hold' : 'the upper parts of the slope'}, click again to take it back` +
+    return `<b>${T.name}</b>: click ${T.reach ? `where it should stand, it reaches ${T.reach} m round` : T.holds ? 'the parts of the slope they should hold' : 'the crest the wind blows over, or the ground before it'}, click again to take it back` +
+      (s && T.keeps ? this.relief(s, spots) : '') +
       (s && T.reach ? ` · <b class="${near < 0.6 ? 'warn' : ''}">${Math.round(near * 100)}% of the slope reached</b>, 60% bring it down` : '');
   },
+  // what fences on these spots would keep away from slope s in the storm that loads it most
+  relief(s, spots) {
+    const [d, n] = Wind.loads(s.squares)[0], less = (n > 1.05 && spots.length ? n - s.squares.reduce((a, q) => a + this.tried(d, spots)[q.k], 0) / s.squares.length / 30 : 0) / Math.max(0.05, n - 1);
+    return n <= 1.05 ? ' · no wind loads this slope' : ` · a storm from the ${FROM[d]} drifts <b>${Math.round(100 * (n - 1))}%</b> more snow onto the slope${spots.length ? `, with these fences <b class="${less < 0.2 ? 'warn' : ''}">${Math.max(0, Math.round(100 * (n - 1) * (1 - less)))}%</b>` : ''}`;
+  },
+  tried(d, spots) { const key = d + ':' + spots.map((p) => p.k); if (this._tried !== key) { this._tried = key; this._trial = Wind.storm(d, spots.map((p) => p.k)); } return this._trial; },
   refreshAvaPanel() {
+    this.showWind();
     const A = Avalanche, on = !$('#ava-panel').hidden, D = this.dawn;
-    if (D) { $('#dawn-top').innerHTML = `Day ${Game.day} · <b>${clock(Game.time)}</b> · ${UI.chip(A.level())} ${DANGER[A.level()].name} · ${Math.round(Game.pack)} cm of loose snow`; return A.show(D.stage === 'aim', D.now); }
+    if (D) { $('#dawn-top').innerHTML = `Day ${Game.day} · <b>${clock(Game.time)}</b> · ${UI.chip(A.level())} ${DANGER[A.level()].name} · ${Math.round(A.drifted())} cm of loose snow in the drifts`; return A.show(D.stage === 'aim', D.now); }
     if (on && this.slope) this.slope = A.slopes().find((s) => s.id === this.slope.id) || null;
     A.show(on, this.slope, this.guard);
     if (!on) return;
@@ -1496,16 +1544,16 @@ const App = {
     };
     const [lo, hi] = A.ahead().map((p) => A.level(p));
     put('#av-today', s ? '' : `<div class="danger-bar" role="img" aria-label="Danger ${n} of 5">${DANGER.slice(1).map((d, i) => `<i style="background:${d.css}"${i + 1 === n ? ' class="on"' : ''}>${i + 1}</i>`).join('')}</div><p class="small"><b>${DANGER[n].name[0].toUpperCase() + DANGER[n].name.slice(1)}.</b> ${DANGER[n].say}</p>` +
-      row('Loose snow', `${Math.round(Game.pack)} cm`) + row('Tomorrow', UI.chip(lo) + (hi > lo ? ` to ${UI.chip(hi)}` : '')) +
+      row('Loose snow', `${Math.round(Game.pack)} cm, ${Math.round(A.drifted())} cm where it drifted`) + row('Tomorrow', UI.chip(lo) + (hi > lo ? ` to ${UI.chip(hi)}` : '')) +
       (shut.length ? row('Closed now', shut.length > 4 ? `${shut.length} pistes and lifts` : shut.map((e) => e.name).join(', '), 'neg') : ''));
     const shop = () => Object.entries(GUARDS).map(([k, T]) => {
       const free = Game.free[k] || 0, m = A.plan(s, k).n;
-      return `<button class="pick" data-guard="${k}"><span class="pk-ico">${T.holds ? '🟩' : T.reach ? '💥' : '🌬️'}</span><span class="pk-name">${T.name}</span><span class="pk-meta">${T.holds ? `each ${SIDE} × ${SIDE} m, hold ${T.holds} cm of new snow` : T.reach ? `reaches ${T.reach} m · ${money(T.shot)} a shot` : 'along the upper edge'}${m ? ` · ${m}${T.less ? ' m' : ''} for all of it` : ''} · <b>${free ? `${free} free, then ` : ''}${money(T.cost)} ${T.less ? 'a metre' : 'each'}</b></span><span class="pk-desc">${T.desc}</span></button>`;
+      return `<button class="pick" data-guard="${k}"><span class="pk-ico">${T.holds ? '🟩' : T.reach ? '💥' : '🌬️'}</span><span class="pk-name">${T.name}</span><span class="pk-meta">${T.holds ? `each ${SIDE} × ${SIDE} m, hold ${T.holds} cm of new snow` : T.reach ? `reaches ${T.reach} m · ${money(T.shot)} a shot` : `each ${SIDE} m long, keeps ${KEEPS * 100}% of the snow that blows by`}${m && !T.keeps ? ` · ${m} for all of it` : ''} · <b>${free ? `${free} free, then ` : ''}${money(T.cost)} each</b></span><span class="pk-desc">${T.desc}</span></button>`;
     }).join('');
     const detail = () => {
       const f = A.slide(s), j = jobs.get(s), [c, text] = now(s), from = A.from(s), blast = A.state(s) === 'blast', hits = f ? [...f.hits] : [], names = (a) => A.names([...new Set(a)]);
       const reach = names([...hits.filter(([on]) => !on.e).map(([on]) => on.name), ...hits.filter(([on]) => on.e && (on.station || A.broken(on, f.hits.get(on)))).map(([on, k]) => `${A.called(on.e)} (${Math.round(k)} kPa)`)]), fix = A.repairs(f);
-      return `<b class="pk-group">Slope ${s.name}</b>` + row('Danger', `${UI.chip(A.danger(s))} ${DANGER[A.danger(s)].name}`) + row('Size / steepness', `${s.ha.toFixed(1)} ha / ${Math.round(s.deg)}°`) + row('Protection', LOOK[A.state(s)][1]) + row('Today', text, c) +
+      return `<b class="pk-group">Slope ${s.name}</b>` + row('Danger', `${UI.chip(A.danger(s))} ${DANGER[A.danger(s)].name}`) + row('Size / steepness', `${s.ha.toFixed(1)} ha / ${Math.round(s.deg)}°`) + row('Protection', LOOK[A.state(s)][1]) + row('Loaded by', this.loaders(s)) + row('Today', text, c) +
         (f ? row('If it goes now', `${fmt(Math.round(f.m3 / 100) * 100)} m³, ${SIZES[f.size]}`) + row('It runs', `${fmt(f.far)} m, up to ${Math.round(f.fast * 3.6)} km/h`) + row('It reaches', reach || 'nothing') + (fix > 500 ? row('It breaks', `about ${money(Math.round(fix / 1000) * 1000)}`, 'neg') : '') + (A.chain(s).length ? row('It sets off', A.names(A.chain(s).map((c) => `the slope ${c.s.name}`)), 'warn') : '') + row('Goes by itself today', this.chance(s)) : '') +
         row('Reaches something', from ? `from ${from} cm of loose snow` : 'never, held by barriers') +
         (blast && f && !(j && j.now) ? `<button class="act" data-fire="this">💥 Shoot it down now · ${money(A.guns(s).reduce((a, g) => a + GUARDS[g.type].shot, 0))}</button>` : '') +
@@ -2648,8 +2696,8 @@ const App = {
     $('#lp-bend-note').textContent = BENDS[Lifts.bendStyle(l)].desc;
     $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
     const endOf = (e) => (e === 'a' ? l : w.tail);
-    $('#lp-inspect').innerHTML = (l.shut ? `<p class="danger">❄ ${Avalanche.why(l)}.</p>` : '') + (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: ${Math.round(l.wind || 0)} km/h at the top, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when the wind eases.</p>` : '') +
-      `<p class="dim small">Wind now ${Math.round(l.wind || Game.windAt(Math.max(l.a.y, w.tail.b.y)))} km/h at the top · runs up to ${l.T.windMax} km/h</p>` + (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
+    $('#lp-inspect').innerHTML = (l.shut ? `<p class="danger">❄ ${Avalanche.why(l)}.</p>` : '') + (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: gusts of ${Math.round(l.wind || 0)} km/h ${Wind.where(l)}, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when they ease.</p>` : '') +
+      `<p class="dim small">Gusts now ${Math.round(Wind.gusts(l))} km/h ${Wind.where(l)} · ${l.T.windMax > 900 ? 'no wind stops it' : `runs up to ${l.T.windMax} km/h · ${this.windy(l.T, Wind.parts(l).map((x) => [x.profileP, x.a]))}`}</p>` + (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
       ['a', 'b'].filter((e) => Net.isolatedEnd(endOf(e), e)).map((e) => `<p class="danger">⚠ The ${e === 'a' ? 'bottom' : 'top'} station isn't connected to any run, lodge or footpath, so skiers can't ${e === 'a' ? 'get to it' : 'leave it'}.</p>`).join('');
     $('#lp-path-a').hidden = !Net.isolatedEnd(l, 'a');
     $('#lp-path-b').hidden = !Net.isolatedEnd(w.tail, 'b');
@@ -2944,12 +2992,12 @@ const App = {
     this.snowfall.visible = !!snowing;
     if (!snowing) return;
     // the box of flakes follows the camera; they fall, drift with the wind, and wrap round
-    const c = this.camera.position, P = this.snowfall.geometry.attributes.position, a = P.array, fall = 6 * dt, drift = (Game.windAt(c.y) / 3.6) * dt * 0.6;
+    const c = this.camera.position, P = this.snowfall.geometry.attributes.position, a = P.array, fall = 6 * dt, [u, v] = Wind.flow(this.controls.target.x, this.controls.target.z, w.dir), blow = (Game.gale() / 3.6) * dt, dx = u * blow, dz = v * blow;
     this.snowfall.position.copy(c);
     for (let i = 0; i < a.length; i += 3) {
-      a[i + 1] -= fall * (0.7 + ((i * 7) % 10) / 20); a[i] += drift;
+      a[i + 1] -= fall * (0.7 + ((i * 7) % 10) / 20); a[i] += dx; a[i + 2] += dz;
       if (a[i + 1] < -250) a[i + 1] += 500;
-      if (a[i] > 400) a[i] -= 800;
+      for (const k of [i, i + 2]) if (a[k] > 400) a[k] -= 800; else if (a[k] < -400) a[k] += 800;
     }
     P.needsUpdate = true;
     this.snowfall.material.size = w.kind === 'storm' ? 2.8 : 2.2;
@@ -2971,6 +3019,8 @@ const App = {
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
     Looks.watchSpeed(dt, this.sun.castShadow, this.renderer); Terrain.treeDetail(this.camera.position); Lifts.eye = this.camera.position;
+    if (this.tool === 'avalanche') Wind.learn();
+    Wind.draw(dt, this.camera, innerWidth, innerHeight);
     this.renderer.render(this.scene, this.camera); Terrain.drawn();
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }
@@ -3011,10 +3061,10 @@ const App = {
     $('#rep').textContent = `${Math.round(Game.rep)}%`;
     {
       const w = Game.weather, W = WEATHER[w.kind], pw = Game.powder(), held = Net.lifts.filter((l) => l.windHold && !Lifts.partnerBelow(l));
-      const valley = Game.windAt(Net.nodes.filter((n) => n.base).reduce((m, n) => Math.min(m, n.y), Infinity));
-      $('#weather').textContent = `${W.icon} ${W.name} · ${pw >= 1 ? `${Math.round(pw)} cm powder · ` : ''}wind ${Math.round(valley)} km/h${held.length ? ` · 🌬️ ${held.length} lift${held.length > 1 ? 's' : ''} stopped` : ''}`;
+      const [home, crest] = [Wind.home(w.dir), Wind.crest(w.dir) * (Wind.higher(10) + GUST)].map((s) => Math.round((s * Game.gale()) / 5) * 5);
+      $('#weather').textContent = `${W.icon} ${W.name} · ${pw >= 1 ? `${Math.round(pw)} cm powder · ` : ''}wind ${DIRS[w.dir]} ${home} km/h, ${crest} on the crests${held.length ? ` · 🌬️ ${held.length} lift${held.length > 1 ? 's' : ''} stopped` : ''}`;
       $('#weather-stat').title = `${W.name}. ${w.fresh ? `${w.fresh} cm of fresh snow overnight${pw >= 1 ? `, ${Math.round(pw)} cm still untracked: freeriders come for it` : ', tracked out now'}. ` : ''}` +
-        `Wind ${Math.round(valley)} km/h in the valley, more higher up.${held.length ? ` Stopped by the wind: ${held.map((l) => l.name).join(', ')}.` : ''} Tomorrow: ${WEATHER[w.tomorrow].name.toLowerCase()}.`;
+        `Wind from the ${FROM[w.dir]}, gusts of about ${home} km/h at the lodge and ${crest} km/h on the crests: see 🌬️ Wind.${held.length ? ` Stopped by the wind: ${held.map((l) => l.name).join(', ')}.` : ''} Tomorrow: ${WEATHER[w.tomorrow].name.toLowerCase()}.`;
     }
     $('#rep').classList.toggle('neg', Game.rep < MIN_REP + 15);
     {
@@ -3044,7 +3094,7 @@ const App = {
     }
     if (this.panelLift) this.refreshLiftPanel();
     if (this.panelRun) this.refreshRunPanel();
-    this.refreshGroomPanel(); this.refreshAvaPanel();
+    this.refreshGroomPanel(); this.refreshAvaPanel(); this.refreshWindPanel();
     if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();
   },

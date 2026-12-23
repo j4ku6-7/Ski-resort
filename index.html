@@ -102,6 +102,7 @@
     <button data-tool="food" title="6 · huts, restaurants and viewing platforms"><span>🍽</span>Food &amp; views</button>
     <button data-tool="groom" title="8 · your groomers, tonight's work and the snow on your pistes"><span>🚜</span>Grooming</button>
     <button data-tool="avalanche" title="9 · slopes that can slide, barriers, exploders and the ski patrol"><span>❄</span>Avalanches</button>
+    <button data-tool="wind" title="0 · how the wind flows over the mountain, which lifts it stops, and where it drifts the snow"><span>🌬️</span>Wind</button>
     <button data-tool="bulldoze" title="5 · 50% refund"><span>✕</span>Remove</button>
     <button id="plan-mode" title="New lifts and runs become plans: free to place and change, built later from the Plans panel"><span>📐</span>Plan only</button>
     <div class="legend" id="slope-legend" hidden>
@@ -182,6 +183,19 @@
       <div id="av-patrol"></div>
       <details open><summary>Slopes that can slide</summary><div id="av-slopes"></div></details>
     </div>
+  </div>
+
+  <div id="wind-panel" class="side-panel" hidden>
+    <b>Wind</b>
+    <div id="wi-now"></div>
+    <div id="wi-dirs" class="presets"></div>
+    <div id="wi-key" class="small">
+      <div class="wind-bar" role="img" aria-label="Colours of the gusts"></div>
+      <p class="dim small">Gusts in km/h. From 55 chairlifts stop, from 75 gondolas. <i style="background:#85542a"></i>snow blown away <i style="background:#6b42cc"></i>snow drifted in</p>
+    </div>
+    <label class="row"><span>Show it with other tools too</span><input type="checkbox" id="wi-keep"></label>
+    <b class="pk-group">Your lifts, the windiest first</b>
+    <div id="wi-lifts"></div>
   </div>
 
   <div id="food-panel" class="side-panel" hidden>
@@ -326,12 +340,14 @@
 <script src="data/titlis.js"></script>
 <script src="data/stanton.js"></script>
 <script src="data/lagrave.js"></script>
+<script src="data/wind.js"></script>
 <script src="js/looks.js"></script>
 <script src="js/terrain.js"></script>
 <script src="js/labels.js"></script>
 <script src="js/lifts.js"></script>
 <script src="js/piste.js"></script>
 <script src="js/groom.js"></script>
+<script src="js/wind.js"></script>
 <script src="js/avalanche.js"></script>
 <script src="js/game.js"></script>
 <script src="js/main.js"></script>

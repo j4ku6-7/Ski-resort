@@ -2,8 +2,8 @@
 // Avalanches: open slopes of about 35 to 50 degrees let their snow go when much has fallen. How much comes down, how far it runs and what it breaks
 // follow from how deep the new snow lies. What it would reach stays closed until an exploder or the ski patrol has brought it down. Barriers hold it where it lies.
 
-// holds: cm of loose snow it keeps in place; reach: how far round it brings the snow down (m); less: share of the snow it keeps out.
-// cost: of each exploder, of barriers for one square of the slope, of a metre of fence; shot: of firing it once
+// holds: cm of loose snow it keeps in place; reach: how far round it brings the snow down (m); keeps: it catches snow that the wind carries by (see wind.js).
+// cost: of each exploder, of barriers or a fence for one square; shot: of firing it once
 const GUARDS = {
   bridge: { name: 'Steel snow bridges', holds: 170, cost: 55000, desc: 'Rows of steel beams across the slope hold the snow where it lies: nothing comes down, nothing has to close.' },
   net: { name: 'Snow nets', holds: 150, cost: 45000, desc: 'Steel nets on leaning posts do the same for less, and are hard to see from afar.' },
@@ -11,7 +11,7 @@ const GUARDS = {
   gazex: { name: 'Gazex exploder', reach: 90, cost: 110000, shot: 150, desc: 'A steel pipe that fires a gas mixture down at the snow, by remote control.' },
   obellx: { name: "O'Bellx exploder", reach: 65, cost: 70000, shot: 120, desc: 'A gas-filled bell on a post, set down by helicopter. For small slopes.' },
   tower: { name: 'Wyssen blasting tower', reach: 130, cost: 190000, shot: 300, desc: 'A leaning mast that lowers charges over the snow. Reaches furthest.' },
-  fence: { name: 'Drift fence', less: 0.45, cost: 700, desc: 'Stands above the slope and catches snow the wind would blow into it. Fewer dangerous days, not none.' },
+  fence: { name: 'Drift fence', keeps: true, cost: 35000, desc: 'Boards that catch the snow the wind carries along. Put it on the side the wind comes from, on the crest or before it: what lies behind gets less.' },
 };
 // the European danger scale, in plain words
 const DANGER = [null, { name: 'low', css: '#8cc63f', say: 'Hardly anything can come down.' }, { name: 'moderate', css: '#e8cf00', say: 'A few steep slopes could be set off.' },
@@ -36,6 +36,8 @@ const SHAKE = 400;                           // how far a slide of 100 000 m³ a
 const Avalanche = {
   reset(scene) { this.scene = scene; this.jobs = []; this.loaded = new Set(); this.flows = []; this.shots = this.went = 0; this._mesh = {}; this._labels = []; this._puffs = this._covers = this._map = this._shown = this._placed = this._shut = this._bits = this._sig = this._v = this._ground = this._job = null; this._slopes = []; this.squares = new Map(); },
   key(x, z) { return Math.floor(x / SIDE) + Math.floor(z / SIDE) * this.wide; },
+  // the square with this number, also where no avalanche starts
+  square(k) { const x = ((k % this.wide) + 0.5) * SIDE, z = (Math.floor(k / this.wide) + 0.5) * SIDE; return this.squares.get(k) || { k, x, z, y: Terrain.height(x, z) }; },
 
   // ---------- where ----------
   // The squares steep and even enough to let a slab go, and the way the snow would take from each. Looking at the whole map takes a
@@ -54,8 +56,7 @@ const Avalanche = {
       for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const q = Math.hypot(h(a + 1, b) - h(a, b), h(a, b + 1) - h(a, b)) / c; if (q > 0.55 && q < 1.45) even++; }
       if (even < 0.7 * n * n) continue;
       const x = (i0 + n / 2) * c, z = (j0 + n / 2) * c, a = Math.atan(g);
-      // the wind mostly blows from the north-west, so more snow lies on slopes facing south-east
-      j.all.set(j.k, { k: j.k, x, z, y: Terrain.height(x, z), deg: (a * 180) / Math.PI, lee: 1 - (0.18 * (gx + gz)) / g, way: this.way(x, z),
+      j.all.set(j.k, { k: j.k, x, z, y: Terrain.height(x, z), deg: (a * 180) / Math.PI, way: this.way(x, z),
         crit: (100 * COHESION) / (SNOW * 9.81 * Math.cos(a) * (Math.sin(a) - 0.2 * Math.cos(a))) });         // cm, measured straight down, that the slope no longer holds
     }
     this._ground = j.v; this.squares = j.all; this._job = null;
@@ -157,11 +158,17 @@ const Avalanche = {
 
   // ---------- the snow ----------
   // the danger, 1 to 5, with this many cm of loose snow on a slope of 38 degrees
-  level(cm = Game.pack) { return 1 + (cm >= 8) + (cm >= CRIT / 2) + (cm >= 0.9 * CRIT) + (cm >= 1.5 * CRIT); },
+  level(cm = this.drifted()) { return 1 + (cm >= 8) + (cm >= CRIT / 2) + (cm >= 0.9 * CRIT) + (cm >= 1.5 * CRIT); },
   danger(s) { const f = this.slide(s); return this.level(CRIT * (f ? f.pull : Math.min(0.49, s.squares.reduce((a, q) => a + this.deep(q) / q.crit, 0) / s.squares.length))); },
+  // cm of loose snow on the tenth of all steep ground that the wind has loaded most, now or after a night (see Wind.night)
+  drifted(n = null) {
+    const share = n ? n.share : Wind.share;
+    this.survey(); if (this._tenth !== share) { this._tenth = share; const all = Float32Array.from(this.squares.values(), (q) => share[q.k]).sort(); this._load = all.length ? all[Math.floor(all.length * 0.9)] : 1; }
+    return (n ? n.pack : Game.pack) * this._load;
+  },
   // cm of loose snow on a square, and what of it nothing holds
-  on(q, pack = Game.pack, gone = 1) { return Math.max(0, pack * q.lee * (1 - (q.less || 0)) - (Game.swept.get(q.k) || 0) * gone); },
-  deep(q, pack, gone) { return Math.max(0, this.on(q, pack, gone) - (q.hold || 0)); },
+  on(q, pack = Game.pack, gone = 1, share = Wind.share) { return Math.max(0, pack * share[q.k] - (Game.swept.get(q.k) || 0) * gone); },
+  deep(q, pack, gone, share) { return Math.max(0, this.on(q, pack, gone, share) - (q.hold || 0)); },
   // What would come down slope s now, or with `deep` cm on each square: how much (m³) and how deep, how far (m) and fast (m/s), what it hits with how many kPa,
   // and pull: its weight against what holds it. Null if nothing can: that takes half the snow that goes by itself, on three squares.
   slide(s, deep) {
@@ -224,16 +231,14 @@ const Avalanche = {
   },
   // the least new snow with which it does (cm), as the slope is protected now; 0: never
   from(s) {
-    if (s._look !== this.look) { s._look = this.look; s._from = 0; for (let p = 25; p <= MOST && !s._from; p += 5) if (this.harms(this.slide(s, (q) => this.deep(q, p, 0)))) s._from = p; }
+    if (s._look !== this.look + this.went * 1e4) { s._look = this.look + this.went * 1e4; s._from = 0; for (let p = 25; p <= MOST && !s._from; p += 5) if (this.harms(this.slide(s, (q) => this.deep(q, p, 0)))) s._from = p; }
     return s._from;
   },
-  // the loose snow after a night with weather w: some has settled, the new comes on top, and a storm drifts it onto the slopes
-  after(w) { const p = Game.pack * SETTLE + w.fresh; return p + Math.max(0, w.wind - 35) * 0.3 * Math.min(1, p / 20); },
-  // by day only tomorrow's kind of weather is known: the least and the most loose snow then
+  // The least and the most loose snow on the loaded slopes tomorrow. By day only the kind of weather is known that comes, and so about how much the wind adds.
   ahead() {
-    if (Game.nextWeather) { const p = this.after(Game.nextWeather); return [p, p]; }
+    if (Game.nextWeather) { const p = this.drifted(Wind.night(Game.nextWeather)); return [p, p]; }
     const { kind, tomorrow } = Game.weather, w = WEATHER[tomorrow], n = WEATHER[kind].night, more = tomorrow === 'snow' || tomorrow === 'storm';
-    return [0, 1].map((i) => this.after({ fresh: n[i] + (more ? [3, 10][i] : 0), wind: w.wind[i] }));
+    return [0, 1].map((i) => (Game.pack * SETTLE + n[i] + (more ? [3, 10][i] : 0)) * (1 + Math.max(0, w.wind[i] - 50) * 0.0054));
   },
   // how likely slope s goes by itself in a night: half of those do whose snow pulls as hard as it holds
   risk(s) { const f = this.slide(s); return f ? 1 / (1 + Math.exp(5.7 * (1 - f.pull))) : 0; },
@@ -242,7 +247,7 @@ const Avalanche = {
   // so that many small slides come instead of a big one. Elsewhere the snow may come down by itself.
   night() {
     for (const [k, v] of Game.swept) if (v * SETTLE < 1) Game.swept.delete(k); else Game.swept.set(k, v * SETTLE);
-    Game.pack = this.after(Game.weather); Game.unshut = new Set();
+    { const n = Wind.night(Game.weather); Game.pack = n.pack; Wind.share = n.share; } Game.unshut = new Set();
     this.shots = 0; this.jobs = []; this.flows = []; this.went++;
     const down = [], hit = [];
     for (const s of this.slopes()) {
@@ -397,13 +402,13 @@ const Avalanche = {
   // ---------- protection ----------
   // what protects each square and slope now
   fit() {
-    for (const q of this.squares.values()) { q.hold = 0; q.less = 0; q.guns = 0; }
+    for (const q of this.squares.values()) { q.hold = 0; q.guns = 0; }
     for (const s of this._slopes) s.guards = [];
     const mine = this._slopes.flatMap((s) => s.squares);
     for (const g of Game.guards) {
-      const T = GUARDS[g.type], under = T.reach ? mine.filter((q) => (q.x - g.x) ** 2 + (q.z - g.z) ** 2 < T.reach ** 2) : g.squares.map((k) => this.squares.get(k)).filter(Boolean), ks = new Set(under.map((q) => q.k));
-      for (const q of under) { if (T.holds) q.hold = Math.max(q.hold, T.holds); if (T.less) q.less = T.less; if (T.reach) q.guns++; }
-      for (const s of this._slopes) if (s.squares.some((q) => ks.has(q.k))) s.guards.push(g);
+      const T = GUARDS[g.type], fence = T.keeps ? g.squares.map((k) => this.square(k)) : [], under = T.reach ? mine.filter((q) => (q.x - g.x) ** 2 + (q.z - g.z) ** 2 < T.reach ** 2) : g.squares.map((k) => this.squares.get(k)).filter(Boolean), ks = new Set(under.map((q) => q.k));
+      for (const q of under) { if (T.holds) q.hold = Math.max(q.hold, T.holds); if (T.reach) q.guns++; }
+      for (const s of this._slopes) if (s.squares.some((q) => ks.has(q.k) || fence.some((f) => Math.hypot(f.x - q.x, f.z - q.z) < 200))) s.guards.push(g);
     }
     this.look = (this.look || 0) + 1;
   },
@@ -426,9 +431,8 @@ const Avalanche = {
     const T = GUARDS[type];
     const cost = (n) => Math.max(0, n - (Game.free[type] || 0)) * T.cost;
     if (T.reach) return { at: spots, n: spots.length, cost: cost(spots.length) };
-    const squares = [...new Set(spots.map((p) => this.squares.get(this.key(p.x, p.z))))].filter((q) => q && (T.holds ? (q.hold || 0) < T.holds : !q.less));
-    const n = T.holds ? squares.length : squares.length ? Math.round(this.crown({ squares }).length * 8) : 0;
-    return { squares, n, cost: cost(n) };
+    const nets = Wind.nets(), squares = [...new Map(spots.map((p) => this.key(p.x, p.z)).map((k) => [k, this.square(k)])).values()].filter((q) => (T.holds ? q.way && (q.hold || 0) < T.holds : !(nets && nets.has(q.k))));
+    return { squares, n: squares.length, cost: cost(squares.length) };
   },
   // p: what plan or pick made of it. Pieces that were given for free are used first
   build(p, type) {
@@ -447,10 +451,10 @@ const Avalanche = {
     const had = Game.guards, money = Game.money, n = {}; Game.guards = [...had]; Game.money = Infinity;
     for (const s of this.slopes()) {
       if (this.state(s) === 'open') { const [type, p] = ['gazex', 'obellx', 'tower'].map((k) => [k, this.plan(s, k)]).reduce((a, b) => (b[1].cost < a[1].cost ? b : a)); n[type] = (n[type] || 0) + p.n; this.build(p, type); }
-      if (this.repairs(this.slide(s, (q) => Game.shoot.at * q.lee)) > 0) { const p = this.plan(s, 'net'); n.net = (n.net || 0) + p.n; this.build(p, 'net'); }
+      if (this.repairs(this.slide(s, (q) => this.on(q, Game.shoot.at, 0))) > 0) { const p = this.plan(s, 'net'); n.net = (n.net || 0) + p.n; this.build(p, 'net'); }
     }
     Game.guards = had; Game.money = money; Game.stats.built = 0; this.fit();
-    this.inPath = [...new Set(this.slopes().flatMap((s) => { const f = this.slide(s, (q) => Game.shoot.at * q.lee); return f ? [...f.hits].filter(([on, kPa]) => this.broken(on, kPa) * on.cost > 2e4).map(([on]) => this.called(on.e)) : []; }))];
+    this.inPath = [...new Set(this.slopes().flatMap((s) => { const f = this.slide(s, (q) => this.on(q, Game.shoot.at, 0)); return f ? [...f.hits].filter(([on, kPa]) => this.broken(on, kPa) * on.cost > 2e4).map(([on]) => this.called(on.e)) : []; }))];
     return n;
   },
 
@@ -478,15 +482,8 @@ const Avalanche = {
     }
     return out;
   },
-  // the line along the upper edge of a slope, where a fence stands
-  crown(s) {
-    let dx = 0, dz = 0; for (const q of s.squares) if (q.way.length > 5) { dx += q.way[3] - q.x; dz += q.way[4] - q.z; }
-    const best = new Map(), l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;             // downhill
-    for (const q of s.squares) { const u = Math.round((q.x * -dz + q.z * dx) / SIDE), v = q.x * dx + q.z * dz; if (!best.has(u) || v < best.get(u)[0]) best.set(u, [v, u]); }
-    const ends = [...best.values()].sort((p, q) => p[1] - q[1]), out = [];
-    for (const [v, u] of ends) for (let i = 0; i < SIDE / 8; i++) { const V = v - SIDE * 0.75, U = u * SIDE + i * 8 - SIDE / 2; out.push([U * -dz + V * dx, U * dx + V * dz, -dz, dx]); }
-    return out;
-  },
+  // the boards of a drift fence in square q, across the wind that blows there most: [x, z, and which way the line goes]
+  row(q) { const [u, v] = Wind.main(q.x, q.z), l = Math.hypot(u, v) || 1, dx = -v / l, dz = u / l; return [-20, -12, -4, 4, 12, 20].map((s) => [q.x + dx * s, q.z + dz * s, dx, dz]); },
 
   // ---------- what you see ----------
   _basis(x, z, up = false) {                                                          // stands on the slope, looking down it; `up`: upright
@@ -517,7 +514,7 @@ const Avalanche = {
         const m = this._basis(g.x, g.z, true).clone(); at[g.type].push(m);
         if (g.type === 'gazex') { const x = g.x - m.elements[8] * 17, z = g.z - m.elements[10] * 17; at.shelter.push(this._basis(x, z, true).clone()); }
       } else if (T.holds) { for (const [x, z] of this.rows(g.squares, 15, 4.6 * GUARD_SCALE)) if (!this.onPiste(x, z)) { const m = this._basis(x, z); if (m.elements[5] > 0.57) at[g.type].push(m.clone()); } }        // (no snow stays on faces over 55 degrees)
-      else for (const [x, z, dx, dz] of this.crown({ squares: g.squares.map((k) => this.squares.get(k)).filter(Boolean) })) {
+      else for (const [x, z, dx, dz] of g.squares.flatMap((k) => this.row(this.square(k)))) {
         if (!Terrain.inside(x, z) || this.onPiste(x, z)) continue;
         const e = 4, tilt = Math.atan((Terrain.height(x + dx * e, z + dz * e) - Terrain.height(x - dx * e, z - dz * e)) / (2 * e));
         at[g.type].push(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, Math.atan2(-dz, dx), tilt, 'YZX')).setPosition(x, Terrain.height(x, z), z));
@@ -620,8 +617,8 @@ const Avalanche = {
     const m = new THREE.Mesh(g, this._rough || (this._rough = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.95, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
     m.receiveShadow = true; return m;
   },
-  cloud() {
-    const N = 3200, g = new THREE.BufferGeometry(), put = (k, n) => g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(N * n), n).setUsage(THREE.DynamicDrawUsage));
+  cloud(N = 3200) {
+    const g = new THREE.BufferGeometry(), put = (k, n) => g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(N * n), n).setUsage(THREE.DynamicDrawUsage));
     put('position', 3); put('color', 4); put('puff', 1);
     const m = new THREE.PointsMaterial({ size: 1, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false });
     m.onBeforeCompile = (sh) => {                                                    // soft balls, lit from above, thinning out before they meet the ground
@@ -657,9 +654,10 @@ const Avalanche = {
     const trail = (f, m) => { for (const { way, n } of f ? f.lines : []) for (let i = 0; ; i = Math.min(n, i + 3)) { round(way[3 * i], way[3 * i + 1], 44, (o, x, z) => { const w = 1 - (x * x + z * z) / 2000; if (w > V[o + m]) V[o + m] = w; }); if (i >= n) break; } };
     const bell = (d) => { const u = Math.abs(d) / SIDE; return u < 0.5 ? 0.75 - u * u : u < 1.5 ? (1.5 - u) ** 2 / 2 : 0; };
     const fill = (q, f) => round(q.x, q.z, 1.5 * SIDE, (o, x, z) => f(o, bell(x) * bell(z)));
-    for (const s of new Set(only ? [...some, ...some.flatMap((x) => this.chain(x).map((k) => k.s))] : some)) trail(this.slide(s), 1);
-    for (const s of some) trail(s.most, 0);
-    for (const s of this.slopes()) { const t = [...COL[this.state(s)], !only ? 0.45 : is(s) ? 0.55 : 0.13]; for (const q of s.squares) fill(q, (o, w) => { V[o + 2] += w; for (let k = 0; k < 4; k++) V[o + 4 + k] += w * t[k]; }); }
+    const wind = pick && GUARDS[pick.type].keeps;                                         // (then the ground shows where the snow drifts, so the rest stays pale)
+    if (!wind) for (const s of new Set(only ? [...some, ...some.flatMap((x) => this.chain(x).map((k) => k.s))] : some)) trail(this.slide(s), 1);
+    if (!wind) for (const s of some) trail(s.most, 0);
+    for (const s of this.slopes()) { const t = [...COL[this.state(s)], wind ? (is(s) ? 0.15 : 0) : !only ? 0.45 : is(s) ? 0.55 : 0.13]; for (const q of s.squares) fill(q, (o, w) => { V[o + 2] += w; for (let k = 0; k < 4; k++) V[o + 4 + k] += w * t[k]; }); }
     if (pick) for (const q of R ? [...this.squares.values()].filter((x) => pick.spots.some((p) => Math.hypot(x.x - p.x, x.z - p.z) < R)) : this.pick(pick.spots, pick.type).squares) fill(q, (o, w) => { V[o + 3] += w; });
     if (R) for (const p of pick.spots) round(p.x, p.z, 15, (o, x, z) => { V[o + 3] = Math.max(V[o + 3], 3 - (x * x + z * z) / 60); });                 // where it stands
     const num = new Int32Array(N).fill(-1), done = new Uint8Array(N), pos = [], mask = [], tone = [], idx = [], add = (k) => {

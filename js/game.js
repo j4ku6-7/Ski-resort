@@ -61,9 +61,9 @@ const MEALS = {
 };
 // ---------- weather ----------
 // Each day has a kind (which tomorrow's is follows from: weather comes in spells), the snow that fell
-// overnight (fresh powder: freeriders come for it and track it out during the day), and a wind that
-// rises and falls over the day and blows harder higher up. vis: how much of the view shows (cloud, snowfall). Lifts stop while the wind at their stations
-// is over what their type can take (windMax), and start again once it eases.
+// overnight (fresh powder: freeriders come for it and track it out during the day), and a wind (its strength, see FREE in wind.js) from one side that
+// rises and falls over the day; how it flows over the mountain says wind.js. vis: how much of the view shows (cloud, snowfall). Lifts stop while the gusts at their
+// windiest place are over what their type can take (windMax), and start again once they ease.
 const WEATHER = {
   sun:   { name: 'Sunny', icon: '☀️', visitors: 1.15, vis: 1, wind: [5, 25], night: [0, 0], cold: 0.8, sky: 0xb9d2ec, fog: 30000,
            next: { sun: 0.5, cloud: 0.3, snow: 0.15, storm: 0.05 } },
@@ -1928,7 +1928,7 @@ const Game = {
     initAssets();
     this.map = map; this.scene = scene;
     this.money = START_MONEY; this.day = 1; this.time = DAY_START; this.rep = 50;
-    this.weather = this.newWeather(null);
+    Wind.load(); this.weather = this.newWeather(null);
     this.skiers = []; this.speed = 1; this.paused = false; this.dayOver = false; this.arrivalAcc = this.later = 0;
     this.debtDays = 0; this.over = null; this.starts = []; this.earthworks = []; this.prevStats = null;
     this.cats = [{ type: 'p15' }]; this.nextWeather = null; this.night = false; this.pack = 10; this.swept = new Map(); this.guards = []; this.patrol = 1; this.free = {}; this.morning = false; this.shoot = { auto: false, at: 40 }; this.first = []; this.unshut = new Set();       // the resort's groomers; tomorrow's weather once it's known; watching them work; loose snow on the slopes (cm), what already came down where, barriers and exploders, patrol teams
@@ -1948,7 +1948,7 @@ const Game = {
       });
       near.far = far; this.people[pose] = near;
     }
-    this.carMeshes = Lifts.makeCarrierMeshes(scene); Groom.reset(scene); Avalanche.reset(scene);
+    this.carMeshes = Lifts.makeCarrierMeshes(scene); Groom.reset(scene); Avalanche.reset(scene); Wind.reset(scene);
     this.skillColors = SKILL.map((s) => new THREE.Color(s.color));
     this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._q = new THREE.Quaternion();
   },
@@ -1958,37 +1958,33 @@ const Game = {
     const kind = prev && prev.tomorrow ? prev.tomorrow : pickWeather(WEATHER[(prev && prev.kind) || 'sun'].next);
     const W = WEATHER[kind], fellWith = WEATHER[(prev && prev.kind) || kind], rnd = (a, b) => a + Math.random() * (b - a);
     const fresh = Math.round(rnd(...fellWith.night) * (prev ? 1 : 0.5) + (kind === 'snow' || kind === 'storm' ? rnd(3, 10) : 0));
-    return { kind, fresh, wind: Math.round(rnd(...W.wind)), phase: Math.random() * 6.28, tomorrow: pickWeather(W.next) };
+    return { kind, fresh, wind: Math.round(rnd(...W.wind)), phase: Math.random() * 6.28, tomorrow: pickWeather(W.next), dir: Wind.turn(prev) };
   },
-  // the wind (km/h) at elevation y (game height) right now: it builds towards midday and gusts, and the
-  // mountain tops get more of it than the valley
-  windAt(y) {
+  // the free wind above the peaks right now (km/h): it builds towards midday and eases again
+  gale() {
     const w = this.weather || { wind: 10, phase: 0 }, h = this.time / 3600;
-    const day = 0.75 + 0.3 * Math.sin(((h - 9) / 7) * Math.PI) + 0.12 * Math.sin(h * 5.3 + w.phase * 3);
-    const base = Net.nodes.filter((n) => n.base).reduce((m, n) => Math.min(m, n.y), Infinity);
-    return w.wind * day * (1 + 0.9 * Math.max(0, (y - (isFinite(base) ? base : y)) / 1500));
+    return w.wind * FREE * (0.75 + 0.3 * Math.sin(((h - 9) / 7) * Math.PI) + 0.12 * Math.sin(h * 5.3 + w.phase * 3));
   },
   // how much of the night's powder is still untracked (cm): freeriders track it out during the day
   powder() {
     const w = this.weather; if (!w || !w.fresh) return 0;
     return w.fresh * Math.max(0, 1 - (this.stats.freeride || 0) / (40 + w.fresh * 6));
   },
-  // stop a lift while the wind at its stations is over its limit; start it again once it eases (10% below)
+  // stop a lift while the gusts at its windiest place are over its limit; start it again once they ease (10% below)
   checkWind() {
     for (const l of Net.lifts) {
       if (l.planned) continue;
-      // a bent Poma hangs on one rope: it stops as a whole, for the wind at its highest point
-      const lim = l.T.windMax || 999, w = this.windAt(Math.max(...(l.T.bends ? Net.whole(l) : [l]).map((x) => Math.max(x.a.y, x.b.y))));
+      const lim = l.T.windMax || 999, w = Wind.gusts(l);                 // (a bent Poma hangs on one rope: it stops as a whole)
       l.wind = w;
       if (!l.windHold && w > lim) {
         l.windHold = true;
         this.sendAway(l, 'wind');
         this.stats.windStops = (this.stats.windStops || 0) + 1;
-        if (typeof UI !== 'undefined' && UI.toast && !Lifts.partnerBelow(l)) UI.toast(`🌬️ ${l.name} stopped: wind ${Math.round(w)} km/h at the top (its limit is ${lim})`);
+        if (typeof UI !== 'undefined' && UI.toast && !Lifts.partnerBelow(l)) UI.toast(`🌬️ ${l.name} stopped: gusts of ${Math.round(w)} km/h ${Wind.where(l)} (its limit is ${lim})`);
         Net.version++;
       } else if (l.windHold && w < lim * 0.9) {
         l.windHold = false;
-        if (typeof UI !== 'undefined' && UI.toast && !Lifts.partnerBelow(l)) UI.toast(`${l.name} is running again (wind ${Math.round(w)} km/h)`);
+        if (typeof UI !== 'undefined' && UI.toast && !Lifts.partnerBelow(l)) UI.toast(`${l.name} is running again (gusts of ${Math.round(w)} km/h)`);
         Net.version++;
       }
     }
@@ -2937,7 +2933,7 @@ const Game = {
       guests: SKILL.map((_, k) => this.skiers.filter((s) => s.skill === k && s.state !== 'gone')     // on the mountain now: [count, happiness, runs done, runs wanted]
         .reduce((a, s) => [a[0] + 1, a[1] + s.happy, a[2] + s.done, a[3] + s.want], [0, 0, 0, 0])),
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather, nextWeather: this.nextWeather || undefined, cats: this.cats.map((c) => ({ type: c.type })),
-      pack: this.pack, swept: [...this.swept].map(([k, v]) => [k, Math.round(v)]), guards: this.guards, patrol: this.patrol,
+      pack: this.pack, drift: Wind.save(), swept: [...this.swept].map(([k, v]) => [k, Math.round(v)]), guards: this.guards, patrol: this.patrol,
       free: this.free, shoot: this.shoot, first: this.first, unshut: [...this.unshut], heaps: Net.runs.map((r, i) => r.heap && [i, Math.ceil(r.heap.all), Math.ceil(r.heap.left), +r.heap.sent, r.heap.at]).filter(Boolean), hit: Net.lifts.map((l, i) => (l.hit === this.day ? i : -1)).filter((i) => i >= 0),
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       wheelLoad: 1,                                  // sheave counts follow the spans' load
@@ -3008,14 +3004,14 @@ const Game = {
     if (d.trees) Terrain.applyTreeMask(d.trees);
     for (const l of Net.lifts) if (!l.planned) Net.clearSites(l);     // older saves: trees were left standing inside stations
     Object.assign(this, { money: d.money, day: d.day, time: d.time, rep: d.rep, debtDays: d.debtDays || 0 });
-    this.weather = d.weather && WEATHER[d.weather.kind] ? d.weather : this.newWeather(null);
-    this.nextWeather = d.nextWeather && WEATHER[d.nextWeather.kind] ? d.nextWeather : null;
+    this.weather = d.weather && WEATHER[d.weather.kind] ? { dir: 7, ...d.weather } : this.newWeather(null);                       // (it had no direction in older saves)
+    this.nextWeather = d.nextWeather && WEATHER[d.nextWeather.kind] ? { dir: 7, ...d.nextWeather } : null;
     this.gotCats = !d.cats; if (d.cats) this.cats = d.cats.filter((c) => CATS[c.type]); else Groom.fleet();
     this.pack = d.pack != null ? +d.pack : 10; this.swept = new Map(d.swept || []); this.guards = (d.guards || []).filter((g) => GUARDS[g.type]).map((g) => (g.cost || g.free ? g : { ...g, free: g.squares ? g.squares.length : 1 }));      // (older versions put up free ones themselves)
     this.patrol = clamp(+d.patrol || 1, 1, 9);
     this.shoot = { auto: !!(d.shoot && d.shoot.auto), at: clamp(d.shoot && +d.shoot.at || 40, 30, 80) }; this.first = d.first || []; this.unshut = new Set(d.unshut);
     for (const i of d.hit || []) if (Net.lifts[i]) Net.lifts[i].hit = this.day;
-    this.free = d.free || (d.shoot ? {} : Avalanche.gift()); this.gotGuards = d.shoot ? 0 : Object.values(this.free).reduce((a, n) => a + n, 0); Avalanche.today();
+    Wind.restore(d.drift); this.free = d.free || (d.shoot ? {} : Avalanche.gift()); this.gotGuards = d.shoot ? 0 : Object.values(this.free).reduce((a, n) => a + n, 0); Avalanche.today();
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
     if (!d.stats || d.stats.repStart == null) this.stats.repStart = this.rep;   // older saves
     this.prevStats = d.prev || null;

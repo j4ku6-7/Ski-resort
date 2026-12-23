@@ -13,7 +13,7 @@ const browser = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
 };
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/avalanche.js', 'js/game.js'])
+for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'data/wind.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/wind.js', 'js/avalanche.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
 globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {}, chip: String };
@@ -88,7 +88,7 @@ test('a failed save is reported, not shown as saved', () => {
 
 test('the wind is stronger at midday than in the morning', () => {
   boot(sample().save);
-  const mean = (h) => { let t = 0; for (let k = 0; k < 100; k++) { Game.weather = { wind: 40, phase: k * 0.0628 }; Game.time = h * 3600; t += Game.windAt(0); } return t / 100; };
+  const mean = (h) => { let t = 0; for (let k = 0; k < 100; k++) { Game.weather = { wind: 40, phase: k * 0.0628 }; Game.time = h * 3600; t += Game.gale(); } return t / 100; };
   assert.ok(mean(12.5) > mean(9) * 1.2);
   assert.ok(mean(12.5) > mean(16) * 1.2);
 });
@@ -430,7 +430,7 @@ test('T-bar hangers go round the wheel of every station type without touching it
 test('carriers slow down and go round inside the stations, keep apart and never jump, and riders sit on them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);
-  Game.money = 1e9; Game.windAt = () => 5; Game.time = 11 * 3600; Game.speed = 1 / 300; Game.skiers = [];
+  Game.money = 1e9; Game.gale = () => 5; Game.time = 11 * 3600; Game.speed = 1 / 300; Game.skiers = [];
   const { Lifts, LIFT_TYPES, CS } = vm.runInThisContext('({ Lifts, LIFT_TYPES, CS })');
   const M = new THREE.Matrix4(), base = Net.nodes.find((n) => n.base), dt = 0.25;
   const at = (mesh, i) => { mesh.getMatrixAt(i, M); return [M.elements[12], M.elements[13], M.elements[14]]; };
@@ -477,7 +477,7 @@ test('carriers slow down and go round inside the stations, keep apart and never 
 
 test('the tyres in a station turn just as fast as the carriers under them move', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
-  boot(save); Game.money = 1e9; Game.windAt = () => 5;
+  boot(save); Game.money = 1e9; Game.gale = () => 5;
   const { Lifts } = vm.runInThisContext('({ Lifts })'), n = Net.nodes.find((x) => x.base), M = new THREE.Matrix4(), B = new THREE.Matrix4();
   let l = null;
   for (let a = 0; a < 6.28 && !l; a += 0.1) {
@@ -792,7 +792,7 @@ test('the real tramway from Skalnaté pleso up Lomnický štít can be built on 
 test('a modern Poma has platters all round the rope and never runs out of them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);
-  Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5;
+  Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5;
   const n = Net.nodes.find((x) => x.base);
   let plan = null;
   for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.1) plan = Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 400, z: n.z + Math.sin(a) * 400 });
@@ -844,7 +844,7 @@ test('a Poma drive station: the ropes run through without a kink, no platter tou
   const save = sample().save; save.lifts = []; save.runs = [];
   const sides = new Set();
   for (const [type, style, a, D] of [['poma', 'tatra', 6.2, 400], ['poma', 'steep', 2.6, 300], ['poma2', 'tatra', 4.2, 400], ['poma2', 'steep', 1.05, 500]]) {
-    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.speed = 1 / 300;
+    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
     const what = `${type} ${style}`, n = Net.nodes.find((x) => x.base), l = Net.buildLift(Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D }));
     Lifts.setStyle(l, style); l.opt.open = true;
     const P = l.profileP, near = (p, d) => Math.hypot(p.x - l.a.x, p.z - l.a.z) < d, V = (p) => new THREE.Vector3(p.x, p.y, p.z);
@@ -869,7 +869,7 @@ test('platters pass every type of Poma curve pylon without touching it, whicheve
   const hits = new Set(), kinds = Object.keys(BENDS);
   for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false]]) {      // where it gets steeper the small wheels hold the rope down, else they carry it
     boot(copy(save));
-    Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.speed = 1 / 300;
+    Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
     const n = Net.nodes.find((x) => x.base);
     let low = null, high = null;
     for (let a = 0; a < 6.28 && !high; a += 0.1) {
@@ -910,7 +910,7 @@ test('one grading makes a Poma pass: round its bends, and where a pitch is too s
   const save = sample().save; save.lifts = []; save.runs = [];
   const start = (a, D) => {                                 // a Poma from the lodge towards a, and the line it stands on
     boot(copy(save));
-    Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5;
+    Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5;
     const n = Net.nodes.find((x) => x.base), plan = Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D });
     assert.ok(plan.ok, plan.msg);
     return Net.buildLift(plan);
@@ -1008,7 +1008,7 @@ test('the wheels of a bent Poma are seen to turn the right way at every game spe
 
 test('riders stay on a bent Poma round its curve pylon, and the wind stops the line as a whole', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
-  boot(save); Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5; Game.skiers = []; Game.spawn = () => {};
+  boot(save); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.skiers = []; Game.spawn = () => {};
   const n = Net.nodes.find((x) => x.base), leg = (m, a) => Net.buildLift(Net.liftPlan('poma', { x: m.x, z: m.z, node: m }, { x: m.x + Math.cos(a) * 400, z: m.z + Math.sin(a) * 400 }));
   const low = leg(n, 1.05), high = leg(low.b, Math.atan2(low.dir.uz, low.dir.ux) + 0.35), secs = [low, high];
   Net.gradeTrack(low);
@@ -1026,9 +1026,11 @@ test('riders stay on a bent Poma round its curve pylon, and the wind stops the l
     }
   }
   assert.ok(riders.every((r) => r.state === 'atNode' && r.node === high.b), 'all at the top');
-  Game.windAt = (y) => (y > high.b.y - 1 ? low.T.windMax + 5 : low.T.windMax * 0.8); Game.checkWind();
-  assert.ok(secs.every((l) => l.windHold), 'too windy at the top: all of it stops');
-  Game.windAt = () => 5; Game.checkWind(); assert.ok(secs.every((l) => Lifts.running(l)), 'and starts again');
+  // a wind just too strong at the windiest place of the one part, not of the other
+  const Wind = vm.runInThisContext('Wind'), own = secs.map((l) => Wind.air(l.profileP, l.a, Game.weather.dir).share), top = Math.max(...own); assert.ok(Math.min(...own) < top * 0.99);
+  Game.gale = () => (low.T.windMax * 1.005) / top; Game.checkWind();
+  assert.ok(secs.every((l) => l.windHold), 'too windy at one place: all of it stops');
+  Game.gale = () => 5; Game.checkWind(); assert.ok(secs.every((l) => Lifts.running(l)), 'and starts again');
 });
 
 test('a Poma bend and a mid-station look right as soon as they are built or moved, not only after loading', () => {
@@ -1221,9 +1223,36 @@ test('automatic pylons are clearly pushed or pulled by the rope, and pass the in
   assert.ok(leaning > 5, 'pylons on a slope lean');
 });
 
+test('the air flows over every mountain, and carries the loose snow from the crests to the lee sides', () => {
+  const names = fs.readdirSync(path.join(__dirname, '..', 'data')).filter((f) => f !== 'wind.js');
+  for (const f of names) { const head = read('data/' + f).slice(0, 400), key = f.slice(0, -3), W = window.SKI_WIND[key], [w, h] = ['w', 'h'].map((k) => Math.floor((head.match(`"${k}": (\\d+)`)[1] - 1) / 10)); assert.ok(W && W.w === w && W.h === h && W.dirs.length === 8 && W.dirs.every((s) => atob(s).length === 2 * w * h), key); }
+  boot(sample().save); Game.guards = [];
+  const { Wind, Groom, SIDE, FREE } = vm.runInThisContext('({ Wind, Groom, SIDE, FREE })'), N = Wind.wide * Wind.deep, mean = (a) => a.reduce((s, v) => s + v, 0) / a.length, all = Array.from({ length: N }, (_, k) => k);
+  const X = (k) => ((k % Wind.wide) + 0.5) * SIDE, Z = (k) => (Math.floor(k / Wind.wide) + 0.5) * SIDE, inner = all.filter((k) => X(k) > 300 && Z(k) > 300 && X(k) < Wind.wide * SIDE - 300 && Z(k) < Wind.deep * SIDE - 300);
+  const high = inner.slice().sort((a, b) => Terrain.height(X(b), Z(b)) - Terrain.height(X(a), Z(a))), even = new Float32Array(N).fill(40), wood = Wind.woods();
+  for (const dir of [2, 5, 7]) {
+    const { v } = Wind.field(dir), snow = Wind.blow(even, dir, 85), climb = (k) => { const [a, b] = Wind.flow(X(k), Z(k), dir), l = Math.hypot(a, b) || 1; return (Terrain.height(X(k) + (a / l) * 40, Z(k) + (b / l) * 40) - Terrain.height(X(k) - (a / l) * 40, Z(k) - (b / l) * 40)) / 80; };
+    assert.ok(mean(high.slice(0, 400).map((k) => v[k])) > 1.4 * mean(high.slice(-2000).map((k) => v[k])), 'calmer in the valley than on the crests');
+    assert.ok(Math.abs(mean(snow) - 40) < 0.05 && snow.every((s) => s >= 0), 'none of it is lost'); assert.deepEqual(Wind.blow(even, dir, 5), even, 'a light wind leaves it');
+    const up = high.slice(0, 5000).filter((k) => wood[k] < 3), lee = up.filter((k) => climb(k) < -0.45), front = up.filter((k) => climb(k) > 0.45); assert.ok(lee.length > 100 && front.length > 100);
+    assert.ok(mean(lee.map((k) => snow[k])) > 1.15 * mean(front.map((k) => snow[k])), `more in the lee: ${mean(lee.map((k) => snow[k]))} and ${mean(front.map((k) => snow[k]))} cm`);
+    // a fence takes snow from what lies behind it
+    const at = up.filter((k) => v[k] * 85 * FREE > 90).sort((a, b) => snow[a] - snow[b])[0], [a, b] = Wind.flow(X(at), Z(at), dir), l = Math.hypot(a, b), net = [-1, 0, 1].map((s) => all.find((k) => Math.abs(X(k) - X(at) + (s * b * SIDE) / l) <= SIDE / 2 && Math.abs(Z(k) - Z(at) - (s * a * SIDE) / l) <= SIDE / 2));
+    const kept = Wind.blow(even, dir, 85, new Set(net)), behind = all.filter((k) => { const x = X(k) - X(at), z = Z(k) - Z(at), s = (x * a + z * b) / l; return s > 60 && s < 260 && Math.abs(x * b - z * a) / l < 60; });
+    assert.ok(mean(behind.map((k) => kept[k])) < mean(behind.map((k) => snow[k])) - 0.5, 'a fence keeps it from what lies behind');
+  }
+  // how it lies outlasts a reload, an older save gets it from its weather, and drifts make some pistes more work than others
+  Game.pack = 10; Game.weather = { ...Game.weather, fresh: 40, wind: 95, dir: 3 }; const n = Wind.night(Game.weather), fell = Net.runs.map((r) => Wind.on(r, n)); assert.ok(Math.max(...fell) > 1.2 * Math.min(...fell), 'not the same on every piste');
+  const work = Groom.plan(40, n); assert.ok(Net.runs.every((r, i) => work.on.get(r) === fell[i])); Wind.share = n.share; const was = Array.from(n.share), file = copy(Game.serialize());
+  boot(copy(file)); assert.equal(Game.weather.dir, 3); assert.ok(Wind.share.every((s, k) => Math.abs(s - Math.min(was[k], 255 / 32)) < 0.02));
+  delete file.drift; delete file.weather.dir; boot(file); assert.ok(Game.weather.dir >= 0 && Game.weather.dir < 8); assert.ok(Math.abs(mean(Wind.share) - 1) < 1e-3);
+  assert.equal(Math.round(100 * Wind.over(0)), 100); assert.equal(Wind.over(500), 0); for (let i = 0; i < 200; i++) { const d = Wind.turn({ dir: i % 8 }); assert.ok(Number.isInteger(d) && d >= 0 && d < 8); }
+});
+
 test('steep open slopes slide after heavy snow, forest and barriers hold them, and nobody is sent below one', () => {
   boot(sample().save);
-  const { Avalanche, Groom, GUARDS, DAY_START, DAY_END, Looks } = vm.runInThisContext('({ Avalanche, Groom, GUARDS, DAY_START, DAY_END, Looks })'), run = Net.runs.find((r) => !r.planned), c = Terrain.cell;
+  const { Avalanche, Groom, GUARDS, Wind, DAY_START, DAY_END, Looks } = vm.runInThisContext('({ Avalanche, Groom, GUARDS, Wind, DAY_START, DAY_END, Looks })'); Wind.share.fill(0.82);      // (as if no wind had blown)
+  const run = Net.runs.find((r) => !r.planned), c = Terrain.cell;
   for (const k of [...Object.keys(GUARDS), 'shelter', 'closed', 'lump']) assert.ok(Looks.guard(k).attributes.position.array.every(Number.isFinite), k);
   // a 40 degree face, 200 m wide, ending on the first piste
   const top = run.dense[0], end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), alive = Terrain.trees.alive.slice();
@@ -1263,13 +1292,12 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
     wait(2); assert.ok(Game.cats.every((x) => !x.trip && !x.dig), 'back in the yard');
     // each kind of protection
     Game.shoot.auto = true;
-    for (const type of Object.keys(GUARDS)) {
+    for (const type of Object.keys(GUARDS).filter((k) => !GUARDS[k].keeps)) {
       Game.guards = []; Avalanche.fit(); const p = Avalanche.plan(at(), type), had = Game.money = 1e8;
       assert.ok(Avalanche.build(p, type)); assert.equal(Game.money, had - p.cost); assert.ok(at().guards.length, type); assert.equal(Avalanche.plan(at(), type).n, 0, type);
       day(); const left = job();
-      if (GUARDS[type].holds) { assert.ok(!left, type); day((GUARDS[type].holds + 60) / at().squares[0].lee); assert.ok(job(), type + ' has its limit'); assert.ok(Avalanche.slide(at()).cm < 70, 'only what lies above the barriers comes'); }
+      if (GUARDS[type].holds) { assert.ok(!left, type); day((GUARDS[type].holds + 60) / 0.82); assert.ok(job(), type + ' has its limit'); assert.ok(Avalanche.slide(at()).cm < 70, 'only what lies above the barriers comes'); }
       else if (GUARDS[type].reach) { assert.equal(Avalanche.state(at()), 'blast'); assert.ok(left.by.length && left.at < DAY_START + 1800, type); }
-      else assert.ok(Avalanche.on(at().squares[0]) < 60 * at().squares[0].lee * 0.6, type);
       for (const g of [...at().guards]) Avalanche.remove(g); assert.equal(at().guards.length, 0); assert.ok(Math.abs(Game.money - (had - p.cost / 2)) < 1, type);
     }
     // placed by hand: only where you put it
@@ -1293,7 +1321,8 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
 
 test('an avalanche sets off the slope below it, a big one also slopes further away, and whoever is buried costs you', () => {
   boot(sample().save);
-  const { Avalanche, DAY_START, DAY_END } = vm.runInThisContext('({ Avalanche, DAY_START, DAY_END })'), run = Net.runs.find((r) => !r.planned), c = Terrain.cell, end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), real = Math.random;
+  const { Avalanche, Wind, DAY_START, DAY_END } = vm.runInThisContext('({ Avalanche, Wind, DAY_START, DAY_END })'); Wind.share.fill(0.82);
+  const run = Net.runs.find((r) => !r.planned), c = Terrain.cell, end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), real = Math.random;
   const steep = (x0, z0, long, y0) => (x, z) => (x > x0 && x < x0 + 200 && z > z0 && z < z0 + long ? y0 + (z - z0) * 0.84 : null), shelf = (x, z) => (Math.abs(x) < 100 && z >= 300 && z < 400 ? 252 : null);
   const put = (...faces) => { Terrain.H.set(keep); for (let j = 0; j < Terrain.nz; j++) for (let i = 0; i < Terrain.nx; i++) for (const f of faces) { const y = f(i * c - end.x, j * c - end.z); if (y != null) Terrain.H[j * Terrain.nx + i] = end.y + y; } Terrain.version++; };
   const at = (x, z) => Avalanche.slopes().reduce((p, q) => (Math.hypot(q.x - end.x - x, q.z - end.z - z) < Math.hypot(p.x - end.x - x, p.z - end.z - z) ? q : p)), snow = (cm) => { Game.pack = cm; Avalanche.went++; }, off = (a, b) => Avalanche.chain(a).find((k) => k.s === b);
