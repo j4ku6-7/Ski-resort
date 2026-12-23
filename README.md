@@ -106,7 +106,12 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **No overlapping buildings:** if a new station would overlap a lodge or another station, it is placed on the nearest free ground beside it (sideways first) and joined to the original spot by a footpath. Skiers walk the footpath freely, so lifts and runs at either end are all reachable.
 
-   **Moving stations:** *⇄ Move bottom/top station* in the lift panel lets you place a station yourself, within 220 m of its lodge or runs. The preview is green if the spot is fine, orange if the new line crosses another lift and red if it's blocked; click the original spot to put it back. Moving is free unless the lift gets longer, in which case you pay only for the extra length. Automatic placement avoids crossing other lift lines when it can.
+   **Moving a lift:** press **⇄ Move this lift** in its panel. The whole line then becomes a draft you can change in any order, while the lift stays as it is:
+   - **drag a white point** to move a station; within 25 m of a piste, a lodge or another station it joins that, otherwise a footpath (up to 220 m) joins it to where it was;
+   - **drag ✥** to move the whole lift;
+   - **↶ Undo** takes back the last change, and **Move it** builds the line as drafted. Esc or *Cancel* leaves the lift as it was.
+
+   The draft is green where it works, orange where it is too steep, and red, with the reason beside it, where something has to change first; until then it can't be built. You pay only for extra length, new curve pylons and trees. A moved drag lift opens again once its track is graded. Automatic placement avoids crossing other lift lines when it can.
 
    **3S rope layout:** each direction has two track ropes that the cabin's 8-wheel carriage rolls on, with the haul rope centred between them and a little lower, held by the grip. The pylons are galvanised tube lattice towers with a box-truss head: the track ropes rest on box girders that follow the bend, the haul rope runs on spring-mounted sheaves between them, and above the ropes stands a lattice gantry: a lattice post on the inner side of each track carries a box-truss top beam with a railed deck that reaches out over both tracks, with hoist brackets over the ropes. It sits well above the carriages, and nothing reaches down into their path; the hangers swing round outside the head. Pylons can also hold the **haul rope** down with rollers from above (the grips pass under them); automatic pylons within 300 m of a station get them, and in the pylon editor you can choose *Saddles only* or *Saddles + haul rope hold-down*. The **track ropes** can never be held down, since the carriage wheels roll on top of them: a pylon that sits lower than the line between its neighbours fails inspection, and the fix is to make it taller.
 
@@ -131,16 +136,11 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
    **Ropes on the sheaves:** every rope is drawn through each point of its line, so on a pylon it lies on top of the support wheels (or under the hold-down wheels) all the way along the train, even over a big bend.
 
    **Bending a Poma:** a Poma line can turn round **curve pylons**, up to 35° at each, with no station there. Riders stay on through the curve, and the wind stops the line as a whole. Nobody can get on or off there, and runs and other lifts can't start or end on one.
-   - Press **↪ Bend this line · move its curve pylons** in the Poma's panel. Then:
-     - **drag the line** to pull a bend out of it, with the curve pylon following the cursor;
-     - **drag an existing curve pylon** (it lights up cyan) to move it;
-     - or **click beside the line** to bend it there.
-
-     While you drag, the line is previewed green if it works, orange if it would still be too steep, and red with the reason if it doesn't work (too sharp, or a section that wouldn't climb). The hint shows each section's steepness against the limit. A new bend costs €9 000; both also cost the extra rope and any trees. Press Esc when you're done.
+   - Press **⇄ Move or bend this lift** in the Poma's panel. In the draft you can also **drag the line** itself to pull a new bend out of it, and drag its curve pylons. **Click a curve pylon**, then *Remove this bend*, to take only that one out (or right-click it). Each curve pylon shows how much the line turns there. A new bend costs €9 000.
    - **Steep slopes:** surface lifts and carpets can be built on any slope. A lift steeper than its limit fails inspection and stays closed. For a Poma, bend the line across the slope (a traverse): every section gets longer and gentler, and once none is too steep it passes. The build preview warns you first.
    - Or press **⤴ Build the next section from the top station** and pick Poma: the new section continues the line round a curve pylon.
-   - **A bent Poma is one lift.** Its panel, tooltip and plans list show the whole line: total length and climb, all its pylons, the ride time over every stretch and one running cost (one crew). Remove deletes all of it, colour and pylon style apply to all of it, Move bottom/top station moves the line's ends, and it opens, closes and is built in one go. The pylon editor works on one stretch between curve pylons at a time; ◀ ▶ at the top of it go to the next stretch.
-   - **Straighten the line** in the panel takes out every bend.
+   - **A bent Poma is one lift.** Its panel, tooltip and plans list show the whole line: total length and climb, all its pylons, the ride time over every stretch and one running cost (one crew). Remove deletes all of it, colour and pylon style apply to all of it, and it opens, closes and is built in one go. The pylon editor works on one stretch between curve pylons at a time; ◀ ▶ at the top of it go to the next stretch.
+   - **Straighten the line** in the panel starts such a draft without any bends.
    - **Curve pylon** in the panel chooses what the curve pylons look like, for the whole line and free of charge. There are six types, described below.
 
    **The riders' track (T-bars, Pomas):** riders are pulled up the snow on a track under the uphill rope, drawn on the ground: grey-blue where it's fine, orange where it leans sideways, red at bumps and steps. A drag lift's track must be graded: it may lean at most 15% side to side, and its slope may change by at most 15% over 10 m. A rough track fails inspection and the lift stays closed; it opens by itself once the track passes. **🚜 Grade the track** in the lift panel does it in one go: a strip just wide enough for the riders and the pylons is cut and filled to a smoothed copy of the track's own profile, level side to side and with rounded banks, easing pitches steeper than the lift allows where the ends' heights leave room (€0.50 per m³). Or do it by hand with the Terraform tool's **Ramp** and **Smooth** brushes. The build preview warns how much of a new line needs grading. Drag lifts from saves made before this rule are exempt.
@@ -201,7 +201,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    **Aerial tramway:** each cabin rides on two track ropes per direction, which rest on saddle girders on the pylons and are anchored in the stations, and is pulled by a haul rope 2 m below them, which runs on its own sheaves on the pylons and round the haul bullwheels in both stations. The cabin hangs from a long carriage rolling on the track ropes on rows of rollers and clamped to the haul rope at both ends; a tall hanger carries the cabin, wider at the top with walls leaning in to the floor, a deep window band with mullions, sliding doors in its long sides, a railed roof platform and a dark skirt.
 
-   **Turning wheels:** the sheaves on the pylons, the bullwheels in the stations and the Poma wheels turn with the rope as it moves (the tramway's with its cabins).
+   **Turning wheels:** the sheaves on the pylons, the bullwheels in the stations and the Poma wheels turn with the rope as it moves (the tramway's with its cabins). At the faster game speeds they are shown turning slower than the rope, or they would seem to stand still.
 
    **Leaving the station:** on chairlifts, gondolas and the funitel the rope leaves each station level with the ground, at the station's height, over two low exit pylons 24 m and 46 m out, and only then climbs to the line. A rope's sag grows with the square of its span, so short spans like these hang almost straight; full sag from about 150 m.
 

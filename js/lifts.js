@@ -190,6 +190,8 @@ const T_FUNI_RX = 3.1;
 const FUNI_WHEEL = { R: 4.5, out: 0.7, dip: 0.5 };
 // the trains of four rollers that bend a chairlift's or gondola's rope down in its stations: their radius, how far apart, and over what length (±) they bend it
 const ROLLERS = { r: 0.5, gap: 1.15, half: 1.725 };
+// how many spokes (or other marks) each kind of turning wheel shows, see Lifts.spinGeo
+const SPOKES = { sheave: 3, spoked: 6, bull: 6, bully: 6, flat: 12, disc: 8, tyre: 4 };
 // a bend's flat wheels, how far past them its upright ones are, and how high over the rope their arms are
 const POMA_BEND = { R: 1.5, guide: 1.65, arm: 0.9 };
 // The curve pylons a bent Poma line can have (l.opt.bend, one kind for the whole line), all after photos; the first is the
@@ -3060,7 +3062,8 @@ const Lifts = {
       g.add(im); l.spin.push({ key, mesh: im, items });
     }
   },
-  // turn them: pos = how far the rope has moved
+  // turn them: pos = how far the rope has moved. A wheel that turns by nearly the gap between two spokes from one picture to
+  // the next seems to stand still or run backwards (at 1x a curve pylon's big wheel went two gaps), so none goes further than `max`.
   turnWheels(l, pos) {
     if (!l.spin) return;
     const R = this._rx || (this._rx = new THREE.Matrix4()), M = this._mx || (this._mx = new THREE.Matrix4());
@@ -3078,6 +3081,7 @@ const Lifts = {
     for (const sp of l.spin) {
       if (sp.key === 'tyre') { sp.mesh.visible = near; if (!near) continue; }
       let n = 0, w = null, p = null;
+      const max = (0.3 * 2 * Math.PI) / SPOKES[sp.key];
       for (const it of sp.items) {
         if (it.R < 1) {                                                                       // a sheave is less than a pixel from 500 m
           let o = it.base.elements; if (it.bogie) o = M.multiplyMatrices(it.bogie.Wc, it.base).elements;
@@ -3088,7 +3092,8 @@ const Lifts = {
           if (it.way !== w) p = this.pace((w = it.way));
           turn = (it.of.dist * Math.sqrt(Math.max(p.vs * p.vs, p.v * p.v - 2 * p.a * it.end))) / p.v;
         }
-        R.makeRotationX((it.sign * turn) / it.R); M.multiplyMatrices(it.base, R);
+        const at = turn / it.R; it.th = (it.th || 0) + clamp(at - (it.at == null ? at : it.at), -max, max); it.at = at;
+        R.makeRotationX(it.sign * it.th); M.multiplyMatrices(it.base, R);
         if (it.tag && l._loads) M.elements[13] -= this.sheaveDip(l, it.tag.side, it.tag.s);   // a sprung sheave gives under the load
         if (it.bogie) M.premultiply(it.bogie.Wc);                                             // tipped with its bogie (and train)
         sp.mesh.setMatrixAt(n++, M);
@@ -4962,14 +4967,14 @@ const Lifts = {
   },
 
   // line segments showing the planned rope and towers
-  previewGeometry(T, a, ya, b, yb, custom = null, wing = null) {
-    const P = this.profile(T, a, ya, b, yb, custom, wing), pts = [];
+  previewGeometry(T, a, P) {
+    const pts = [];
     const line = T.kind === 'belt' ? this.groundLine(P, a, 0, 0) : this.ropeLine(P, a, 0, 0);
     for (let i = 0; i < line.length - 1; i++) pts.push(line[i].x, line[i].y + 1, line[i].z, line[i + 1].x, line[i + 1].y + 1, line[i + 1].z);
     for (let i = 1; i < P.prof.length - 1; i++) {
       const s = P.prof[i].s, x = a.x + P.ux * s, z = a.z + P.uz * s;
       pts.push(x, P.ground(s), z, x, P.prof[i].y, z);
     }
-    return { pts, P };
+    return pts;
   },
 };

@@ -184,7 +184,7 @@
     <details id="lp-conn-box"><summary>Connections</summary><div id="lp-conn"></div></details>
     <button id="lp-path-a" class="ghost-btn" hidden>🥾 Connect bottom station with a footpath</button>
     <button id="lp-path-b" class="ghost-btn" hidden>🥾 Connect top station with a footpath</button>
-    <div class="lp-move"><button id="lp-move-a" class="ghost-btn">⇄ Move bottom station</button><button id="lp-move-b" class="ghost-btn">⇄ Move top station</button></div>
+    <button id="lp-move" class="ghost-btn"></button>
     <button id="lp-next" class="ghost-btn">⤴ Build the next section from the top station</button>
     <button id="lp-station" class="ghost-btn">＋ Add a station on this line</button>
     <button id="lp-unstation" class="ghost-btn" hidden></button>
@@ -247,7 +247,7 @@
   </div>
 
   <div id="danger" hidden></div>
-  <div id="hintbar"><span id="hint"></span><button id="undo-run" hidden>↶ Undo</button><button id="finish-run" hidden>End it here ⏎</button><button id="do-it" hidden></button></div>
+  <div id="hintbar"><span id="hint"></span><button id="undo-run" hidden>↶ Undo</button><button id="drop-bend" hidden>✕ Remove this bend</button><button id="finish-run" hidden>End it here ⏎</button><button id="do-it" hidden></button></div>
   <div id="tooltip" hidden></div>
   <div id="toasts"></div>
 

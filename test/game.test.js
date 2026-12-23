@@ -704,10 +704,80 @@ test('one grading makes a Poma pass: round its bends, and where a pitch is too s
   const l = start(6.2, 800);
   assert.ok(Net.lineInfo(l).issues.some((i) => i.startsWith('Too steep')));
   passes(l, 'steep pitch');
-  const bend = [60, -60].map((d) => Net.bendPlan(l, (l.a.x + l.b.x) / 2 + l.dir.px * d, (l.a.z + l.b.z) / 2 + l.dir.pz * d)).find((p) => p.ok);
-  assert.ok(bend, 'room for a bend');
-  Net.addBend(l, bend.x, bend.z);
+  assert.ok(pullBend(l), 'room for a bend');
   passes(l, 'a bend pulled out of a graded line');
+});
+
+// pull a bend out of the middle of a straight Poma, to the side where there is room
+function pullBend(l) {
+  const [a, b] = Net.linePoints(l);
+  return [60, -60].some((d) => Net.changeLine(l, [a, { x: (a.x + b.x) / 2 + l.dir.px * d, z: (a.z + b.z) / 2 + l.dir.pz * d }, b]).ok);
+}
+
+test('a whole Poma line is planned before it moves: points in any order, one bend taken out, nothing done until it fits', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), secs = [], P = (m) => ({ x: m.x, z: m.z, node: m });
+  for (let a0 = 0; a0 < 6.28 && secs.length < 4; a0 += 0.1) {                 // a line with three curves of 29 degrees
+    for (const l of secs.splice(0).reverse()) Net.remove(l);
+    let m = n, a = a0;
+    for (const turn of [0, 0.5, -0.5, 0.5]) {
+      const p = Net.liftPlan('poma', P(m), { x: m.x + Math.cos(a += turn) * 220, z: m.z + Math.sin(a) * 220 });
+      if (!p.ok) break;
+      secs.push(Net.buildLift(p)); m = secs[secs.length - 1].b;
+    }
+  }
+  const l = secs[0], state = () => JSON.stringify([Game.money, Net.linePoints(l).map((p) => [p.x, p.z, p.node.id]), Net.lifts.length, Net.nodes.length]);
+  const sound = () => {
+    for (const x of Net.lifts) for (const m of [x.a, x.b]) assert.ok(Net.nodes.includes(m) && m.lifts.includes(x), 'every lift stands on nodes that know it');
+    for (const m of Net.nodes) for (const x of m.lifts) assert.ok(Net.lifts.includes(x) && (x.a === m || x.b === m), 'no node keeps a lift that is gone');
+    for (const p of Net.paths) assert.ok(Net.nodes.includes(p.a) && Net.nodes.includes(p.b) && p.a.links.includes(p.b));
+  };
+  assert.equal(secs.length, 4);
+
+  // one curve pylon pulled aside alone: the turns next to it get too sharp, which is marked and changes nothing
+  const was = state(), pts = Net.linePoints(l), out = secs[1].dir, side = [70, -70].map((d) => pts.map((p, k) => (k === 2 ? { ...p, x: p.x + out.px * d, z: p.z + out.pz * d } : p)));
+  const sharp = side.find((q) => Net.linePlan(l, q).bad.some((b) => b.k && /^Turns/.test(b.msg)));
+  assert.ok(sharp && !Net.changeLine(l, sharp).ok && state() === was, 'too sharp: marked, not done');
+
+  // the middle bend alone goes; the two others, the name and the first section stay
+  const [p0, p1, p2, p3, p4] = pts, r = Net.changeLine(l, [p0, p1, p3, p4]);
+  assert.ok(r.ok, r.msg); sound();
+  assert.deepEqual(Net.linePoints(l).map((p) => p.node), [p0, p1, p3, p4].map((p) => p.node));
+  assert.ok(!Net.nodes.includes(p2.node) && Net.lifts.length === 3 && Net.lineInfo(l).bends === 2 && Net.lineOf(l).every((x) => x.name === l.name), 'one bend less');
+
+  // the whole lift 40 m along: the station leaves the lodge, joined to it by a footpath
+  const moved = [[40, 0], [-40, 0], [0, 40], [0, -40]].some(([dx, dz]) => Net.changeLine(l, Net.linePoints(l).map((p) => ({ x: p.x + dx, z: p.z + dz, node: p.node }))).ok);
+  assert.ok(moved && l.a !== n && l.a.links.includes(n), 'moved, still joined to the lodge'); sound();
+  Net.gradeTrack(l);
+  assert.deepEqual(Net.lineInfo(l).issues, []); assert.ok(Net.lineInfo(l).open, 'runs again once graded');
+
+  // far away its footpath would be too long: told, not refused; and it all comes back from a save
+  const far = Net.linePlan(l, Net.linePoints(l).map((p) => ({ x: p.x + 300, z: p.z + 300, node: p.node })));
+  assert.ok(far.warn.some((w) => w.k === 0 && w.tag === 'Joined to nothing'));
+  const line = Net.linePoints(l).map((p) => [Math.round(p.x), Math.round(p.z)]);
+  boot(copy(Game.serialize()));
+  assert.deepEqual(Net.linePoints(Net.lifts[0]).map((p) => [Math.round(p.x), Math.round(p.z)]), line);
+});
+
+test('the wheels of a bent Poma are seen to turn the right way at every game speed', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), l = Net.buildLift(Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(6.2) * 800, z: n.z + Math.sin(6.2) * 800 }));
+  assert.ok(pullBend(l));
+  const M = new THREE.Matrix4(), B = new THREE.Matrix4(), gap = { flat: 30, spoked: 60, sheave: 120, bull: 60 }, seen = new Set();
+  const angles = (x) => x.spin.map((s) => s.items.map((it, i) => { s.mesh.getMatrixAt(i, M); M.premultiply(B.copy(it.base).invert()); return Math.atan2(M.elements[6], M.elements[5]); }));
+  let pos = 1000;
+  for (const speed of [1 / 30, 1 / 6, 1, 2, 4]) for (const x of Net.lineOf(l)) for (let k = 0, was = null; k < 6; k++) {     // 60 pictures a second
+    Lifts.turnWheels(x, (pos += (l.T.speed * 30 * speed) / 60));
+    const now = angles(x);
+    if (was) x.spin.forEach((s, i) => s.items.forEach((it, j) => {
+      const d = (Math.atan2(Math.sin(now[i][j] - was[i][j]), Math.cos(now[i][j] - was[i][j])) * 180 / Math.PI) * it.sign;
+      assert.ok(d > 0.5 && d < gap[s.key] / 2, `${s.key} at ${speed}x turns ${d.toFixed(1)} degrees a picture`); seen.add(s.key);
+    }));
+    was = now;
+  }
+  assert.ok(seen.has('flat'), 'a curve pylon wheel among them');
 });
 
 test('riders stay on a bent Poma round its curve pylon, and the wind stops the line as a whole', () => {
@@ -751,13 +821,12 @@ test('a Poma bend and a mid-station look right as soon as they are built or move
     for (let k = 0; k < 2; k++) for (const x of Net.lineOf(l)) Net.rebuildLift(x);
     drawn(l).forEach((d, i) => assert.ok(d === was[i], `${what}: section ${i + 1} was out of date`));
   };
-  const move = (l, end) => assert.ok([[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dz]) => Net.moveStation(l, end, l[end].x + dx, l[end].z + dz).ok), `room to move the ${end} station`);
+  const move = (l, end) => assert.ok([[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dz]) => Net.changeLine(l, Net.linePoints(l).map((p) => (p.node === l[end] ? { ...p, x: p.x + dx, z: p.z + dz } : p))).ok), `room to move the ${end} station`);
   const plan = (type, n, a, D) => Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D });
   const start = () => { boot(copy(save)); Game.money = 1e9; return Net.nodes.find((x) => x.base); };
 
   const l = Net.buildLift(plan('poma', start(), 6.2, 800));
-  const bend = [60, -60].map((d) => Net.bendPlan(l, (l.a.x + l.b.x) / 2 + l.dir.px * d, (l.a.z + l.b.z) / 2 + l.dir.pz * d)).find((p) => p.ok);
-  Net.addBend(l, bend.x, bend.z); settled(l, 'a bend pulled out of a line');
+  assert.ok(pullBend(l)); settled(l, 'a bend pulled out of a line');
   move(l, 'a'); settled(l, 'its bottom station moved');
 
   const n = start();

@@ -74,6 +74,7 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 #hintbar button { border: 0; border-radius: 8px; padding: 6px 12px; background: #3dff9a; font-weight: 700; white-space: nowrap; }
 #hintbar button:disabled { background: #aab6c4; }
 #hintbar #undo-run { background: rgba(255,255,255,.85); }
+#hintbar #drop-bend { background: #ff8a8a; }
 #more { display: none; }
 .tb-row #update { background: #1a8f4c; color: #fff; font-weight: 700; }
 .dim { opacity: .65; }
@@ -129,7 +130,9 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .btns button { flex: 1; padding: 11px; border: 0; border-radius: 10px; background: #1f6feb; color: #fff; font-weight: 700; }
 .btns button.ghost { background: #e8eef5; color: #1b2430; }
 #tools .legend { color: #1b2430; }
-.label.steep { background: #ffc94d; color: #1b2430; font-size: 11px; }
+.label.steep { background: #ffc94d; color: #1b2430; font-size: 11px; white-space: normal; width: max-content; max-width: 210px; text-align: center; }
+.label.steep.fine { background: rgba(20,28,40,.8); color: #fff; }
+.label.steep.bad { background: #e0393e; color: #fff; }
 
 /* ---------- lift picker / lift panel ---------- */
 .side-panel { position: fixed; right: 10px; top: var(--top); width: 300px; max-height: calc(100vh - var(--top) - 10px); overflow-y: auto;
@@ -230,7 +233,6 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .pp-nav button { border: 0; background: #1f6feb; color: #fff; border-radius: 8px; width: 38px; height: 32px; font-size: 14px; }
 .pp-nav #pp-count-of { flex: 1; text-align: center; font-size: 13px; }
 .pp-nav .toggle { margin: 0; font-weight: 500; }
-.lp-move { display: flex; gap: 6px; } .lp-move .ghost-btn { flex: 1; font-size: 12.5px; }
 
 /* ---------- save files ---------- */
 #import-result { color: #1b2430; width: 100%; }

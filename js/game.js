@@ -4,7 +4,7 @@
 const TIME_SCALE = 30;                 // world seconds per real second at 1x
 const TRAM_ACCEL = 0.8;                // m/s², a tramway's cabins starting and braking
 const DAY_START = 8.5 * 3600, LAST_ARRIVAL = 14.5 * 3600, DAY_END = 16.5 * 3600;
-const SNAP = 70, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
+const SNAP = 70, WALK = 220 /* the longest footpath, m */, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 2;
 const FIXED_OP = 3000;                 // lodges, staff, ticket office per day
 const TREE_COST = 150;                 // felling + hauling one tree
 const EARTH_COST = 0.5;                // € per m³ of cut-and-fill
@@ -650,18 +650,20 @@ const Net = {
     if (!msg && !free && cost - shared > Game.money) msg = 'Not enough money';
     // too steep is no longer a refusal: it builds, and fails inspection until it's made gentler (bent)
     const steep = T.maxGrade && grade > T.maxGrade ? `Too steep: ${Math.round(grade * 100)}% in places (max ${Math.round(T.maxGrade * 100)}%), it will fail inspection${T.bends ? ' until you bend it across the slope' : ''}` : null;
-    let rough = null;                                 // a drag lift's track: how much of it needs grading
+    let rough = null, roughM = 0;                     // a drag lift's track: how much of it needs grading
     if (T.kind === 'surface' && !msg) {
       const tc = Lifts.trackCheck(T, P, a), k = tc.tracks.length || 1, m = Math.round((tc.lean + tc.bumps) / k);
-      if (m >= 10) rough = `${m} m of the riders' track needs grading (red/orange on the line) before it opens`;
+      if (m >= 10) roughM = m, rough = `${m} m of the riders' track needs grading (red/orange on the line) before it opens`;
     }
-    return { ok: !msg, msg, steep, rough, grade, a, b, ya, yb, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, T, type,
+    return { ok: !msg, msg, steep, rough, roughM, grade, a, b, ya, yb, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, P, T, type,
              manual: manual && T.pylons.length > 0, joinWith, wing, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
   },
 
-  sites(l) {                                     // where the two stations of a lift stand
-    return [Lifts.partnerBelow(l) ? Lifts.junctionFootprint(l.T, l.a, l.dir.ux, l.dir.uz, false) : Lifts.stationFootprint(l.T, l.a, l.dir.ux, l.dir.uz, true),
-      Lifts.partnerAbove(l) ? Lifts.junctionFootprint(l.T, l.b, l.dir.ux, l.dir.uz, true) : Lifts.stationFootprint(l.T, l.b, l.dir.ux, l.dir.uz, false)];
+  sites(l) { return this.sitesAt(l.T, l.a, l.b, !Lifts.partnerBelow(l), !Lifts.partnerAbove(l)); },
+  sitesAt(T, a, b, first, last) {                // where the two stations of a lift stand (first, last: the ends of its line)
+    const L = Math.hypot(b.x - a.x, b.z - a.z) || 1, ux = (b.x - a.x) / L, uz = (b.z - a.z) / L;
+    return [first ? Lifts.stationFootprint(T, a, ux, uz, true) : Lifts.junctionFootprint(T, a, ux, uz, false),
+      last ? Lifts.stationFootprint(T, b, ux, uz, false) : Lifts.junctionFootprint(T, b, ux, uz, true)];
   },
   // Cut the trees where a lift's stations stand: a station is wider than the strip along the rope, and longer.
   clearSites(l) {
@@ -672,12 +674,12 @@ const Net = {
   },
   clearForLift(l) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); this.clearSites(l); },
   // Buildings already standing: lodges and every lift station (planned ones too).
-  footprints(except = null) {
+  footprints(except = []) {
     const out = [];
     for (const n of this.nodes) if (n.base) out.push(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13, hw: 13 } : Lifts.lodgeFootprint(n));
     for (const n of this.nodes) if (n.food) out.push(this.foodFootprint(n));
     for (const l of this.lifts) {
-      if (l === except) continue;
+      if (except.includes(l)) continue;
       out.push(...this.sites(l));
     }
     return out;
@@ -863,56 +865,134 @@ const Net = {
     }).filter((t) => t.s > 15 && t.s < hl - 15);
   },
 
-  // The node a station belongs to: a moved station hangs off its home node by a footpath.
-  stationHome(l, end) {
-    const n = l[end];
-    if (!n.base && n.links.length === 1 && n.lifts.length === 1 && !n.runs.length) return n.links[0];
-    return n;
+  // ---------- moving, bending and straightening a lift ----------
+  // A lift's whole line as points from the bottom up: its stations and curve pylons. The Move tool changes a copy of them:
+  // moved, left out, or new ones (without a node) where a Poma is to bend. An end can be put at a lodge, another station or
+  // a piste (to: that point). linePlan tells what the draft comes to, changeLine gives the lift that line.
+  linePoints(l) { const secs = this.lineOf(l); return [secs[0].a, ...secs.map((x) => x.b)].map((n) => ({ x: n.x, z: n.z, node: n })); },
+  // nothing but this lift is at n: its station moves with its footpaths. Otherwise it leaves n, joined to it by a footpath.
+  ownSpot(n, secs) { return !n.base && !n.food && !n.runs.length && n.lifts.every((x) => secs.includes(x)); },
+
+  // Nothing is refused halfway: `bad` lists what has to change first and `warn` what the player should know, each with the
+  // point (k) or the stretch above a point (leg) it is about. memo: stretches worked out before.
+  linePlan(l, pts, memo = new Map()) {
+    const T = l.T, secs = this.lineOf(l), was = this.linePoints(l), n = pts.length - 1, others = this.footprints(secs), bad = [], warn = [];
+    const flat = (p, q) => Math.hypot(q.x - p.x, q.z - p.z), up = (p, q) => Terrain.height(q.x, q.z) - Terrain.height(p.x, p.z);
+    const name = (k) => (k === 0 ? 'bottom station' : k === n ? 'top station' : T.bends ? 'curve pylon' : 'mid-station');
+    const leg = (p, q, many) => {
+      const key = [p.x, p.z, q.x, q.z, many].join();
+      if (!memo.has(key)) memo.set(key, this.liftPlan(l.type, { x: p.x, z: p.z }, { x: q.x, z: q.z }, true, false, false, many));
+      return memo.get(key);
+    };
+    const spots = pts.map((p, k) => {                 // where each point comes to stand
+      const q = p.node, at = { x: p.x, z: p.z, moved: true };
+      if (q && p.x === q.x && p.z === q.z) return { x: p.x, z: p.z, node: q };
+      if (T.bends && k && k < n) return { ...at, node: q };
+      if (p.to) return { ...this.freeStationSpot(T, p.to, pts[k ? k - 1 : 1], !k, others, l), moved: true };       // beside what stands there
+      const own = this.ownSpot(q, secs), paths = own ? q.links : [q], near = paths.filter((m) => flat(m, p) <= WALK);
+      if (near.length < paths.length) warn.push(near.length ? { k, tag: 'Loses a footpath', msg: `The ${name(k)} loses a footpath: it would be over ${WALK} m` }
+        : { k, tag: 'Joined to nothing', msg: `The ${name(k)} is joined to nothing, over ${WALK} m from where it was. Put it on a piste, a lodge or a station, or join it later` });
+      return own ? { ...at, node: q } : { ...at, home: near.length ? { x: q.x, z: q.z, node: q } : null };
+    });
+    const legs = [], dirs = [], turns = [], src = [], crossed = new Set(), max = T.bends ? T.maxBend : 90;
+    let trees = 0, price = 0, more = 0;
+    for (let i = 0; i < n; i++) {
+      const A = spots[i], B = spots[i + 1], d = flat(A, B);
+      src[i] = secs.find((x) => x.a === pts[i].node) || src[i - 1];              // the section it was, or was part of
+      dirs[i] = { x: (B.x - A.x) / (d || 1), z: (B.z - A.z) / (d || 1) };
+      if (i && (turns[i] = Math.acos(clamp(dirs[i - 1].x * dirs[i].x + dirs[i - 1].z * dirs[i].z, -1, 1)) * 180 / Math.PI) > max) bad.push({ k: i, msg: `Turns ${Math.ceil(turns[i])}° (max ${max}°)` });
+      if (!Terrain.inside(A.x, A.z) || !Terrain.inside(B.x, B.z)) { bad.push({ leg: i, msg: 'Outside the map' }); continue; }
+      if (d < 10) { bad.push({ leg: i, msg: 'Too short' }); continue; }
+      const q = legs[i] = leg(A, B, n > 1);
+      if (up(A, B) < 2) bad.push({ leg: i, msg: `The ${name(i + 1)} must be higher than the ${name(i)}` });
+      else if (!q.ok) bad.push({ leg: i, msg: q.msg });
+      else if (!T.bends && n > 1 && d < 150) bad.push({ leg: i, msg: 'A station needs at least 150 m of line on both sides' });
+      if (q.steep) warn.push({ leg: i, msg: `${Math.round(q.grade * 100)}% steep in places (max ${Math.round(T.maxGrade * 100)}%)` });
+      if (!A.moved && !B.moved && src[i].a === A.node && src[i].b === B.node) continue;         // as it was
+      this.sitesAt(T, A, B, !i, i === n - 1).forEach((f, e) => {                  // a station that stays turns with its line: only what it didn't touch before counts
+        const k = i + e, hits = others.filter((g) => Lifts.overlaps(f, g)), x = !spots[k].moved && secs.find((x) => (e ? x.b : x.a) === pts[k].node), was = x && this.sites(x)[e];
+        if (hits.some((g) => !was || !Lifts.overlaps(was, g)) && !bad.some((b) => b.k === k)) bad.push({ k, msg: `The ${name(k)} would overlap another building` });
+      });
+      for (const x of this.crossings(A, B, l)) crossed.add(x.name);
+      if (!src[i].planned) trees += Terrain.treesNear([A, B], T.gauge + 8).length;
+    }
+    if (crossed.size) warn.push({ msg: `Crosses ${[...crossed].join(', ')}` });
+    let keep = null;
+    for (const x of secs) if (src.includes(x)) keep = x; else if (x.planned !== keep.planned) bad.push({ msg: 'Part of this lift is only a plan: build it or delete it before you take out the bend there' });
+    // only what is longer than before is paid for, new curve pylons and the trees
+    legs.forEach((q, i) => { if (!src[i].planned) { price += q.build - T.baseCost; more++; } });
+    secs.forEach((x, i) => { if (!x.planned) { price -= leg(was[i], was[i + 1], secs.length > 1).build - T.baseCost; more--; } });
+    const value = Math.max(0, price) + Math.max(0, more) * (T.bendCost || 0), cost = value + trees * TREE_COST;
+    if (cost > Game.money) bad.push({ msg: `Not enough money (${money(cost)})` });
+    const sum = (f) => legs.reduce((a, q) => a + f(q), 0);
+    return { ok: !bad.length, msg: bad.length ? bad[0].msg : null, bad, warn, spots, legs, turns, src, cost, value, trees, len: sum((q) => q.len), vert: sum((q) => q.vert), rough: sum((q) => q.roughM),
+      changed: n !== secs.length || spots.some((p) => p.moved) };
   },
 
-  // Player moves one end station of a lift (within walking distance of its home node).
-  moveStationPlan(l, end, x, z) {
-    const T = l.T, home = this.stationHome(l, end), bottom = end === 'a';
-    if (bottom ? Lifts.partnerBelow(l) : Lifts.partnerAbove(l)) return { ok: false, msg: 'This station is shared with the next section of the line' };
-    const atHome = Math.hypot(x - home.x, z - home.z) < 25;
-    const px = atHome ? home.x : x, pz = atHome ? home.z : z;
-    const P = (n) => ({ x: n.x, z: n.z, node: n });
-    const here = atHome ? P(home) : { x: px, z: pz };
-    const other = bottom ? l.b : l.a;
-    const out = { ok: true, msg: null, x: px, z: pz, atHome, home, crossings: [], cost: 0 };
-    if (Math.hypot(px - home.x, pz - home.z) > 220) return { ...out, ok: false, msg: 'Too far from its lodge or runs (max 220 m of footpath)' };
-    if (!Terrain.inside(px, pz)) return { ...out, ok: false, msg: 'Outside the map' };
-    const dx = other.x - px, dz = other.z - pz, d = Math.hypot(dx, dz) || 1;
-    const fp = Lifts.stationFootprint(T, { x: px, z: pz }, (bottom ? 1 : -1) * dx / d, (bottom ? 1 : -1) * dz / d, bottom);
-    if (this.footprints(l).some((g) => Lifts.overlaps(fp, g))) return { ...out, ok: false, msg: 'It would overlap another building' };
-    const plan = this.liftPlan(l.type, bottom ? here : P(l.a), bottom ? P(l.b) : here, true, false, false);
-    if (!plan.ok) return { ...out, ok: false, msg: plan.msg };
-    const now = this.liftPlan(l.type, P(l.a), P(l.b), true, false, false);
-    out.cost = l.planned ? 0 : Math.max(0, plan.build - now.build);   // only extra length is paid for
-    if (out.cost > Game.money) return { ...out, ok: false, msg: `Not enough money (${money(out.cost)} for the extra length)` };
-    out.crossings = this.crossings(bottom ? { x: px, z: pz } : l.a, bottom ? l.b : { x: px, z: pz }, l);
-    out.fp = fp; out.plan = plan;
-    return out;
-  },
-  moveStation(l, end, x, z) {
-    const mp = this.moveStationPlan(l, end, x, z);
-    if (!mp.ok) return mp;
-    this.evacuate(l);
-    const oldA = { x: l.a.x, z: l.a.z }, oldDir = { ...l.dir }, old = l[end];
-    old.lifts = old.lifts.filter((x2) => x2 !== l);
-    let N = mp.home;
-    if (!mp.atHome) { N = this.addNode(mp.x, mp.z); this.linkNodes(N, mp.home); }
-    l[end] = N; N.lifts.push(l);
-    l.len = mp.plan.len; l.vert = mp.plan.vert;
-    this.reprojectTowers(l, oldA, oldDir);
-    this.rebuildLift(l);
-    if (l.customTowers && l.issues.length) { l.customTowers = null; this.rebuildLift(l); mp.reset = true; }
-    const low = Lifts.partnerBelow(l), up = Lifts.partnerAbove(l);
-    for (const x of low ? [low, l] : [up]) if (x) this.rebuildLift(x);   // the bend or station it shares with the next section turns with it
-    if (mp.cost) { Game.spend(mp.cost); l.cost += mp.cost; }
+  changeLine(l, pts) {
+    const plan = this.linePlan(l, pts);
+    if (!plan.ok) return plan;
+    const { src, legs } = plan, secs = this.lineOf(l), head = secs[0], ran = secs.filter((x) => x.opt.open || x.awaitTrack);
+    const old = new Map(secs.map((x) => [x, { a: x.a, b: x.b, at: { x: x.a.x, z: x.a.z }, dir: { ...x.dir } }]));
+    for (const x of secs) this.evacuate(x);
+    for (const x of secs) for (const m of [x.a, x.b]) m.lifts = m.lifts.filter((y) => y !== x);
+    const at = plan.spots.map((p, k) => {
+      const q = pts[k].node;
+      if (!p.moved) return q;
+      if (q && p.node === q) { this.moveNode(q, p.x, p.z); return q; }
+      this.resolveJunction(p);
+      const N = this.pointNode(p);
+      if (q && this.ownSpot(q, secs)) for (const s of Game.skiers) if (s.node === q) s.node = N;       // their station has gone there
+      return N;
+    });
+    head.line = legs.length > 1 ? head.line || this.newLine() : null;
+    for (const x of secs) if (!src.includes(x)) {     // the section above a bend that is taken out
+      this.lifts.splice(this.lifts.indexOf(x), 1); this.group.remove(x.vis); Lifts.dispose(x.vis); x.label.remove();
+      head.cost += x.cost;
+    }
+    let reset = false;
+    legs.forEach((q, i) => {
+      const x = src[i], o = old.get(x);
+      if (x === src[i - 1]) return;
+      Object.assign(x, { a: at[i], b: at[i + 1], len: q.len, vert: q.vert });
+      x.a.lifts.push(x); x.b.lifts.push(x);
+      if (x.customTowers && (pts[i].node !== o.a || pts[i + 1].node !== o.b)) { x.customTowers = null; reset = true; }
+      this.reprojectTowers(x, o.at, o.dir);
+    });
+    legs.forEach((q, i) => {                          // the stretch above a new bend
+      const x = src[i];
+      if (x === src[i - 1]) this.buildLift({ ...q, a: { node: at[i] }, b: { node: at[i + 1] }, planned: x.planned, oldTrack: x.oldTrack, line: head.line }, true, { ...x.opt }, x.name).cost = 0;
+    });
+    const now = this.lineOf(head), built = now.filter((x) => !x.planned), len = built.reduce((a, x) => a + x.len, 0);
+    for (const x of now) { const L = Math.hypot(x.b.x - x.a.x, x.b.z - x.a.z), ux = (x.b.x - x.a.x) / L, uz = (x.b.z - x.a.z) / L; x.dir = { ux, uz, px: -uz, pz: ux }; }       // (each is drawn after its neighbours' directions)
+    for (const x of now) {
+      this.rebuildLift(x);
+      Object.assign(x.label.pos, { x: x.a.x, y: x.a.y + Math.max(x.T.towerH, 6) + 26, z: x.a.z });
+      const own = x.customTowers, had = x.issues.length;
+      if (!own || !had) continue;
+      x.customTowers = null; this.rebuildLift(x);                                 // do automatic pylons fit the new line better?
+      if (x.issues.length < had) reset = true; else { x.customTowers = own; this.rebuildLift(x); }
+    }
+    for (const x of built) { this.clearForLift(x); x.cost += (plan.value * x.len) / len; }
+    if (plan.cost) Game.spend(plan.cost);
+    // it goes on running if it passes the inspection; a drag lift opens by itself once its new track is graded
+    let shut = false;
+    for (const part of l.T.bends ? [built] : built.map((x) => [x])) {
+      if (!part.some((x) => ran.includes(x))) continue;
+      const fails = part.some((x) => x.issues.length);
+      if (fails || part.some((x) => !x.opt.open)) this.setLiftOpen(part[0], !fails);
+      if (fails) { shut = true; for (const x of part) x.awaitTrack = !!x.track; }
+    }
     this.pruneNodes();
     this.version++;
-    return mp;
+    return { ...plan, lift: head, reset, shut };
+  },
+  // a station or curve pylon moves, and its footpaths with it as far as they reach
+  moveNode(n, x, z) {
+    const to = n.links;
+    this.unlinkNode(n);
+    Object.assign(n, { x, z, y: Terrain.height(x, z) }); n.vis.position.set(x, n.y, z);
+    for (const m of to) if (Math.hypot(m.x - x, m.z - z) <= WALK) this.linkNodes(n, m);
   },
 
   // ---------- the Terraform tool ----------
@@ -1039,10 +1119,9 @@ const Net = {
     if (t.node === n) return { ok: false, msg: 'That is this place itself' };
     if (t.node && n.links.includes(t.node)) return { ok: false, msg: 'Already joined by a footpath' };
     const d = Math.hypot(t.x - n.x, t.z - n.z);
-    if (d > 220) return { ok: false, msg: `Too far (${Math.round(d)} m, max 220 m of footpath)` };
+    if (d > WALK) return { ok: false, msg: `Too far (${Math.round(d)} m, max ${WALK} m of footpath)` };
     return { ok: true, msg: null, n, t, d };
   },
-  addFootpath(l, end, t) { return this.addFootpathAt(l[end], t); },
   addFootpathAt(n, t) {
     const fp = this.footpathPlanAt(n, t);
     if (!fp.ok) return fp;
@@ -1245,15 +1324,6 @@ const Net = {
       issues: secs.flatMap((x) => x.issues || []), custom: secs.some((x) => x.customTowers),
       queue: h.queue, open: secs.every((x) => x.opt.open), planned: secs.some((x) => x.planned) };
   },
-  // Take every bend out of a bent line, from the top down: it becomes one straight lift again.
-  straighten(l) {
-    const secs = this.whole(l);
-    for (let i = secs.length - 2; i >= 0; i--) {
-      const r = this.removeStation(secs[i].b);
-      if (!r.ok) return r;
-    }
-    return { ok: true, lift: secs[0] };
-  },
   rename(l, name) { for (const x of this.whole(l)) x.name = name; },
 
   lineOf(l) {
@@ -1300,83 +1370,6 @@ const Net = {
     this.version++;
     return { ok: true, cost: plan.cost, node: M, upper: l2 };
   },
-  // Check a curve pylon at (x, z) on a Poma line running A -> B (through it), between the section below
-  // (or null) and the one above. Each section must climb, turn at most maxBend at every curve pylon,
-  // and (now) may be steep: that's reported (g1, g2) and checked by the inspection instead.
-  bendCheck(T, type, A, B, x, z, below, above, oldLen, extraCost, planned) {
-    const out = { ok: false, x, z };
-    const hl = Math.hypot(B.x - A.x, B.z - A.z) || 1, ux = (B.x - A.x) / hl, uz = (B.z - A.z) / hl;
-    const s = (x - A.x) * ux + (z - A.z) * uz, off = Math.abs((x - A.x) * -uz + (z - A.z) * ux);
-    if (off > 300) return { ...out, msg: 'Too far from the line' };
-    if (Math.hypot(x - A.x, z - A.z) < 40 || Math.hypot(x - B.x, z - B.z) < 40 || s < 0 || s > hl) return { ...out, msg: 'A curve pylon needs at least 40 m of line on both sides' };
-    const y = Terrain.height(x, z);
-    if (y < A.y + 3 || y > B.y - 3) return { ...out, msg: 'Each section must climb: the curve pylon has to be higher than the bottom and lower than the top' };
-    const dir = (p, q) => { const d = Math.hypot(q.x - p.x, q.z - p.z) || 1; return { ux: (q.x - p.x) / d, uz: (q.z - p.z) / d }; };
-    const ang = (u, v) => Math.acos(clamp(u.ux * v.ux + u.uz * v.uz, -1, 1)) * 180 / Math.PI;
-    const d1 = dir(A, { x, z }), d2 = dir({ x, z }, B), deg = ang(d1, d2);
-    if (deg > T.maxBend) return { ...out, deg, msg: `Too sharp: the line would turn ${Math.round(deg)}° here (max ${T.maxBend}° at one curve pylon)` };
-    if (below && ang(below.dir, d1) > T.maxBend) return { ...out, deg, msg: `That makes the bend below sharper than ${T.maxBend}°` };
-    if (above && ang(d2, above.dir) > T.maxBend) return { ...out, deg, msg: `That makes the bend above sharper than ${T.maxBend}°` };
-    const P = (n) => ({ x: n.x, z: n.z, node: n });
-    const p1 = this.liftPlan(type, P(A), { x, z }, true, false, false, true);
-    const p2 = this.liftPlan(type, { x, z }, P(B), true, false, false, true);
-    for (const pp of [p1, p2]) if (!pp.ok) return { ...out, deg, msg: pp.msg };
-    const trees = Terrain.treesNear([A, { x, z }, B], T.gauge + 8).length;
-    const cost = planned ? 0 : extraCost + T.perM * Math.max(0, p1.len + p2.len - oldLen) + trees * TREE_COST;
-    const g1 = p1.grade, g2 = p2.grade, steep = T.maxGrade && Math.max(g1, g2) > T.maxGrade;
-    if (cost > Game.money) return { ...out, deg, cost, g1, g2, msg: `Not enough money (${money(cost)})` };
-    return { ok: true, x, z, y, s, deg, cost, trees, g1, g2, steep, msg: null, line: [A, { x, y, z }, B] };
-  },
-  // Bend a Poma section l through (x, z): it becomes two sections meeting at a curve pylon there.
-  bendPlan(l, x, z) {
-    if (!l.T.bends) return { ok: false, x, z, msg: `${l.T.name}s can't bend` };
-    return { ...this.bendCheck(l.T, l.type, l.a, l.b, x, z, Lifts.partnerBelow(l), Lifts.partnerAbove(l), l.len, l.T.bendCost, l.planned), l };
-  },
-  // Move the curve pylon at node M to (x, z): both sections next to it follow.
-  moveBendPlan(M, x, z) {
-    const up = Lifts.bendAt(M), low = up && Lifts.partnerBelow(up);
-    if (!up || !low) return { ok: false, x, z, msg: 'That is not a curve pylon' };
-    return { ...this.bendCheck(up.T, up.type, low.a, up.b, x, z, Lifts.partnerBelow(low), Lifts.partnerAbove(up), low.len + up.len, 0, up.planned), node: M, low, up };
-  },
-  moveBend(M, x, z) {
-    const plan = this.moveBendPlan(M, x, z);
-    if (!plan.ok) return plan;
-    const { low, up } = plan, Pn = (n) => ({ x: n.x, z: n.z, node: n });
-    this.evacuate(low); this.evacuate(up);
-    M.x = x; M.z = z; M.y = Terrain.height(x, z); M.vis.position.set(x, M.y, z);
-    const reset = !!(low.customTowers || up.customTowers);
-    for (const [sec, A, B] of [[low, low.a, M], [up, M, up.b]]) {
-      const pp = this.liftPlan(sec.type, Pn(A), Pn(B), true, false, false, true);
-      sec.len = pp.len; sec.vert = pp.vert; sec.customTowers = null;
-      if (!sec.planned) sec.cost += Math.max(0, plan.cost / 2);
-    }
-    for (const sec of [Lifts.partnerBelow(low), low, up, Lifts.partnerAbove(up)]) if (sec) this.rebuildLift(sec);
-    if (!up.planned) { this.clearForLift(low); this.clearForLift(up); Game.spend(plan.cost); }
-    this.version++;
-    return { ...plan, reset };
-  },
-  addBend(l, x, z) {
-    const plan = this.bendPlan(l, x, z);
-    if (!plan.ok) return plan;
-    this.evacuate(l);
-    const M = this.addNode(x, z), top = l.b, P = (n) => ({ x: n.x, z: n.z, node: n });
-    const p2 = this.liftPlan(l.type, P(M), P(top), true, false, false, true);
-    p2.planned = l.planned; p2.joinWith = null;
-    const reset = !!l.customTowers;
-    top.lifts = top.lifts.filter((x2) => x2 !== l);
-    l.b = M; M.lifts.push(l);
-    const p1 = this.liftPlan(l.type, P(l.a), P(M), true, false, false, true);
-    l.len = p1.len; l.vert = p1.vert; l.customTowers = null;
-    l.line = l.line || this.newLine();
-    p2.line = l.line;
-    const l2 = this.buildLift(p2, true, { ...l.opt }, l.name);
-    l2.cost = l.planned ? 0 : p2.build * 0.3;          // most of the rope and pylons were re-used
-    for (const x of [l, l2, Lifts.partnerAbove(l2)]) if (x) this.rebuildLift(x);   // a bend turns from the direction of the section below it
-    if (!l.planned) { this.clearForLift(l); this.clearForLift(l2); Game.spend(plan.cost); }
-    this.version++;
-    return { ok: true, cost: plan.cost, deg: plan.deg, node: M, upper: l2, reset };
-  },
-
   // Remove a mid/angle station: the two sections become one straight lift.
   removeStation(node) {
     const low = this.lifts.find((x) => x.b === node && Lifts.partnerAbove(x)), up = low && Lifts.partnerAbove(low);
