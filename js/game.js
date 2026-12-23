@@ -3141,7 +3141,7 @@ const Game = {
         Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
-        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : 'surfRod', box = (T.model === 'poma' ? POMA_POLE : 0.56) * CS;   // where the rod comes out of the spring box
+        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : Lifts.stationStyle(l) === 'mast' ? 'surfRodO' : 'surfRod', box = (T.model === 'poma' ? POMA_POLE : 1) * CS;   // where the rod comes out of the spring box
         const round = (p, q) => (l.T.bends && l.line ? this._qw.setFromAxisAngle(UP, Math.atan2(p.dx, p.dz)) : q);      // it turns with the rope round a bend
         const hang = (p, q, lenY) => {
           putCar(body, p.x, p.y, p.z, q);

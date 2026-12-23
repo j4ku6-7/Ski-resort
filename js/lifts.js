@@ -169,6 +169,7 @@ const POMA_STATION_H = 11;                   // rope height at a Poma station: t
 // the beam, the wheel over the uphill rope; the radius of its two upright wheels; how much the beam falls to the front, by type
 const POMA_DRIVE = { back: 1.9, front: 12.9, R: 1.7, fall: { tatra: 1.8, steep: 4 } };
 const POMA_RELAX = 35;                       // near a station the rope may come down to it
+const TBAR_BACK = { mast: 6, beam: 7.4, diesel: 6, frame: 11 };       // T-bar stations with their own sheave trains: how far behind these the bullwheel stands (m)
 const CS = 2.5;                             // carriers drawn 2.5x real size so they read at map scale
 const MAX_BEND = 4.5;                       // max rope deflection per sheave, degrees (inspection rule)
 const SPAN_PER_WHEEL = 40;
@@ -195,7 +196,7 @@ const FUNI_WHEEL = { R: 4.5, out: 0.7, dip: 0.5 };
 // the trains of four rollers that bend a chairlift's or gondola's rope down in its stations: their radius, how far apart, and over what length (±) they bend it
 const ROLLERS = { r: 0.5, gap: 1.15, half: 1.725 };
 // how many spokes (or other marks) each kind of turning wheel shows, see Lifts.spinGeo
-const SPOKES = { sheave: 3, spoked: 6, bull: 6, bully: 6, flat: 12, disc: 8, tyre: 4 };
+const SPOKES = { sheave: 3, spoked: 6, bull: 6, bully: 6, flat: 12, black: 12, disc: 8, tyre: 4 };
 // a bend's flat wheels, how far past them its upright ones are, and how high over the rope their arms are
 const POMA_BEND = { R: 1.5, guide: 1.65, arm: 0.9 };
 // The curve pylons a bent Poma line can have (l.opt.bend, one kind for the whole line), all after photos; the first is the
@@ -429,7 +430,8 @@ const Lifts = {
   STYLES: {
     carpet: { open: 'Open belt beside a fence', tunnel: 'Covered belt (glazed tunnel)' },
     poma: { tatra: 'Tatrapoma H', steep: 'Older Tatrapoma H (steep beam, timber rails)', modern: 'Modern fixed platters (no magazine)' },
-    tbar: { doppel: 'Doppelmayr T-bar', lattice: 'Old lattice T-bar (1960s–70s)', tatra: 'Tatrapoma T-bar' },
+    tbar: { doppel: 'Doppelmayr T-bar', lattice: 'Old lattice T-bar (1960s–70s)', tatra: 'Tatrapoma T-bar', mast: 'Concrete mast, red drive (modern)',
+      beam: 'Ringed wheel, shaft from a hut (1970s)', diesel: 'Old green diesel station', frame: 'Green platform drive, A-frames' },
     station: { hood: 'Modern canopy', building: 'Station building', wedge: 'Glass wedge', classic: 'Classic hall',
       dline: 'Doppelmayr D-Line', unig: 'Doppelmayr UNI-G', leitner: 'Leitner / Poma', tatra: 'Tatrapoma (Jasná)' },
     cabin3s: { austria: 'Austrian glacier 3S (Stubai, Kitzbühel)', zermatt: 'Zermatt 3S (Matterhorn glacier)' },
@@ -456,7 +458,7 @@ const Lifts = {
   carModel(l) {
     const m = l.T.model;
     return m === 'cabin3s' || m === 'tram' ? m + ({ austria: 'A', zermatt: 'Z' }[this.stationStyle(l)] || '')
-      : m === 'tbar' && this.stationStyle(l) === 'lattice' ? 'tbarO' : m;
+      : m === 'tbar' && ['lattice', 'beam', 'diesel'].includes(this.stationStyle(l)) ? 'tbarO' : m;
   },
   // platters that stay on the rope all the way round, instead of coming out of a magazine
   fixedPlatters(l) { return l.T.model === 'poma' && this.stationStyle(l) === 'modern'; },
@@ -1373,6 +1375,7 @@ const Lifts = {
       cable: new THREE.LineBasicMaterial({ color: 0x15171a }),
       ropeMesh: metal(0x3a3e44, { rough: 0.6 }), trackRope: metal(0x6b5e52, { rough: 0.6 }), haulRope: metal(0x7d838b),
       pad: lam(0x1f5fbf, 'plain', { rough: 0.8 }), platter: lam(0xc0392b), bank: lam(0xe6ebf0, 'plain', { rough: 0.95, side: THREE.DoubleSide }),
+      moss: lam(0x26402f, 'plain', { rough: 0.55, metal: 0.2 }), tank: lam(0x0f5c3a, 'plain', { rough: 0.35, metal: 0.2 }),
       dusk: lam(0x75878f, 'plain', { rough: 0.5, metal: 0.15 }), slate: lam(0x424c52, 'plain', { rough: 0.5, metal: 0.15 }), orange: lam(0xd8531d, 'plain', { rough: 0.85 }), exit: lam(0x1d8a54, 'plain', { rough: 0.6 }),
       station: {},
     };
@@ -1404,6 +1407,10 @@ const Lifts = {
     const hang3s = (pts, r = 0.085, z = 0) =>          // one curved tube: down past the pylon and back in to the roof
       part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, z))), 28, r, 7, false), DARK, 0, 0, 0);
     const GALV = 0xa9b1b9;                              // galvanised steel, bright as in daylight
+    const gooseneck = () => {                           // a T-bar's clamp and the bent arm that carries its spring box past the sheaves
+      box(0.1, 0.12, 0.3, 0, -0.04, 0, DARK);
+      part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, -0.06], [0.11, -0.11], [0.18, -0.27], [0.15, -0.44], [0.04, -0.55], [0, -0.64]].map(([x, y]) => new THREE.Vector3(x, y, 0))), 14, 0.024, 6, false), GALV, 0, 0, 0);
+    };
     // a 3S cabin's arm: one light box beam in an S, out past the pylon's saddles and back in to a wide foot on the roof
     const arm3s = (top, c = GALV) => {
       const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-0.65, 0.2], [-0.84, 0.03], [-0.93, -0.5], [-0.93, -1.75], [-0.74, -2.35], [-0.2, top + 0.42], [0, top + 0.2], [0, top]].map(([x, y]) => new THREE.Vector3(x, y, 0))), 34, 0.15, 4, false).toNonIndexed();
@@ -1801,16 +1808,16 @@ const Lifts = {
     } else if (model === 'tbar') {
       // surface lifts come in three pieces: the spring box clamped to the rope (this), a rod that the
       // game stretches down to the rider (surfRod) and the T or platter at its end (tbarEnd / pomaEnd)
-      box(0.1, 0.12, 0.3, 0, -0.04, 0, DARK);                   // clamp on the rope
-      const drum = new THREE.CylinderGeometry(0.2, 0.2, 0.17, 18); drum.rotateZ(Math.PI / 2); part(drum, PAINT, 0, -0.34, 0);   // round spring box
-      const rim = new THREE.CylinderGeometry(0.09, 0.09, 0.2, 12); rim.rotateZ(Math.PI / 2); part(rim, DARK, 0, -0.34, 0);
-      box(0.07, 0.12, 0.1, 0, -0.52, 0, DARK);                  // rope outlet
+      gooseneck();
+      const drum = new THREE.CylinderGeometry(0.2, 0.2, 0.17, 18); drum.rotateZ(Math.PI / 2); part(drum, PAINT, 0, -0.78, 0);   // round spring box
+      const rim = new THREE.CylinderGeometry(0.09, 0.09, 0.2, 12); rim.rotateZ(Math.PI / 2); part(rim, DARK, 0, -0.78, 0);
+      box(0.07, 0.12, 0.1, 0, -0.96, 0, DARK);                  // rope outlet
     } else if (model === 'tbarO') {                             // old T-bars: a square box
-      box(0.1, 0.12, 0.3, 0, -0.04, 0, DARK);
-      box(0.19, 0.46, 0.24, 0, -0.33, 0, METAL);
-      box(0.2, 0.05, 0.26, 0, -0.12, 0, PAINT);
-    } else if (model === 'surfRod' || model === 'pomaRod') {
-      const thick = model === 'pomaRod', r = thick ? 0.024 : 0.014; part(new THREE.CylinderGeometry(r, r, 1, thick ? 6 : 5), thick ? 0xd2d6d8 : METAL, 0, -0.5, 0);   // unit length, scaled in y
+      gooseneck();
+      box(0.19, 0.42, 0.24, 0, -0.79, 0, METAL);
+      box(0.2, 0.05, 0.26, 0, -0.6, 0, PAINT);
+    } else if (model === 'surfRod' || model === 'surfRodO' || model === 'pomaRod') {        // (O: a modern T-bar's orange pole)
+      const thick = model !== 'surfRod', r = thick ? 0.024 : 0.014; part(new THREE.CylinderGeometry(r, r, 1, thick ? 6 : 5), { surfRodO: 0xe0661c, pomaRod: 0xd2d6d8 }[model] || METAL, 0, -0.5, 0);   // unit length, scaled in y
     } else if (model === 'tbarEnd') {
       box(1.1, 0.09, 0.09, 0, 0, 0, PAINT);                     // the T
       box(0.09, 0.2, 0.09, 0, 0.08, 0, PAINT);
@@ -1844,7 +1851,7 @@ const Lifts = {
     this.initAssets();
     const mat = Looks.tinted();                         // the lift's colour goes on the white parts only: steel, rubber and glass keep theirs
     const meshes = {};
-    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'tbarEnd', 'pomaEnd']) {
+    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
       const make = (geo) => {
         const im = new THREE.InstancedMesh(geo, mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
         im.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -2912,7 +2919,7 @@ const Lifts = {
   entryY(e, d) { return !e.run || d > e.run ? -Infinity : e.kind === 'stair' ? e.y - 0.55 * Math.max(0, Math.ceil((d - this.QUEUE.flat) / 0.9)) : e.y - e.slope * Math.max(0, d - this.QUEUE.flat); },
   // the ramp or stair itself, the pass gates, and the nets (rails) beside the first rows. gates: false at a chairlift's top, where people only leave
   _entry(parts, F, l, e, gates = true) {
-    const Q = this.QUEUE, { cols, run } = e, half = cols * Q.col / 2 + 0.6, rail = e.kind === 'stair' ? 'galv' : 'wood', old = e.kind === 'wood' || ['lattice', 'steep'].includes(this.stationStyle(l));
+    const Q = this.QUEUE, { cols, run } = e, half = cols * Q.col / 2 + 0.6, rail = e.kind === 'stair' ? 'galv' : 'wood', old = e.kind === 'wood' || ['lattice', 'steep', 'beam', 'diesel'].includes(this.stationStyle(l));
     const at = (d, q, y) => [e.x + e.dx * d - e.dz * q, y, e.z + e.dz * d + e.dx * q], ground = (d, q) => { const [x, , z] = at(d, q); return this._floor(F, x, z) + 0.3; };
     const top = (d, q) => Math.max(this.entryY(e, d), ground(d, q));
     const box = (key, d0, d1, y0, y1, q0, q1) => { const [x, y, z] = at((d0 + d1) / 2, (q0 + q1) / 2, (y0 + y1) / 2), a = Math.abs(d1 - d0), b = Math.abs(q1 - q0); this._box(parts, key, F, e.dx ? a : b, y1 - y0, e.dx ? b : a, x, y, z); };
@@ -2994,8 +3001,8 @@ const Lifts = {
       const g = THREE.BufferGeometryUtils.mergeBufferGeometries(parts); this.sharedGeo = this.sharedGeo || new Set(); this.sharedGeo.add(g);
       return (this._spinGeo[key] = g);
     }
-    if (key === 'flat' || key === 'disc') {                          // a bend's flat wheel: a grooved rim between two flanges, twelve flat spokes (or a white plate with holes), a hub
-      const white = key === 'disc' ? 0xe8eaeb : 0xc3c9ce, h = 0.05;
+    if (key === 'flat' || key === 'black' || key === 'disc') {                          // a bend's flat wheel: a grooved rim between two flanges, twelve flat spokes (or a white plate with holes), a hub
+      const white = { disc: 0xe8eaeb, black: 0x353a40 }[key] || 0xc3c9ce, h = 0.05;
       const ring = (r0, r1, hh, c) => { const q = new THREE.LatheGeometry([[r1, -hh], [r1, hh], [r0, hh], [r0, -hh], [r1, -hh]].map(([x, y]) => new THREE.Vector2(x, y)), 48).toNonIndexed(); q.computeVertexNormals(); q.rotateZ(-Math.PI / 2); return [q, c]; };
       add(...ring(0.94, 1, h, 0x2a2d31));
       for (const x of [-1, 1]) { const [q, c] = ring(0.9, 1.04, 0.014, white); q.translate(x * (h + 0.014), 0, 0); add(q, c); }
@@ -3007,7 +3014,7 @@ const Lifts = {
         add(...ring(0.8, 0.84, 0.04, white));
         for (let k = 0; k < 12; k++) { const b = new THREE.BoxGeometry(0.05, 0.8, 0.075); b.translate(0, 0.52, 0); b.rotateX((k * Math.PI) / 6); add(b, white); }
       }
-      for (const [r, L] of [[0.25, 0.08], [0.15, 0.24]]) { const b = new THREE.CylinderGeometry(r, r, L, 16); b.rotateZ(Math.PI / 2); add(b, 0x8d959c); }
+      for (const [r, L] of [[0.25, 0.08], [0.15, 0.24]]) { const b = new THREE.CylinderGeometry(r, r, L, 16); b.rotateZ(Math.PI / 2); add(b, key === 'black' ? 0x4d545b : 0x8d959c); }
       const g = THREE.BufferGeometryUtils.mergeBufferGeometries(parts); this.sharedGeo = this.sharedGeo || new Set(); this.sharedGeo.add(g);
       return (this._spinGeo[key] = g);
     }
@@ -3924,7 +3931,7 @@ const Lifts = {
     }
     if (T.kind === 'surface') {
       if (node.vis) node.vis.visible = false;                // an open station, like the Poma's
-      this._tbarStation(parts, F, o, H, g, drive, this.stationStyle(l));
+      this._tbarStation(parts, F, o, H, g, drive, this.stationStyle(l), l);
       if (drive) this._entry(parts, F, l, this.way(l));
       return;
     }
@@ -4031,10 +4038,10 @@ const Lifts = {
   // T-bar stations. doppel: a round column with the drive in a closed housing over the bullwheel, a T-bar
   // guide frame at the boarding place, a clad operator's hut. lattice: the bullwheel in an open lattice
   // tower with the motor on a deck under it, a wooden hut. tatra: a plain tube frame straddling the wheel.
-  _tbarStation(parts, F, o, H, g, drive, style) {
-    const zc = o * 2, tube = (a, b, r = 0.18, k = 'galv') => this._tube(parts, k, F, a, b, r);
-    this._bullwheel(parts, F, g, 0, H, zc);
-    if (style === 'lattice') {
+  _tbarStation(parts, F, o, H, g, drive, style, l) {
+    const zc = o * 2, tube = (a, b, r = 0.18, k = 'galv') => this._tube(parts, k, F, a, b, r), back = TBAR_BACK[style];
+    if (back) this._tbarFrame(parts, F, o, H, g, drive, style, l, back); else this._bullwheel(parts, F, g, 0, H, zc);
+    if (back) ; else if (style === 'lattice') {
       const top = H + 1.6, C = [[1, 1], [-1, 1], [-1, -1], [1, -1]], n = Math.max(3, Math.round(top / 3)), y0 = [];
       const at = (c, u) => { const k = 2.3 - 1.0 * u; return [C[c][0] * k, y0[c] + (top - y0[c]) * u, zc + C[c][1] * k]; };
       for (let c = 0; c < 4; c++) y0[c] = this._footing(parts, F, 1.4, 1.4, C[c][0] * 2.3, zc + C[c][1] * 2.3, 0.2) - 0.1;
@@ -4076,12 +4083,116 @@ const Lifts = {
       }
     }
     this._mat(parts, drive ? 'rubber' : 'grate', F, 4.2, -g, drive ? 0 : -o, (drive ? 0 : -o) - o * 10);     // where the riders start or get off
-    if (!drive) return;
-    const hx = -g - 9, hz = -4, y = this._footing(parts, F, 5.4, 4.8, hx, hz, 0.25), wall = style === 'lattice' ? 'wood' : 'wall';
+    if (!drive || style === 'beam' || style === 'frame') return;                  // (those two have their own hut)
+    const hx = -g - 9, hz = -4, y = this._footing(parts, F, 5.4, 4.8, hx, hz, 0.25), wall = style === 'lattice' || style === 'diesel' ? 'wood' : 'wall';
     this._box(parts, wall, F, 5, 3, 4.4, hx, y + 1.45, hz);
     this._box(parts, 'glass', F, 0.06, 1.1, 2.8, hx + 2.53, y + 1.8, hz);
-    if (style === 'doppel') this._box(parts, 'accent', F, 5.6, 0.45, 5, hx, y + 3.15, hz);
+    if (style === 'doppel' || style === 'mast') this._box(parts, 'accent', F, 5.6, 0.45, 5, hx, y + 3.15, hz);
     else for (const sx of [-1, 1]) this._box(parts, 'roof', F, 3.2, 0.2, 5.4, hx + sx * 1.35, y + 3.6, hz, 0, -sx * 0.5);
+  },
+
+  // Four more T-bar stations, each after a photo. The bullwheel stands c m back from the node, where the rope starts to climb:
+  // there the station's own sheave trains hold it. mast: a galvanised head on one tapered concrete column, a red drive frame
+  // over the wheel, a ring that keeps the hangers off. beam: two box beams, a ringed wheel over its gear housing, turned by a
+  // shaft from the hut. diesel: a sheet-metal engine house on a deck over the wheel, two leaning legs, a lattice column, the
+  // tank. frame: a deck on two round columns with motor and gears, ladder-like trestles, the attendant's cabin on a post.
+  _tbarFrame(parts, F, o, H, g, drive, style, l, c) {
+    const K = { mast: 'galv', beam: 'slate' }[style] || 'moss', P = (x, y, d) => [x, y, o * d];              // d: metres back from the node
+    const bar = (k, a, b, wx, wz = wx) => this._bar(parts, k, F, P(...a), P(...b), wx, wz), tube = (k, a, b, r) => this._tube(parts, k, F, P(...a), P(...b), r);
+    const box = (k, w, h, L, x, y, d) => this._box(parts, k, F, w, h, L, x, y, o * d), cyl = (k, rt, rb, h, x, y, d) => this._cyl(parts, k, F, rt, rb, h, x, y, o * d, 20);
+    const foot = (w, L, x, d) => this._footing(parts, F, w, L, x, o * d, 0.3) - 0.1, curve = (k, pts, r, closed) => parts.add(k, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(...P(...q))), closed), 80, r, 6, closed), F);
+    this._bullwheel(parts, F, g, 0, H, o * c, style === 'mast' ? 'flat' : 'black');
+    // the trains: over the rope where it turns up, under it where it comes over the top
+    const dy = this._dy, under = dy(-6) < (drive ? -0.5 : 0), n = under ? 4 : style === 'diesel' || style === 'frame' ? 6 : 4, yAt = (z) => H + dy(o * z), yb = H + 2.7, bx = g + 0.55;
+    const t = { mode: under ? 'support' : 'hold', r: 0.62, wheelS: Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * 1.4), yAt, slopeAt: (z) => (yAt(z + 0.3) - yAt(z - 0.3)) / 0.6 };
+    this._battery({ add: (k, G, M) => parts.add(k !== 'steel' ? k : style === 'frame' ? 'marker' : K, G, M) }, F, l, t);
+    const yp = this._balAt(t.bal[t.mode], 0)[1];
+    if (style !== 'frame') for (const s of [-1, 1]) bar(K, [s * bx, yp, 0], [s * bx, yb, 0], 0.4, 0.9);
+    if (style === 'mast') {
+      const y = foot(3.6, 3.6, 0, 4), h = H - 3.2 - y, col = new THREE.CylinderGeometry(1.7, 2.2, h, 4); col.rotateY(Math.PI / 4); col.translate(0, y + h / 2, o * 4); parts.add('concrete', col, F);
+      this._prism(parts, K, F, o, -1.1, 1.1, [[8, H - 1.6], [-1.6, H - 1.6], [-1.6, H - 2.2], [0.8, H - 3.4], [6, H - 3.4], [8, H - 2.6]]);
+      cyl(K, 0.75, 1, 1.1, 0, H - 1.7, c);
+      const S = new THREE.Shape([[-1.5, H - 1.7], [1.5, H - 1.7], [1.2, yb - 0.4], [-1.2, yb - 0.4]].map((q) => new THREE.Vector2(...q))), hole = new THREE.Path(); hole.absellipse(0, H + 0.2, 0.6, 1.3, 0, Math.PI * 2, true); S.holes.push(hole);
+      const G = new THREE.ExtrudeGeometry(S, { depth: 0.7, bevelEnabled: false }); G.translate(0, 0, -0.35); parts.add(K, G, F);
+      box(K, 2 * g + 3.6, 1, 1.1, 0, yb, 0);
+      for (const s of [-1, 1]) {                             // hoops to climb over the beam
+        const x = s * (g - 1.6); curve(K, [[x, H - 1, -0.9], [x, yb, -0.9], [x, yb + 1.1, -0.8], [x, yb + 1.6, 0], [x, yb + 1.1, 0.8], [x, yb, 0.9], [x, H - 1, 0.9]], 0.1, false);
+        for (let k = 0; k < 4; k++) bar(K, [x, H - 0.8 + k * 0.75, -0.9], [x, H - 0.8 + k * 0.75, 0.9], 0.12);
+        bar(K, [s * 1.1, H - 1.9, 0], [x, H - 1, 0.9], 0.2);
+        for (const d of [-1, 3, c + 1]) tube('dark', [s, H - 2, d], [s * 2.9, H - 2, d], 0.09);
+      }
+      const ring = []; for (const [d0, e] of [[c, 2.9], [-1.4, -1.6]]) for (let k = 0; k <= 12; k++) { const a = (k / 12) * Math.PI; ring.push([Math.sign(e) * 2.9 * Math.cos(a), H - 2, d0 + e * Math.sin(a)]); }
+      curve('dark', ring, 0.12, true);
+      const R = drive ? 'marker' : K;                         // the drive's frame over the wheel; at the top a plain one
+      for (const x of [-1.1, 1.1]) { bar(R, [x, H + 1, 0.4], [x, H + 1, c + g + 0.4], 0.35, 0.5); bar(K, [x, H + 1, 0.5], [x, yb, 0.3], 0.3); }
+      for (const d of [2, c, c + g + 0.2]) bar(R, [-1.2, H + 1, d], [1.2, H + 1, d], 0.4);
+      if (drive) { cyl(R, 1.2, 1.4, 1.5, 0, H + 0.8, c); box('slate', 1.5, 1.3, 2.5, 0, H + 1.95, 3.2); tube('dark', [0, H + 1.9, 4], [0, H + 1.9, c], 0.3); box('frame', 1.9, 0.2, 2.9, 0, H + 2.7, 3.3); box(R, 1.2, 3, 0.9, 0, H - 5.6, 5.8); }
+    } else if (style === 'beam') {
+      const y = foot(4, 3.2, 0, c);
+      for (const x of [-0.75, 0.75]) { box(K, 1.2, H - 3 - y, 1.7, x, (H - 3 + y) / 2, c); bar(K, [x, H - 6.5, c - 0.9], [x * 1.5, yb - 0.3, 0.2], 0.45); }
+      cyl(K, 2.35, 2.35, 0.25, 0, H - 3.1, c); cyl(K, 2.05, 2.05, 1.5, 0, H - 2.9, c); cyl(K, 1.1, 1.7, 0.9, 0, H - 1.4, c);
+      for (const [R, h] of [[g + 0.5, 0.55], [g + 0.35, 1.05]]) { const r = new THREE.TorusGeometry(R, 0.1, 6, 48); r.rotateX(Math.PI / 2); r.translate(0, H + h, o * c); parts.add('dark', r, F); }
+      for (let k = 0; k < 12; k++) { const a = (k / 6) * Math.PI, u = Math.cos(a), v = Math.sin(a); bar('dark', [u * 0.4, H + 1.05, c + v * 0.4], [u * (g + 0.35), H + 1.05, c + v * (g + 0.35)], 0.1); bar('dark', [u * (g + 0.35), H + 1.05, c + v * (g + 0.35)], [u * (g + 0.5), H + 0.55, c + v * (g + 0.5)], 0.1); }
+      cyl('dark', 0.5, 0.5, 1, 0, H + 0.3, c); box(K, 2 * bx + 1.2, 0.8, 0.9, 0, yb, 0);
+      if (drive) { box(K, 3.6, 2.7, 3, 0, y + 2.8, c); tube(K, [1.6, y + 2.8, c], [g + 7, y + 2.8, c], 0.5); cyl('dark', 0.9, 0.9, 0.01, 0, y, c); for (const x of [2.1, g + 6]) tube('dark', [x, y + 2.8, c], [x + 0.35, y + 2.8, c], 0.85); this._operatorHut(parts, F, g + 9, o * c); }
+    } else if (style === 'diesel') {
+      const top = H + 6.4, xl = g + 2.3, d1 = 15;
+      for (const s of [-1, 1]) {
+        const y = foot(2, 2, s * (xl + 1.4), 0.8), a = [s * (xl + 1.4), y, 0.8], b = [s * xl, yb + 0.4, 0.8], off = (q, e) => [q[0], q[1], q[2] + e];
+        bar(K, a, b, 0.2, 1.1); for (const e of [-0.5, 0.5]) bar(K, off(a, e), off(b, e), 0.85, 0.16);                      // a leaning I-beam
+        const q = [s * (g + 4.4), this._floor(F, s * (g + 4.4), o * 11.5) - 0.2, 11.5], u = (k) => b.map((v, i) => v + (q[i] - v) * k); tube(K, b, q, 0.12); tube(K, u(0.5), u(0.57), 0.24);     // and its tie rod
+        bar(K, [s * bx, yb, 4.2], [s * bx, yb, 0], 0.5, 0.7); bar(K, [s * bx, yb, 0], [s * bx, yb + Math.max(0, dy(-4.2)), -4.2], 0.5, 0.7);
+        bar(K, [s * 3.7, H + 1, 0.6], [s * 3.7, H + 1, d1], 0.3, 0.6); bar(K, [s * 3.7, H + 1, 0.8], [s * 3.7, yb, 0.8], 0.35);
+        for (let d = 3.4; d < d1 + 0.1; d += 2.9) bar(K, [s * 3.8, H + 1.3, d], [s * 3.8, H + 4.2, d], 0.14);
+        for (const h of [2.8, 4.2]) { bar(K, [s * 3.8, H + h, 3.4], [s * 3.8, H + h, d1], 0.14); if (s > 0) bar(K, [-3.8, H + h, d1], [3.8, H + h, d1], 0.14); }
+        const C = 13.6; for (const e of [-0.9, 0.9]) { const y0 = this._floor(F, s * 0.9, o * (C + e)) - 0.4; bar(K, [s * 0.9, y0, C + e], [s * 0.9, H + 1, C + e], 0.3); }      // the lattice column at the back
+        for (let y1 = this._floor(F, 0, o * C) + 0.6, k = 0; y1 < H - 1.4; y1 += 2.2, k++) { const e = k % 2 ? 0.9 : -0.9; bar(K, [s * 0.9, y1, C + e], [s * 0.9, y1 + 2.2, C - e], 0.14); bar(K, [s * e, y1, C + s * 0.9], [-s * e, y1 + 2.2, C + s * 0.9], 0.14); }
+      }
+      box(K, 2 * xl + 1, 1, 0.9, 0, yb, 0.8); box('wood', 7.4, 0.2, d1 - 3, 0, H + 1.2, (d1 + 3) / 2); cyl(K, 1.1, 1.1, 0.7, 0, H + 0.4, c); foot(3, 3, 0, 13.6);
+      if (drive) {
+        const L = 10.2, d0 = 3.6, y0 = H + 1.3, h = top - y0;
+        box(K, 5.6, h, L, 0, y0 + h / 2, d0 + L / 2); box(K, 6, 0.18, L + 0.4, 0, top, d0 + L / 2);
+        for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {                                       // three doors on each side, three flaps over each
+          const dk = d0 + (k + 0.5) * (L / 3), open = s > 0 && k === 2, x = s * 2.84;
+          box(open ? 'dark' : K, 0.16, h - 2, L / 3 - 0.3, x, y0 + (h - 2) / 2 + 0.2, dk);
+          if (open) for (const e of [-0.8, 0, 0.8]) tube('slate', [x, y0 + 0.6, dk + e], [x, y0 + 2, dk + e], 0.32);        // the engine
+          for (const e of [-1, 0, 1]) { box(K, 0.24, 1, 0.92, x, top - 0.85, dk + e * 1.05); box('dark', 0.3, 0.08, 0.4, x, top - 1.2, dk + e * 1.05); }
+          for (const e of [-0.5, 0.5]) box('dark', 0.2, h - 0.2, 0.08, x, y0 + h / 2, dk + e * (L / 3));
+        }
+        box(K, 2.5, 3, 2.8, 0, top + 1.5, 9); this._box(parts, 'dark', F, 3, 0.2, 3.7, 0, top + 3.2, o * 9.2, o * 0.16);         // the air shaft and its cap
+        const X = 4.5, yt = Math.min(H - 8.6, Math.max(this._floor(F, X, o * 9.6), this._floor(F, X, o * 15.4)) + 0.9), tank = new THREE.CylinderGeometry(2.2, 2.2, 6.6, 28); tank.rotateX(Math.PI / 2); tank.translate(X, yt + 2.2, o * 12.5); parts.add('tank', tank, F);
+        for (const e of [-1, 1]) {
+          const cap = new THREE.SphereGeometry(2.2, 24, 12); cap.scale(1, 1, 0.36); cap.translate(X, yt + 2.2, o * (12.5 + e * 3.3)); parts.add('tank', cap, F);
+          const w = foot(1, 1, X, 12.5 + e * 2.3); box('wood', 4, yt + 0.5 - w, 0.7, X, (yt + 0.5 + w) / 2, 12.5 + e * 2.3);
+        }
+        cyl('tank', 0.6, 0.6, 0.5, X, yt + 4.3, 13.5); tube('dark', [X, yt + 4.8, 13.5], [1.2, H + 1, 13.6], 0.1);
+        const s = this._floor(F, -g - 6, o * 5.5) + 0.3; box('wood', 0.2, 6, 0.2, -g - 6, s + 3, 5.5); box('wall', 0.14, 1.9, 2, -g - 5.85, s + 5, 5.5); box('pad', 0.18, 0.5, 2, -g - 5.85, s + 5.7, 5.5);      // the notice at the hut
+      }
+    } else {
+      const yd = H - 3.2, X = g + 2.1, yt = H + 4.4, post = c - g - 1.7;
+      for (const d of [c - 0.6, 3.2]) { const y = foot(3, 3, 0, d); cyl(K, 1.15, 1.15, yd - y, 0, y, d); }
+      box(K, 5, 0.6, c + 2.4, 0, yd, (c + 0.6) / 2); box(K, 3, 2, 4.2, 0, yd + 1.2, c); cyl(K, 0.8, 0.8, 0.9, 0, yd + 2.1, c);
+      box(K, 1.1, H + 1.4 - yd, 1.3, 0, (H + 1.4 + yd) / 2, post); for (const [w, h, y] of [[0.3, 0.9, 1.55], [1.1, 0.16, 1.1], [1.1, 0.16, 2]]) box(K, w, h, c - post + 2, 0, H + y, (c + post) / 2 + 0.2); cyl(K, 0.6, 0.6, 1, 0, H + 0.3, c);
+      for (const s of [-1, 1]) {
+        const y = foot(1.6, 4.4, s * X, 0); bar(K, [s * X, yp, 0], [s * bx, yp, 0], 0.5);                                   // a trestle: two legs and the boxes between them
+        const leg = (e, u) => [s * X, y + (yt - y) * u, e * (1.55 - 1.1 * u)]; for (const e of [-1, 1]) bar(K, leg(e, 0), leg(e, 1), 0.4, 0.42);
+        for (let k = 1; k < 9; k++) bar(K, leg(-1, k / 9), leg(1, k / 9), 0.3, 0.42);
+        for (const d of [-0.4, 1.9, 4.2]) bar(K, [s * 2.4, yd, d], [s * 2.4, yd + 3.7, d], 0.14);
+        for (const h of [1.3, 2.5, 3.7]) { bar(K, [s * 2.4, yd + h, -0.4], [s * 2.4, yd + h, 4.2], 0.12); if (s > 0) bar(K, [-2.4, yd + h, -0.4], [-0.9, yd + h, -0.4], 0.12); }
+        const f = this._floor(F, 0, o * -1) + 0.3; bar(K, [s * 0.75, f, -0.9], [s * 0.75, yd + 5, -0.9], 0.16); if (s > 0) for (let y1 = f + 0.8; y1 < yd + 4.8; y1 += 1.1) bar(K, [-0.75, y1, -0.9], [0.75, y1, -0.9], 0.12);     // the ladder up
+      }
+      box(K, 2 * X + 1, 1.4, 1.3, 0, yt + 0.5, 0);
+      if (drive) {
+        for (const [r, a, b] of [[0.75, 1.9, 3.7], [0.82, 2.2, 2.4], [0.82, 2.7, 2.9], [0.82, 3.2, 3.4], [0.5, 1.6, 1.9]]) { const m = new THREE.CylinderGeometry(r, r, b - a, 18); m.rotateX(Math.PI / 2); m.translate(0, yd + 1.35, o * (a + b) / 2); parts.add('pad', m, F); }   // the blue motor
+        box('dark', 1.4, 0.5, 2, 0, yd + 0.5, 2.8); tube('dark', [0, yd + 1.35, 3.6], [0, yd + 1.35, c - 2], 0.28);
+        for (const s of [-1, 1]) box(K, 0.12, 2.8, 2.7, 1.3 + s * 0.42, yd + 2.2, 0.8); box('frame', 0.9, 2.5, 2.4, 1.3, yd + 2.2, 0.8);                               // the control box
+        const hx = -g - 9, hd = 4, f = foot(2.4, 2.4, hx, hd), y = f + 2.6; cyl(K, 0.75, 0.75, 2.6, hx, f, hd);                            // the cabin
+        box(K, 4.8, 0.3, 4.8, hx, y, hd); box(K, 4.6, 2.3, 4.6, hx, y + 1.3, hd); box('glassy', 4.4, 2.7, 4.4, hx, y + 3.8, hd); box(K, 5, 0.35, 5, hx, y + 5.2, hd);
+        for (const a of [-1, 1]) for (const b of [-1, 1]) { bar(K, [hx + a * 2.2, y + 2.4, hd + b * 2.2], [hx + a * 2.2, y + 5.1, hd + b * 2.2], 0.24); bar(K, [hx + a * 0.5, f + 1.2, hd + b * 0.5], [hx + a * 2.1, y, hd + b * 2.1], 0.2); }
+        for (let k = 0; k < 4; k++) box('grate', 0.8, 0.14, 1.8, hx + 5.2 - k * 0.75, f + 0.5 + k * 0.65, hd);                         // its steps
+        for (const e of [-0.9, 0.9]) bar(K, [hx + 5.6, f, hd + e], [hx + 2.4, y, hd + e], 0.14, 0.3);
+      }
+    }
   },
 
   // The pier where the ropes of a 3S come onto the level run into a station: two track ropes a side on
@@ -4756,7 +4867,7 @@ const Lifts = {
     const g = T.gauge, ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), o = bottom ? -1 : 1;
     let back = 8, ahead = 8, hw = 8;                          // extent behind / ahead (along o) and half width
     if (T.kind === 'belt') { back = 3; ahead = 12; hw = 12; }
-    else if (T.kind === 'surface') { back = 6; ahead = 14; hw = g + (T.dual ? T.ropes[1] + 13 : 15); }
+    else if (T.kind === 'surface') { back = 6; ahead = T.model === 'tbar' ? 17 : 14; hw = g + (T.dual ? T.ropes[1] + 13 : 15); }
     else if (T.single) { back = 7; ahead = 27; hw = 25; }
     else if (T.kind === 'tram') { back = 7 + Math.max(0, this.tramDock(T) - 11); ahead = 44; hw = g + 14; }
     else if (T.station3d === 'fixed') { back = 10; ahead = 9; hw = g + 12; }

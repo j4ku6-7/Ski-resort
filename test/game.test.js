@@ -327,6 +327,43 @@ test('hangers and cabins pass every pylon without touching it', () => {
   assert.deepEqual([...hits], []);
 });
 
+test('T-bar hangers go round the wheel of every station type without touching its steel', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const { Lifts, Path } = vm.runInThisContext('({ Lifts, Path })'), n = Net.nodes.find((x) => x.base), box = new THREE.Box3(), tri = new THREE.Triangle(), hits = new Set();
+  let plan = null;
+  for (let a = 0; a < 6.28; a += 0.2) {
+    const x = n.x + Math.cos(a) * 400, z = n.z + Math.sin(a) * 400, p = Terrain.inside(x, z) && Net.liftPlan('tbar', { x: n.x, z: n.z, node: n }, { x, z });
+    if (p && p.ok && (!plan || p.vert > plan.vert)) plan = p;
+  }
+  const l = Net.buildLift(plan);
+  // across, half the length, and height below the rope, as they are drawn
+  const parts = [['arm', -0.06, 0.5, 0.06, -1.5, -0.2], ['spring box', -0.25, 0.25, 0.5, -2.45, -1.45], ['bar', -1.4, 1.4, 0.15, -3.85, -3.5]];
+  for (const style of Object.keys(Lifts.stylesOf(l.T))) {
+    Lifts.setStyle(l, style);
+    for (const [end, node] of [['bot', l.a], ['top', l.b]]) {
+      const tris = [], way = new Path(l.loops[end]), spots = [];
+      for (const m of l.vis.children) {
+        if (!m.isMesh || m.isInstancedMesh || m.material === Lifts.M.ropeMesh) continue;
+        const P = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry).attributes.position;
+        for (let i = 0; i < P.count; i += 3) { const q = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k)); if (q.some((w) => Math.hypot(w.x - node.x, w.z - node.z) < 25)) tris.push(q); }
+      }
+      assert.ok(tris.length > 100, `${style}: no station found`);
+      for (let d = 0; d < way.length; d += 0.4) spots.push(way.at(d, {}));
+      for (let d = 0; d < 12; d += 0.4) spots.push(l.downPath.at(end === 'top' ? d : l.downPath.length - d, {}));
+      for (const p of spots) {
+        const w = Math.atan2(p.dx, p.dz), c = Math.cos(w), s = Math.sin(w);
+        for (const q of tris) {
+          if (Math.hypot(q[0].x - p.x, q[0].z - p.z) > 25) continue;
+          const [a, b, d] = q.map((o) => new THREE.Vector3((o.x - p.x) * c - (o.z - p.z) * s, o.y - p.y, (o.x - p.x) * s + (o.z - p.z) * c)); tri.set(a, b, d);
+          for (const [what, x0, x1, half, y0, y1] of parts) { box.min.set(x0, y0, -half); box.max.set(x1, y1, half); if (box.intersectsTriangle(tri)) hits.add(`${style}, ${end}: ${what}`); }
+        }
+      }
+    }
+  }
+  assert.deepEqual([...hits], []);
+});
+
 test('carriers slow down and go round inside the stations, keep apart and never jump, and riders sit on them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);
