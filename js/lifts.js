@@ -190,6 +190,8 @@ const T_FUNI_RX = 3.1;
 const FUNI_WHEEL = { R: 4.5, out: 0.7, dip: 0.5 };
 // the trains of four rollers that bend a chairlift's or gondola's rope down in its stations: their radius, how far apart, and over what length (±) they bend it
 const ROLLERS = { r: 0.5, gap: 1.15, half: 1.725 };
+// grading can even a drag lift's track out while its average slope is below this part of what the lift may climb
+const EVEN = 0.97;
 const AUTO_LEAN = 20;                      // the most an automatic pylon leans (degrees)
 const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4;
 const SHEAVE_MODES = { auto: 'Automatic', support: 'Bottom (support)', hold: 'Top (hold-down)', both: 'Top and bottom' };
@@ -1096,7 +1098,7 @@ const Lifts = {
       const w = Math.max(1, Math.round(10 / ds));                    // grade over 10 m, compared with the next 10 m
       for (let k = 0; k <= n; k++) {
         const p = pts[k];
-        if (p.lean > cross) { p.bad = 1; out.worstLean = Math.max(out.worstLean, p.lean); }
+        if (p.lean > cross && Math.min(p.s, P.hl - p.s) > 6) { p.bad = 1; out.worstLean = Math.max(out.worstLean, p.lean); }     // (at its ends riders get on, off or turn)
         if (k >= w && k + w <= n) {
           const g1 = (p.y - pts[k - w].y) / (w * ds), g2 = (pts[k + w].y - p.y) / (w * ds), d = Math.abs(g2 - g1);
           if (d > bump) { p.bad = 2; out.worstBump = Math.max(out.worstBump, d); }
@@ -1116,18 +1118,25 @@ const Lifts = {
     if (bumps >= 5) what.push(`${bumps} m has bumps or steps (the slope changes by up to ${Math.round(tc.worstBump * 100)}% in 10 m, max ${Math.round(this.TRACK.bump * 100)}%)`);
     return [`The riders' track isn't graded: ${what.join(' and ')}. Grade it from the lift panel, or with the Terraform tool (Ramp, Smooth).`];
   },
-  // the track drawn on the snow: packed grey-blue where it's fine, orange where it leans, red at bumps
-  trackMesh(tc) {
+  // the track drawn on the snow: packed grey-blue where it's fine, orange where it leans, red at bumps.
+  // low: the section below a bend, whose track this one carries on
+  trackMesh(tc, low) {
     const g = new THREE.Group(), cols = [new THREE.Color(0x7f93ad), new THREE.Color(0xff8a1a), new THREE.Color(0xe0393e)];
-    for (const pts of tc.tracks) {
+    for (const track of tc.tracks) {
+      const pts = low ? [{ x: low.b.x + low.dir.px * low.T.gauge, z: low.b.z + low.dir.pz * low.T.gauge, bad: 0 }] : [];
+      for (const p of track) {                             // a point every metre or so, or the snow covers it
+        const q = pts[pts.length - 1];
+        for (let i = 1; q && i < 4; i++) pts.push({ x: q.x + ((p.x - q.x) * i) / 4, z: q.z + ((p.z - q.z) * i) / 4, bad: q.bad || p.bad });
+        pts.push(p);
+      }
       const n = pts.length, across = 3, w = 2.2, pos = new Float32Array(n * across * 3), col = new Float32Array(n * across * 3), idx = [];
       for (let i = 0; i < n; i++) {
-        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+        const [a, b] = !i && low ? [low.a, low.b] : [pts[Math.max(0, i - 1)], pts[Math.min(n - 1, i + 1)]];
         let dx = b.x - a.x, dz = b.z - a.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-        const bad = pts[i].bad || (pts[i - 1] && pts[i - 1].bad) || 0, c = cols[bad];
+        const c = cols[pts[i].bad];
         for (let c2 = 0; c2 < across; c2++) {
           const o = (c2 / (across - 1) - 0.5) * w, x = pts[i].x - dz * o, z = pts[i].z + dx * o, k = (i * across + c2) * 3;
-          pos[k] = x; pos[k + 1] = Terrain.height(x, z) + 0.12; pos[k + 2] = z;
+          pos[k] = x; pos[k + 1] = Terrain.facet(x, z, Terrain.H).y + 0.12; pos[k + 2] = z;
           col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
         }
       }
@@ -1147,27 +1156,37 @@ const Lifts = {
     return g;
   },
   // Earthworks that grade the track: a narrow strip along it to a smoothed copy of its own profile,
-  // level side to side. Station ends keep their height.
-  trackGradeOps(l) {
-    const T = l.T, P = l.profileP, a = l.a;
-    if (!P || T.kind !== 'surface') return [];
-    const n = Math.max(2, Math.ceil(P.hl / 5)), ds = P.hl / n, off = T.dual ? 0 : T.gauge;
-    let ys = [];
+  // level side to side. Station ends keep their height. secs: the line's sections from the bottom up, graded
+  // as one strip: with a strip each, the second would spoil the first where they meet at a bend.
+  trackGradeOps(secs) {
+    const T = secs[0].T, off = T.dual ? 0 : T.gauge;
+    if (T.kind !== 'surface' || secs.some((l) => !l.profileP)) return [];
     const pts = [];
-    for (let k = 0; k <= n; k++) {
-      const s = k * ds, x = a.x + P.ux * s + P.px * off, z = a.z + P.uz * s + P.pz * off;
-      pts.push({ x, z }); ys.push(Terrain.height(x, z));
+    for (const { a, profileP: P } of secs) {
+      const m = Math.max(2, Math.ceil(P.hl / 5)), last = pts[pts.length - 1];
+      for (let k = 0; k <= m; k++) {
+        const s = (k * P.hl) / m, x = a.x + P.ux * s + P.px * off, z = a.z + P.uz * s + P.pz * off;
+        if (k || !last) pts.push({ x, z }); else { last.x = (last.x + x) / 2; last.z = (last.z + z) / 2; }     // (either side of a bend the track starts a little to the side)
+      }
     }
-    const ends = [ys[0], ys[n]], r = Math.max(1, Math.round(12 / ds));
+    const n = pts.length - 1, hl = secs.reduce((s, l) => s + l.profileP.hl, 0), ds = hl / n;
+    let ys = pts.map((p) => Terrain.height(p.x, p.z));
+    const r = Math.max(1, Math.round(12 / ds));
     const bumpy = (v) => { const w = Math.max(1, Math.round(10 / ds)); let m = 0; for (let k = w; k + w <= n; k++) m = Math.max(m, Math.abs((v[k + w] - v[k]) - (v[k] - v[k - w])) / (w * ds)); return m; };
-    const w10 = Math.max(1, Math.round(20 / ds)), steepest = (v) => { let m = 0; for (let k = 0; k + w10 <= n; k++) m = Math.max(m, Math.abs(v[k + w10] - v[k]) / (w10 * ds)); return m; };
-    const canEase = T.maxGrade && Math.abs(ends[1] - ends[0]) / P.hl < T.maxGrade * 0.95;   // spread a steep pitch over the gentler parts
-    for (let it = 0; it < 400 && (bumpy(ys) > this.TRACK.bump * 0.6 || (canEase && steepest(ys) > T.maxGrade * 0.97)); it++) {
-      const next = ys.slice();
-      for (let k = 1; k < n; k++) { let sum = 0, c = 0; for (let j = -r; j <= r; j++) { const q = clamp(k + j, 0, n); sum += ys[q]; c++; } next[k] = sum / c; }
-      next[0] = ends[0]; next[n] = ends[1]; ys = next;
+    // spread a pitch that is too steep over the gentler parts: halfway between the highest line under the
+    // ground and the lowest one over it that nowhere climb more than g a step
+    const rise = Math.abs(ys[n] - ys[0]) / hl, g = Math.max(T.maxGrade * 0.92, rise * 1.01) * ds;
+    if (rise < T.maxGrade * EVEN) {
+      const lo = ys.slice(), hi = ys.slice(), y0 = ys[0], y1 = ys[n];
+      for (let k = 1; k <= n; k++) { lo[k] = Math.min(lo[k], lo[k - 1] + g); hi[k] = Math.max(hi[k], hi[k - 1] - g); }
+      for (let k = n - 1; k >= 0; k--) { lo[k] = Math.min(lo[k], lo[k + 1] + g); hi[k] = Math.max(hi[k], hi[k + 1] - g); }
+      ys = lo.map((y, k) => clamp((y + hi[k]) / 2, Math.max(y0 - g * k, y1 - g * (n - k)), Math.min(y0 + g * k, y1 + g * (n - k))));
     }
-    const half = (T.dual ? T.gauge : 0) + Terrain.cell + 1;          // wide enough to set the grid points either side
+    for (let it = 0; it < 400 && bumpy(ys) > this.TRACK.bump * 0.6; it++) {
+      ys = ys.map((_, k) => { const q = Math.min(r, k, n - k); let sum = 0; for (let j = -q; j <= q; j++) sum += ys[k + j]; return sum / (2 * q + 1); });
+    }
+    const deep = Math.max(...pts.map((p, k) => Math.abs(ys[k] - Terrain.height(p.x, p.z))));
+    const half = (T.dual ? T.gauge : 0) + Terrain.cell + clamp((deep - 30) / 8, 1, 6);          // wide enough to set the grid points either side, and to keep the walls of a deep cut off the track
     return [{ pts: pts.map((p, k) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +ys[k].toFixed(2) })), half, margin: 10 }];
   },
 
@@ -1178,7 +1197,7 @@ const Lifts = {
     if (g <= T.maxGrade) return [];
     return [`Too steep: ${Math.round(g * 100)}% in places (max ${Math.round(T.maxGrade * 100)}%).` +
       (T.bends ? ' Bend the line across the slope (a traverse) to make it gentler' : ' Move it to gentler ground') +
-      (T.kind === 'surface' ? ', or grade the track to an even slope.' : '.')];
+      (T.kind === 'surface' && Math.abs(P.ground(P.hl) - P.ground(0)) < T.maxGrade * EVEN * P.hl ? ', or grade the track to an even slope.' : '.')];
   },
   maxGroundGrade(P) {
     let g = 0;
@@ -4625,7 +4644,7 @@ const Lifts = {
     }
     l.kicks = null;
     if (T.kind === 'aerial') this.buildKicks(l);
-    if (l.track) g.add(this.trackMesh(l.track));          // where the riders are pulled up the snow
+    if (l.track) g.add(this.trackMesh(l.track, T.bends && this.partnerBelow(l)));          // where the riders are pulled up the snow
     l.vis = g;
     if (l.planned) this.ghostify(g);
   },

@@ -905,6 +905,8 @@ const Net = {
     this.reprojectTowers(l, oldA, oldDir);
     this.rebuildLift(l);
     if (l.customTowers && l.issues.length) { l.customTowers = null; this.rebuildLift(l); mp.reset = true; }
+    const low = Lifts.partnerBelow(l), up = Lifts.partnerAbove(l);
+    for (const x of low ? [low, l] : [up]) if (x) this.rebuildLift(x);   // the bend or station it shares with the next section turns with it
     if (mp.cost) { Game.spend(mp.cost); l.cost += mp.cost; }
     this.pruneNodes();
     this.version++;
@@ -1150,9 +1152,8 @@ const Net = {
     l.label = Labels.add('', 'queue', { x: A.x, y: A.y + Math.max(T.towerH, 6) + 26, z: A.z });
     A.lifts.push(l); B.lifts.push(l); this.lifts.push(l);
     if (plan.joinWith || (T.bends && l.line)) {       // now that it's registered: the other section's terminal becomes the shared station,
-      if (T.bends) this.rebuildLift(l);               // and a bent line's ends know which are curve pylons
-      const beside = [Lifts.partnerBelow(l), Lifts.partnerAbove(l)].filter(Boolean);
-      for (const x of beside) this.rebuildLift(x);
+      const beside = [Lifts.partnerBelow(l), Lifts.partnerAbove(l)].filter(Boolean);   // and a bent line's ends know which are curve pylons
+      for (const x of [...beside, l]) this.rebuildLift(x);
       if (!free) this.fitBeside(beside);
     }
     if (!free) this.clearForLift(l);
@@ -1202,7 +1203,7 @@ const Net = {
 
   // Grade the riders' track of a drag lift (all of a bent line): what it takes, and doing it.
   gradeTrackPlan(l) {
-    const ops = this.whole(l).flatMap((x) => Lifts.trackGradeOps(x));
+    const ops = Lifts.trackGradeOps(this.whole(l));
     let volume = 0, cost = 0, trees = 0;
     for (const op of ops) { const p = this.flattenPlan(op); volume += p.volume; cost += p.cost; trees += p.trees; }
     const out = { ops, volume, cost, trees, ok: false };
@@ -1368,9 +1369,7 @@ const Net = {
     p2.line = l.line;
     const l2 = this.buildLift(p2, true, { ...l.opt }, l.name);
     l2.cost = l.planned ? 0 : p2.build * 0.3;          // most of the rope and pylons were re-used
-    this.rebuildLift(l);
-    const up = Lifts.partnerAbove(l2);
-    if (up) this.rebuildLift(up);                       // the bend above now turns from the new direction
+    for (const x of [l, l2, Lifts.partnerAbove(l2)]) if (x) this.rebuildLift(x);   // a bend turns from the direction of the section below it
     if (!l.planned) { this.clearForLift(l); this.clearForLift(l2); Game.spend(plan.cost); }
     this.version++;
     return { ok: true, cost: plan.cost, deg: plan.deg, node: M, upper: l2, reset };

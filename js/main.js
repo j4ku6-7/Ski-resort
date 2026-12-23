@@ -2176,7 +2176,7 @@ const App = {
     $('#lp-shared').hidden = !shared;
     if (shared && T.bends) $('#lp-shared').hidden = true;
     else if (shared) $('#lp-shared').textContent = `The carriers ride through the stations, so all ${Net.lineOf(l).length} sections of this line run at the same speed and with the same carriers.`;
-    $('#lp-open').checked = l.opt.open;
+    $('#lp-open').checked = Net.lineInfo(l).open;
     const st = $('#lp-style'), styles = Object.entries(Lifts.stylesOf(T)), styled = styles.length > 0;
     $('#lp-style-row').hidden = !styled;
     if (styled) {
@@ -2270,13 +2270,13 @@ const App = {
     if ($('#lp-conn').innerHTML !== connHtml) $('#lp-conn').innerHTML = connHtml;     // (refreshed often: keep the buttons under the pointer)
     $('#lp-path-a').hidden = $('#lp-path-b').hidden = true;      // the connections box has the footpath buttons
     // the riders' track of a drag lift
-    const tr = w.secs.filter((x) => x.track), tk = tr.reduce((a, x) => a + x.track.tracks.length, 0);
+    const tr = w.secs.filter((x) => x.track);
     $('#lp-track').hidden = !tr.length;
     if (tr.length) {
-      const lean = tr.reduce((a, x) => a + x.track.lean, 0) / tk, bumps = tr.reduce((a, x) => a + x.track.bumps, 0) / tk;
-      const rough = lean >= 5 || bumps >= 5, gp = rough ? Net.gradeTrackPlan(l) : null;
+      const metres = (q) => tr.map((x) => Math.round(x.track[q] / x.track.tracks.length)), sum = (v) => v.reduce((a, x) => a + x, 0), lean = metres('lean'), bumps = metres('bumps');
+      const rough = Math.max(...lean, ...bumps) >= 5, gp = rough ? Net.gradeTrackPlan(l) : null;      // (each section by itself, as the inspection does)
       $('#lp-track-note').innerHTML = !rough ? '<span class="ok">✓ Track graded</span> <span class="dim">· riders are pulled up the grey-blue line</span>'
-        : `<span class="${w.secs.some((x) => x.oldTrack) ? 'dim' : 'neg'}">Track: ${Math.round(lean)} m leans sideways (orange), ${Math.round(bumps)} m bumps (red)</span>` +
+        : `<span class="${w.secs.some((x) => x.oldTrack) ? 'dim' : 'neg'}">Track: ${sum(lean)} m leans sideways (orange), ${sum(bumps)} m bumps (red)</span>` +
           (w.secs.some((x) => x.oldTrack) ? ' <span class="dim">· built before tracks had to be graded, so it may run anyway</span>' : '');
       $('#lp-grade').hidden = !rough;
       if (gp) {

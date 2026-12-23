@@ -630,6 +630,75 @@ test('platters pass a Poma curve pylon without touching it, whichever way it tur
   assert.deepEqual([...hits], []);
 });
 
+test('one grading makes a Poma pass: round its bends, and where a pitch is too steep for it', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  const start = (a, D) => {                                 // a Poma from the lodge towards a, and the line it stands on
+    boot(copy(save));
+    Game.money = 1e9; Game.time = 10 * 3600; Game.windAt = () => 5;
+    const n = Net.nodes.find((x) => x.base), plan = Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D });
+    assert.ok(plan.ok, plan.msg);
+    return Net.buildLift(plan);
+  };
+  const passes = (l, what) => {
+    assert.ok(Net.lineInfo(l).issues.length && !Net.lineInfo(l).open, `${what}: rough at first`);
+    Net.gradeTrack(l);
+    assert.deepEqual(Net.lineInfo(l).issues, [], what);
+    assert.ok(Net.lineInfo(l).open, `${what}: opens by itself`);
+  };
+  for (const [a, turn] of [[4.2, 34], [1.05, -20], [1.05, 20]]) {
+    const low = start(a, 400), dir = Math.atan2(low.dir.uz, low.dir.ux) + turn * Math.PI / 180, at = low.b;
+    const q = Net.liftPlan('poma', { x: at.x, z: at.z, node: at }, { x: at.x + Math.cos(dir) * 400, z: at.z + Math.sin(dir) * 400 });
+    assert.ok(q.ok && q.joinWith, q.msg); Net.buildLift(q);
+    passes(low, `next section, turned ${turn} degrees`);
+  }
+  const l = start(6.2, 800);
+  assert.ok(Net.lineInfo(l).issues.some((i) => i.startsWith('Too steep')));
+  passes(l, 'steep pitch');
+  const bend = [60, -60].map((d) => Net.bendPlan(l, (l.a.x + l.b.x) / 2 + l.dir.px * d, (l.a.z + l.b.z) / 2 + l.dir.pz * d)).find((p) => p.ok);
+  assert.ok(bend, 'room for a bend');
+  Net.addBend(l, bend.x, bend.z);
+  passes(l, 'a bend pulled out of a graded line');
+});
+
+test('a Poma bend and a mid-station look right as soon as they are built or moved, not only after loading', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  const drawn = (l) => Net.lineOf(l).map((x) => {
+    const out = []; x.vis.updateMatrixWorld(true);
+    x.vis.traverse((m) => {
+      if (!m.isMesh) return;
+      let h = 0; for (const v of m.geometry.attributes.position.array) h = (h * 31 + Math.round(v * 20)) | 0;
+      out.push([h, ...m.matrixWorld.elements.map((v) => Math.round(v * 100) | 0)].join());
+    });
+    return out.join('\n');
+  });
+  const settled = (l, what) => {                              // building every section once more changes nothing
+    const was = drawn(l);
+    for (let k = 0; k < 2; k++) for (const x of Net.lineOf(l)) Net.rebuildLift(x);
+    drawn(l).forEach((d, i) => assert.ok(d === was[i], `${what}: section ${i + 1} was out of date`));
+  };
+  const move = (l, end) => assert.ok([[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dz]) => Net.moveStation(l, end, l[end].x + dx, l[end].z + dz).ok), `room to move the ${end} station`);
+  const plan = (type, n, a, D) => Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D });
+  const start = () => { boot(copy(save)); Game.money = 1e9; return Net.nodes.find((x) => x.base); };
+
+  const l = Net.buildLift(plan('poma', start(), 6.2, 800));
+  const bend = [60, -60].map((d) => Net.bendPlan(l, (l.a.x + l.b.x) / 2 + l.dir.px * d, (l.a.z + l.b.z) / 2 + l.dir.pz * d)).find((p) => p.ok);
+  Net.addBend(l, bend.x, bend.z); settled(l, 'a bend pulled out of a line');
+  move(l, 'a'); settled(l, 'its bottom station moved');
+
+  const n = start();
+  let low = null, high = null;
+  for (let a = 0; a < 6.28 && !high; a += 0.2) {
+    const p = plan('gondola', n, a, 800);
+    if (!p.ok) continue;
+    low = Net.buildLift(p);
+    const q = plan('gondola', low.b, a + 0.25, 800);
+    if (q.ok && q.joinWith) high = Net.buildLift(q); else Net.remove(low);
+  }
+  assert.ok(high, 'a gondola with a mid-station');
+  settled(low, 'a next section built');
+  move(high, 'b'); settled(low, 'its top station moved');
+});
+
 test('a leaning funitel pylon keeps its beam over the sheave trains it carries', () => {
   boot(sample().save);
   Game.money = 1e9;

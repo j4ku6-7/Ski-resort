@@ -433,9 +433,9 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     return r;
   },
 
-  // The ground on screen at (x, z): exactly on the mesh's triangles, with its normal.
-  facet(x, z) {
-    const { nx, nz, cell: c, S } = this, N = this.mesh.geometry.attributes.normal.array;
+  // The ground on screen at (x, z): exactly on the mesh's triangles, with its normal. S = H: as it is, whatever is previewed.
+  facet(x, z, S = this.S) {
+    const { nx, nz, cell: c } = this, N = this.mesh.geometry.attributes.normal.array;
     const fx = Math.min(Math.max(x / c, 0), nx - 1.0001), fz = Math.min(Math.max(z / c, 0), nz - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j;
     const a = j * nx + i, far = u + v > 1, p = far ? a + nx + 1 : a, q = far ? a + nx : a + 1, r = far ? a + 1 : a + nx, s = far ? 1 - u : u, t = far ? 1 - v : v;
     const mix = (A, n, o) => A[n * p + o] + s * (A[n * q + o] - A[n * p + o]) + t * (A[n * r + o] - A[n * p + o]);
