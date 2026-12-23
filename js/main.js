@@ -261,7 +261,7 @@ const App = {
 
   bindCloud() {
     const id = Cloud.id();
-    $('#cloud').hidden = Cloud.none;
+    $('#cloud').hidden = $('#rules-cloud').hidden = Cloud.none;
     $('#cloud-id').textContent = Cloud.pretty(id);
     $('#cloud-copy').onclick = async () => {
       const txt = Cloud.pretty(Cloud.id());

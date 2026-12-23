@@ -14,6 +14,7 @@ button { font: inherit; cursor: pointer; }
 h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .sub { font-size: 16px; opacity: .85; margin: 10px 0 0; }
 .rules { font-size: 13px; opacity: .75; margin: 0; }
+#install { margin-top: 14px; padding: 10px 16px; }
 #resorts { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .card { display: flex; flex-direction: column; overflow: hidden; padding: 0 18px 18px; border-radius: 14px;
   border: 1px solid rgba(255,255,255,.14); background: #1a334e; transition: border-color .12s, background .12s; }
