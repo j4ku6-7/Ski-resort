@@ -74,9 +74,9 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
    | Type | Capacity | Speed | Notes |
    |---|---|---|---|
    | Magic carpet | 1 600/h | 0.9 m/s | ≤ 220 m and ≤ 25% grade, for the beginner area |
-   | T-bar | 1 600/h | 3 m/s | surface lift, ≤ 60% grade, beginners hate it |
-   | Poma (button lift) | 1 000/h | 3 m/s | one skier per platter, ≤ 55% grade, a bit easier for beginners than a T-bar; its line can bend |
-   | Dual Poma | 2 000/h | 3 m/s | two Poma lines side by side on shared pylons, one platter on each |
+   | T-bar | 1 600/h | 3 m/s | surface lift, up to 3 km, ≤ 60% grade, beginners hate it |
+   | Poma (button lift) | 1 000/h | 3 m/s | one skier per platter, up to 3 km, ≤ 55% grade, a bit easier for beginners than a T-bar; its line can bend |
+   | Dual Poma | 2 000/h | 3 m/s | two Poma lines side by side on shared pylons, one platter on each, up to 3 km |
    | Double chair | 1 300/h | 2.3 m/s | fixed grip, cheap, long rides get cold |
    | Detachable quad | 2 400/h | 5 m/s | the workhorse |
    | 6-seat bubble chair | 4 000/h | 5 m/s | weather bubbles keep riders warm |

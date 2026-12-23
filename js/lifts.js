@@ -34,7 +34,7 @@ const LIFT_TYPES = {
   tbar: {
     name: 'T-bar', windMax: 75, icon: '⊤', kind: 'surface', model: 'tbar', pylons: ['tube', 'portal', 'latticePortal', 'lattice'],
     maxSpan: 150, maxTowerH: 18,
-    speed: 3, interval: 4.5, seats: 2, minLen: 100, maxLen: 1500, minVert: 10, maxGrade: 0.6,
+    speed: 3, interval: 4.5, seats: 2, minLen: 100, maxLen: 3000, minVert: 10, maxGrade: 0.6,
     baseCost: 30000, perM: 45, towerCost: 3000, opBase: 1200, opPerM: 0.8, cold: 1.2,
     gauge: 4.5, towerGap: 100, towerH: 13, maxClear: 17, sag: 0.008, comfort: -1, beginnerPenalty: 5, station: 0x7c8794, color: 0x9aa3ad,
     desc: 'A cheap surface lift that drags skiers uphill. Beginners hate it, and slopes are limited to 60%.',
@@ -42,14 +42,14 @@ const LIFT_TYPES = {
   poma: {
     name: 'Poma (button lift)', windMax: 70, icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 1500, minVert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 1, minLen: 80, maxLen: 3000, minVert: 8, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
   },  poma2: {
     name: 'Dual Poma (twin button lift)', windMax: 70, icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual', 'pomaDip'], dual: true,
     maxSpan: 140, maxTowerH: 16,
-    speed: 3, interval: 3.5, seats: 2, minLen: 80, maxLen: 1200, minVert: 8, maxGrade: 0.55,
+    speed: 3, interval: 3.5, seats: 2, minLen: 80, maxLen: 3000, minVert: 8, maxGrade: 0.55,
     baseCost: 42000, perM: 62, towerCost: 4200, opBase: 1700, opPerM: 1.1, cold: 1.2,
     gauge: 3.2, ropes: [0, 4.0], returnRise: 0, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xe0a21a,
     desc: 'Two Poma lines side by side on shared pylons: one platter on each, twice the capacity of a single Poma for less than twice the price. The uphill tracks run either side of the masts.',
