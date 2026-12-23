@@ -350,6 +350,17 @@ test('a mid-station on a slope keeps its carriers out of the snow, and pylons fr
   assert.equal(ways(), both);
 });
 
+test('huts and platforms go beside a piste, never on one', () => {
+  boot(sample().save); Game.money = 1e9;
+  let beside = 0;
+  for (const r of Net.runs) if (!r.planned) for (let i = 5; i < r.dense.length - 5; i += 12) {
+    const q = r.dense[i], p = r.dense[i + 1], L = Math.hypot(p.x - q.x, p.z - q.z), at = (d) => Net.foodPlan('hut', q.x - ((p.z - q.z) / L) * d, q.z + ((p.x - q.x) / L) * d);
+    assert.ok(!at(0).ok, `${r.name}: a hut in the middle of the piste`);
+    beside += at(65).ok;
+  }
+  assert.ok(beside > 10, 'there is room beside them');
+});
+
 test('Poma poles pass the pylons without touching them', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save);

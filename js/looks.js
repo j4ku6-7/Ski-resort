@@ -219,15 +219,16 @@ float surface(inout vec3 c) {
   skier(pose, far = 0) {
     const T = new Tint(far), J = 0xffffff, P = Tint.PANTS, BOOT = 0x26282c, GLOVE = 0x1c1e22, SKI = 0xcfd4da, SKIN = 0xd9a583;
     const two = (f) => { f(-1); f(1); }, sit = pose === 'sit', ski = pose === 'ski';
+    const before = (p, q, d) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); return p.map((v, i) => v - ((q[i] - v) * d) / L); };   // a limb starts inside the one before it: no gap at the bend
     const hip = sit ? [0.1, 0.1, -0.02] : ski ? [0.1, 0.74, -0.2] : [0.1, 0.88, 0], knee = sit ? [0.12, 0.13, 0.42] : ski ? [0.14, 0.5, 0.14] : [0.12, 0.48, 0.03], foot = sit ? [0.12, -0.32, 0.46] : [0.13, 0.12, -0.03];
     const neck = sit ? [0, 0.62, -0.06] : ski ? [0, 1.2, 0.1] : [0, 1.42, 0], fwd = ski ? 0.12 : 0.02;
     two((s) => {
       const at = (p) => [p[0] * s, p[1], p[2]];
-      T.limb(at(hip), at(knee), 0.095, 0.075, P, 'cloth'); T.limb(at(knee), at(foot), 0.08, 0.075, P, 'cloth');
+      T.limb(at(hip), at(knee), 0.095, 0.075, P, 'cloth'); T.limb(before(at(knee), at(foot), 0.04), at(foot), 0.078, 0.098, P, 'cloth');   // trousers over the boots
       const [bx, by, bz] = at(foot);
-      T.limb([bx, by + 0.1, bz], [bx, by - 0.04, bz + 0.01], 0.075, 0.08, BOOT, 'dark'); T.box(0.12, 0.1, 0.31, bx, by - 0.07, bz + 0.06, BOOT, 'dark');
+      T.limb([bx, by + 0.02, bz], [bx, by - 0.04, bz + 0.01], 0.07, 0.08, BOOT, 'dark'); T.box(0.12, 0.1, 0.31, bx, by - 0.07, bz + 0.06, BOOT, 'dark');
       const sh = [s * 0.2, neck[1] - 0.06, neck[2]], el = sit ? [s * 0.27, 0.32, 0.08] : ski ? [s * 0.34, 0.94, 0.2] : [s * 0.29, 1.12, 0.02], ha = sit ? [s * 0.16, 0.24, 0.34] : ski ? [s * 0.32, 0.88, 0.48] : pose === 'foot' ? [s * 0.3, 0.88, 0.1] : [s * 0.3, 1.0, 0.27];
-      T.limb(sh, el, 0.07, 0.058, J, 'cloth'); T.limb(el, ha, 0.06, 0.048, J, 'cloth'); T.ball(0.062, ...ha, GLOVE, 'cloth', 1, 1, 1, 5);
+      T.limb(sh, el, 0.07, 0.058, J, 'cloth'); T.limb(before(el, ha, 0.04), ha, 0.057, 0.048, J, 'cloth'); T.ball(0.062, ...ha, GLOVE, 'cloth', 1, 1, 1, 5);
       if (pose !== 'foot') {
         const y = by - 0.13, z = bz + 0.1;                                                    // the ski: tail, waist, turned-up tip
         T.box(0.1, 0.025, 1.36, bx, y, z - 0.08, SKI, 'paint');
@@ -238,9 +239,9 @@ float surface(inout vec3 c) {
       }
     });
     // body: hips, a jacket widening to the shoulders, collar, back protector or rucksack bulge
-    const h0 = [0, hip[1] - 0.05, hip[2]], waist = [0, hip[1] + 0.16, hip[2] + (neck[2] - hip[2]) * 0.3];
+    const h0 = [0, hip[1] - 0.05, hip[2]], waist = [0, hip[1] + 0.16, hip[2] + (neck[2] - hip[2]) * 0.3], top = [0, neck[1] - 0.06, neck[2]];
     const torso = (p, q, a, b, c) => { const t = new Tint(far); t.limb([0, 0, 0], [0, Math.hypot(q[1] - p[1], q[2] - p[2]), 0], a, b, c, 'cloth', 8); const g = t.parts[0]; g.scale(1.32, 1, 0.86); g.rotateX(Math.atan2(q[2] - p[2], q[1] - p[1])); g.translate(...p); T.parts.push(g); };
-    torso(h0, waist, 0.15, 0.145, J); torso(waist, [0, neck[1] - 0.06, neck[2]], 0.145, 0.168, J); torso([0, neck[1] - 0.06, neck[2]], [0, neck[1] + 0.03, neck[2] + 0.01], 0.165, 0.075, J);
+    torso(h0, waist, 0.15, 0.145, J); torso(before(waist, top, 0.05), top, 0.145, 0.168, J); torso(top, before(top, waist, 0.09), 0.168, 0.075, J);
     const hx = neck[2] + fwd, hy = neck[1] + 0.15;
     T.ball(0.105, 0, hy - 0.01, hx, SKIN, 'skin', 0.9, 1.1, 1);
     T.ball(0.135, 0, hy + 0.045, hx - 0.015, P, 'paint', 0.95, 0.95, 1.08);                       // helmet

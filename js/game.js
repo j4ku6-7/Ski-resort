@@ -962,6 +962,10 @@ const Net = {
     const rot = Math.hypot(gx, gz) > 0.5 ? Math.atan2(-gx, -gz) : Math.atan2(attach.x - x, attach.z - z);   // terrace downhill
     const fp = this.foodFootprint({ x, z }, type, rot);
     if (this.footprints().some((f) => Lifts.overlaps(fp, f))) return { ...out, attach, rot, fp, msg: 'It would overlap another building' };
+    const under = [];
+    for (let u = -1; u <= 1; u += 0.25) for (let v = -1; v <= 1; v += 0.25) under.push({ x: fp.cx + fp.ux * fp.hl * u - fp.uz * fp.hw * v, z: fp.cz + fp.uz * fp.hl * u + fp.ux * fp.hw * v });
+    const pistes = this.fieldsNear(boxOf(under, 5));
+    if (under.some((q) => pistes.some((f) => Piste.depth(f, Math.round(q.x / FINE), Math.round(q.z / FINE)) > 0))) return { ...out, attach, rot, fp, msg: 'It would stand on a piste: build it beside' };
     const trees = Terrain.treesNear([{ x, z }], T.w / 2 + 8).length, cost = T.cost + trees * TREE_COST;
     let drop = 0;
     for (const [px, pz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
@@ -1868,7 +1872,7 @@ const Game = {
     for (const p of map.places) if (p.kind === 'village') Net.addNode(p.x, p.z, { base: true, village: true, name: p.name, beds: p.beds || 1 });
     this.views = map.places.filter((p) => p.kind === 'view').map((p, i) => ({ i, name: p.name, x: p.x, z: p.z, elev: p.elev }));
 
-    const cloth = Looks.tinted();
+    const cloth = Looks.tinted(); cloth.side = THREE.DoubleSide;             // limbs are open tubes: a bent joint shows sleeve inside, not snow behind
     this.people = {};
     for (const pose of Looks.PEOPLE) {
       const [near, far] = [0, 0.13].map((d) => {
