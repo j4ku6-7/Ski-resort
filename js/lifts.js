@@ -17,7 +17,7 @@ const PYLONS = {
   pomaStd: { name: 'Poma pylon', cost: 1, hMult: 1, desc: 'A round mast with a ladder between the ropes. On each rope a bracket carries two big spoked wheels on a rocker: the lower one carries the rope, the upper one presses it down. The return rope runs higher than the uphill rope. Platforms and rope catchers at the head.' },
   pomaDip: { name: 'Terrain pylon (uphill rope only)', cost: 0.7, hMult: 1, perPylon: true, desc: 'A shorter pylon that only holds the uphill rope down where the slope changes, so it follows the ground and the poles needn\'t reach so far. The return rope spans straight over it.' },
   pomaDual: { name: 'Dual Poma pylon', cost: 1, hMult: 1, desc: 'After a photo: one round mast with a ladder, stepping in two thirds of the way up, under a long box beam on two Y struts. Over each uphill rope (either side of the mast) two big wheels on a rocker; over each return rope at the beam ends one big wheel carrying it.' },
-  y: { name: 'Y-pylon (two heads, one base)', cost: 1.8, hMult: 1, perPylon: true, desc: 'Two standard pylons branching from one foundation along the line, each with its own head: for big bends.' },
+  y: { name: 'Y-pylon (two heads, one base)', cost: 1.8, hMult: 1, perPylon: true, desc: 'One trunk that parts into two arms along the line, each with its own head and wheels: for big bends.' },
 };
 
 // Real-world-ish specs. speed in m/s, interval = seconds between carriers, seats per carrier.
@@ -329,7 +329,7 @@ const BENDS = {
 // grading can even a drag lift's track out while its average slope is below this part of what the lift may climb
 const EVEN = 0.97;
 const AUTO_LEAN = 20;                      // the most an automatic pylon leans (degrees)
-const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4;
+const MAX_LEAN = 30, MAX_LINK_GAP = 45, MAX_LINKED = 4, Y_SPLAY = 22;
 const SHEAVE_MODES = { auto: 'Automatic', support: 'Bottom (support)', hold: 'Top (hold-down)', both: 'Top and bottom' };
 const SADDLE_MODES = { auto: 'Automatic (hold-down near the stations)', support: 'Saddles only', both: 'Saddles + haul rope hold-down' };
 const LIFT_COLORS = [0xc0392b, 0xe67e22, 0xffc81e, 0x2e9e5b, 0x3d6fb6, 0x5b2d82, 0xf0f0f0, 0x9aa3ad, 0x2b2f35];
@@ -605,8 +605,8 @@ const Lifts = {
           const lean = twin ? 0 : clamp(t.lean || 0, -MAX_LEAN * 1.5, MAX_LEAN * 1.5), shift = t.h * Math.tan(lean * Math.PI / 180);
           const sa = clamp(t.s + shift - sp2, 1, hl - 1), sb = clamp(t.s + shift + sp2, 1, hl - 1);
           if ((wa || wb) && !free(t.s + shift, sp2)) continue;
-          prof.push({ s: sa, foot: twin ? sa : t.s, y, type: t.type, ypair: 'a', link: true, wheels: t.wheels, mode: t.mode, src: t, lean, yShift: shift, yH: t.h });
-          prof.push({ s: sb, foot: twin ? sb : t.s, y, type: t.type, ypair: 'b', link: !!t.link, src: t, yShift: shift, yH: t.h });
+          prof.push({ s: sa, foot: twin ? sa : t.s, y, type: t.type, ypair: 'a', link: true, wheels: t.wheels, mode: t.mode, src: t, lean });
+          prof.push({ s: sb, foot: twin ? sb : t.s, y, type: t.type, ypair: 'b', link: !!t.link, src: t });
           continue;
         }
         const lean = clamp(t.lean || 0, -MAX_LEAN * 1.5, MAX_LEAN * 1.5), head = clamp(t.s + t.h * Math.tan(lean * Math.PI / 180), 1, hl - 1);
@@ -973,11 +973,16 @@ const Lifts = {
         };
         // reach out past the outer pylons as far as the bend needs, but stay clear of the neighbours
         const room = Math.max(sp, Math.min(sA - from.s, to.s - sB) - 6);
+        // A Y-pylon's two heads each have wheels of their own, as many before as behind them (own: how many, at most what fits between the heads), unless a station
+        // stands too near or the bend needs more
+        const D = sB - sA, pair = j === i + 1 && first.type === 'y' && last.src === first.src, fits = 2 * Math.max(1, Math.floor(D / (2 * sp)));
+        const own = first.wheels ? clamp(2 * Math.round(first.wheels / 4), 2, fits) : fits, step = own === fits ? D / own : sp;
+        const front = Math.min(sA - from.s - (i > 1 ? 6 : 19), to.s - sB - (j < pr.length - 2 ? 6 : 19)), least = pair ? Math.min(((own - 1) * step) / 2, Math.max(2 * sp, front)) : 2 * sp;
         let f = fit(Math.min(2 * sp, room));
         for (let it = 0; it < 2; it++) {
           const dg = Math.abs(Math.atan(f.m0) - Math.atan(f.m1)) * 180 / Math.PI;
           const need = (Math.ceil(dg / (MAX_BEND * 0.8)) - 1) * sp;          // keeps every wheel well inside the limit
-          f = fit(Math.min(room, clamp((need - (sB - sA)) / 2, 2 * sp, 7 * sp)));
+          f = fit(Math.min(room, pair && first.wheels ? least : clamp((need - D) / 2, least, Math.max(least, 7 * sp))));
         }
         a1 = Math.atan(f.m0); a2 = Math.atan(f.m1);
         bend = a1 - a2; deg = Math.abs(bend) * 180 / Math.PI; press = bend >= 0;
@@ -986,14 +991,18 @@ const Lifts = {
         const Lt = f.L, k = (f.m1 - f.m0) / Lt, S0 = s0, m = f.m0, Y0 = f.Y0;
         yAt = (s) => Y0 + m * (s - S0) + (k / 2) * (s - S0) * (s - S0);
         slopeAt = (s) => m + k * (s - S0);
-        const nMax = Math.floor(Lt / sp) + 1;
-        n = Math.max(2, Math.min(nMax, first.wheels || nMax));
-        for (let w = 0; w < n; w++) wheelS.push(s0 + (Lt * w) / (n - 1));
+        if (pair && Math.abs(Lt - D - (own - 1) * step) < 0.01) {
+          n = 2 * own; for (const c of [sA, sB]) for (let w = 0; w < own; w++) wheelS.push(c + (w - (own - 1) / 2) * step);
+        } else {
+          let nMax = Math.floor(Lt / sp) + 1; if (pair) nMax = Math.max(4, nMax - (nMax % 4));
+          n = Math.max(2, Math.min(nMax, first.wheels || nMax));
+          for (let w = 0; w < n; w++) wheelS.push(s0 + (Lt * w) / (n - 1));
+        }
         for (let m = i; m <= j; m++) pr[m].y = yAt(pr[m].s);
         perWheel = deg / n;
       }
       out.push({ i, j, s0, s1, Lt: s1 - s0, s: (s0 + s1) / 2, y: yAt((s0 + s1) / 2), yAt, slopeAt, wheelS, a1, a2, bend, deg,
-                 perWheel, press, mode, n, r, sp, auto: !first.wheels, linked: j > i, load: (next.s - prev.s) / 2 });
+                 perWheel, press, mode, n, r, sp, auto: !first.wheels, linked: j > i, load: (next.s - prev.s) / 2, heads: first.type === 'twin' && first.ypair ? null : pr.slice(i, j + 1).map((p) => p.s) });      // (a twin-leg pylon's wheels all stand on its one platform)
       i = j + 1;
     }
     return out;
@@ -2289,9 +2298,9 @@ const Lifts = {
     const rail = -1;                                                               // railing on the side away from the wheels
     const yAt = (s) => t.yAt(s) - drop;
     t.walk = { x, yAt };
-    const s0 = t.s0 - 2, s1 = t.s1 + 2, n = Math.max(2, Math.ceil((s1 - s0) / 2.5));
-    for (const sgn of [1, -1]) {
-      const X = sgn * x;
+    const sets = this._sets(t), W = t.wheelS, mid = (k) => (sets[k] && sets[k + 1] ? (W[sets[k].b] + W[sets[k + 1].a]) / 2 : Infinity);      // one for each head's wheels
+    for (const sgn of [1, -1]) sets.forEach((q, i) => {
+      const s0 = Math.max(W[q.a] - 2, i ? mid(i - 1) + 0.3 : -Infinity), s1 = Math.min(W[q.b] + 2, mid(i) - 0.3), n = Math.max(2, Math.ceil((s1 - s0) / 2.5)), X = sgn * x;
       let prev = null, prevPost = null;
       for (let k = 0; k <= n; k++) {
         const s = s0 + ((s1 - s0) * k) / n, y = yAt(s), pt = [X, y, s];
@@ -2304,11 +2313,25 @@ const Lifts = {
         }
         prev = pt; prevPost = post;
       }
-    }
+    });
   },
 
+  // The wheels of a train by the pylon head that carries them, from wheel a to wheel b: linked pylons have a balancer each, for the pairs nearest to it
+  _sets(t) {
+    const W = t.wheelS, sets = (t.heads || [t.s]).map((s) => ({ s, a: Infinity, b: -1 }));
+    for (let w = 0; w < W.length; w += 2) {
+      const e = Math.min(w + 1, W.length - 1), m = (W[w] + W[e]) / 2, q = sets.reduce((p, x) => (Math.abs(x.s - m) < Math.abs(p.s - m) - 1e-6 ? x : p));
+      q.a = Math.min(q.a, w); q.b = Math.max(q.b, e);
+    }
+    return sets.filter((q) => q.b >= 0);
+  },
+  // the balancer beam (its bogies' pivots) that the head at s carries
+  _balOf(t, set, s) {
+    const B = t.bal[set], q = B.length > 1 && this._sets(t).find((x) => Math.abs(x.s - s) < 0.01);
+    return q ? B.slice(q.a >> 1, (q.b >> 1) + 1) : B;
+  },
   _battery(parts, FL, l, t) {
-    const T = l.T, surface = T.kind === 'surface';
+    const T = l.T, surface = T.kind === 'surface', own = this._sets(t), of = (w) => own.findIndex((q) => w >= q.a && w <= q.b);
     if (T.saddles) { this._saddles3s(parts, FL, T, t); return; }
     const sets = t.mode === 'both' ? ['support', 'hold'] : [t.mode];
     t.bal = {};
@@ -2356,15 +2379,16 @@ const Lifts = {
         // On chairlifts and gondolas each pair of wheels is a bogie rocking on its pin in the balancer: a
         // grip rolling over one wheel loads it more than its partner, so the bogie tips (Lifts.rockTrains)
         const rock = !surface && this._bogies, bogies = [];
-        // and the whole train, with its balancer beam, rocks on the hanger under the crossarm: the end a
-        // grip is on goes down. (A linked battery hangs from several pylons, a funitel's from a girder:
+        // and each head's wheels, with their balancer beam, rock on the hanger under the crossarm: the end a
+        // grip is on goes down. (A twin-leg pylon's stand on its platform, a funitel's hang from a girder:
         // those stay put, only their bogies rock.)
-        const tr = rock && t.i === t.j && T.model !== 'funitel'
-          ? (() => { const [pz, py] = this._balAt(bal, t.s); return { side: x < 0 ? 0 : 1, c: t.s, half: Math.max(1, (t.s1 - t.s0) / 2), pz, py, phi: 0, W: new THREE.Matrix4(), struts: [] }; })()
-          : null;
-        if (tr) this._trains.push(tr);
+        const trs = rock && t.heads && T.model !== 'funitel' ? own.map((q) => {
+          const [pz, py] = this._balAt(bal.slice(q.a >> 1, (q.b >> 1) + 1), q.s), s0 = t.wheelS[q.a], s1 = t.wheelS[q.b];
+          return { side: x < 0 ? 0 : 1, c: (s0 + s1) / 2, half: Math.max(1, (s1 - s0) / 2), pz, py, phi: 0, W: new THREE.Matrix4(), struts: [] };
+        }) : [];
+        if (rock) this._trains.push(...trs);
         if (rock) for (let w = 0; w + 1 < centres.length; w += 2) {
-          const b = { side: x < 0 ? 0 : 1, x, sa: t.wheelS[w], sb: t.wheelS[w + 1], pz: bal[w >> 1][0], py: bal[w >> 1][1], train: tr,
+          const b = { side: x < 0 ? 0 : 1, x, sa: t.wheelS[w], sb: t.wheelS[w + 1], pz: bal[w >> 1][0], py: bal[w >> 1][1], train: trs[of(w)] || null,
                       ca: centres[w], cb: centres[w + 1], theta: 0, dA: 0, dB: 0, W: new THREE.Matrix4(), Wc: new THREE.Matrix4(), struts: [] };
           bogies.push(b); this._bogies.push(b);
         }
@@ -2384,9 +2408,9 @@ const Lifts = {
           const p1 = [bx, mids[q][1], mids[q][0]], p2 = [bx, y, z];
           if (rock && bogies[q]) this._bogieStrut(bogies[q], FL, p1, p2, 0.35); else this._strut(parts, 'steel', FL, p1, p2, 0.35);
         });
-        for (let q = 0; q + 1 < bal.length; q++) {                                             // the balancer beam
-          const p1 = [bx, bal[q][1], bal[q][0]], p2 = [bx, bal[q + 1][1], bal[q + 1][0]];
-          if (tr) this._bogieStrut(tr, FL, p1, p2, 0.55); else this._strut(parts, 'steel', FL, p1, p2, 0.55);
+        for (let q = 0; q + 1 < bal.length; q++) {                                             // each head's balancer beam
+          const p1 = [bx, bal[q][1], bal[q][0]], p2 = [bx, bal[q + 1][1], bal[q + 1][0]], k = of(2 * q); if (of(2 * q + 2) !== k) continue;
+          if (trs[k]) this._bogieStrut(trs[k], FL, p1, p2, 0.55); else this._strut(parts, 'steel', FL, p1, p2, 0.55);
         }
       });
     }
@@ -2528,6 +2552,13 @@ const Lifts = {
     }
   },
 
+  // Where a Y-pylon parts, as a share of the way from its foot (L) to the middle between its heads (D apart): so low that its arms spread by Y_SPLAY each way
+  yFork(L, D) { return clamp(1 - D / 2 / Math.tan((Y_SPLAY * Math.PI) / 180) / L, Math.max(0.2, Math.min(0.5, 4.5 / L)), 0.75); },
+  // The middle of its crossarm at head q. Its heads stand square to the rope, which rises by th there (a 3S's stay upright under their saddles)
+  _yHead(T, P, t, q) {
+    const th = T.saddles ? 0 : Math.atan(t.slopeAt(q.s)), k = this._armY(P, P.prof.indexOf(q), t) - q.y;
+    return { th, s: q.s - Math.sin(th) * k, y: q.y + Math.cos(th) * k };
+  },
   // crossarm height (absolute) for profile point i
   _armY(P, i, t) {
     const p = P.prof[i];
@@ -2543,7 +2574,7 @@ const Lifts = {
     const x = a.x + P.ux * foot, z = a.z + P.uz * foot;
     const style = this.pylonType(l, p), surface = T.kind === 'surface';
     const ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), reach = T.gauge + ext + 1.2;
-    const armAbs = this._armY(P, i, t), H = armAbs - gy, dz = p.s - foot;
+    const armAbs = this._armY(P, i, t), H = armAbs - gy, dz = p.s - foot, C = p.type === 'y' && p.ypair ? this._yHead(T, P, t, p) : { th: 0, s: p.s, y: armAbs };      // C: the crossarm's middle
     // foot frame; a leaning pylon is rotated rigidly about its foot (not sheared), so it keeps its
     // shape: its axis has length HL and tilts by atan(dz / H), which puts its top right under the head
     const F = new THREE.Matrix4().makeRotationY(rotY).premultiply(new THREE.Matrix4().makeTranslation(x, gy, z));
@@ -2562,7 +2593,7 @@ const Lifts = {
     // hangers from the arm to the balancer of each set, on every rope
     for (const set of t.mode === 'both' ? ['support', 'hold'] : [t.mode]) {
       // hung at the middle of its balancer beam, right under the head, so the bogies sit evenly either side
-      const bal = this._balAt(t.bal[set], p.s);
+      const bal = this._balAt(this._balOf(t, set, p.s), set === 'hold' && t.mode === 'both' ? 2 * p.s - C.s : C.s);
       for (const sgn of [1, -1]) for (const [k, o] of (T.ropes || [0]).entries()) {
         const out = sgn * this._frameSide(T, o), bx = sgn * (T.gauge + o) + out * 0.55, dy = this.ropeDY(T, k);
         if (this.isSaddle(T, k)) {                       // saddle girder on posts from the crossarm
@@ -2576,10 +2607,10 @@ const Lifts = {
           continue;                                      // (a funitel tower hangs each train from a girder)
         }
         if (set === 'hold' && t.mode === 'both') {                    // top set of a "both" train: yoke over the rope
-          this._strut(parts, 'steel', FL, [bx, armAbs, p.s], [bx + out, armAbs, p.s], 0.6);
-          this._strut(parts, 'steel', FL, [bx + out, armAbs, p.s], [bx + out, bal[1], bal[0]], 0.5);
+          this._strut(parts, 'steel', FL, [bx, C.y, C.s], [bx + out, C.y, C.s], 0.6);
+          this._strut(parts, 'steel', FL, [bx + out, C.y, C.s], [bx + out, bal[1], bal[0]], 0.5);
           this._strut(parts, 'steel', FL, [bx + out, bal[1], bal[0]], [bx, bal[1], bal[0]], 0.5);
-        } else this._strut(parts, 'steel', FL, [bx, armAbs, p.s], [bx, bal[1], bal[0]], 0.6);
+        } else this._strut(parts, 'steel', FL, [bx, C.y, C.s], [bx, bal[1], bal[0]], 0.6);
       }
     }
     const ropeTop = p.y - gy;                                       // rope height above this pylon's foot
@@ -2609,7 +2640,7 @@ const Lifts = {
         this._box(parts, 'accent', M, 0.6, 0.45, 0.6, 0, yM + 0.4, 0);                                   // obstruction light
         return;
       }
-      const clear = t.mode === 'hold' ? Hh + 1.5 : (t.mode === 'both' ? ropeUp + 2 * t.r : ropeUp) + 2.4 + (p.ypair ? 1.5 * Math.abs(t.slopeAt(p.s)) : 0);
+      const clear = t.mode === 'hold' ? Hh + 1.5 : (t.mode === 'both' ? ropeUp + 2 * t.r : ropeUp) + 2.4;
       const yT = Math.max(yA + xr * 0.75, clear), xT = xr + 0.7;
       this._box(parts, key, M, xT * 2, 0.75, 0.75, 0, yT, 0);                                  // top beam over the ropes
       for (const sx of [-1, 1]) {
@@ -2660,25 +2691,26 @@ const Lifts = {
       }
       if (p.ypair === 'a') this._twinHead(parts, FL, l, t, reach);
     } else if (p.ypair) {
-      // Y-pylon: one foundation and trunk, two standard pylon branches splayed along the line, each with a head
-      // the fork height comes from the pylon's own height, so both branches start from the same fork
-      const yh = p.yH || H, hf = Math.max(3, Math.min(yh * 0.3, 14)), rb = 1.5 + yh * 0.018;
-      // a leaning Y: the trunk is rotated about the foot, so the fork sits off the foot along the line
-      const fz = p.yShift && p.yH ? (p.yShift * hf) / p.yH : 0, Lt = Math.hypot(hf, fz);
-      const FT = F.clone().multiply(new THREE.Matrix4().makeRotationX(Math.atan2(fz, hf)));
+      // Y-pylon, after Poma's at Yeosu and Leitner's: the top piece of the trunk parts into two arms along the line, almost as thick as the trunk, bolted on
+      // with flanges, each with a ladder and a standard head of its own that stands square to the rope. The trunk points at the middle between the heads.
+      const O = this._yHead(T, P, t, P.prof.find((q) => q !== p && q.src === p.src)), zc = (C.s + O.s) / 2 - foot, yc = (C.y + O.y) / 2 - gy, L = Math.hypot(zc, yc), tip = Math.atan2(zc, yc);
+      const f = L * this.yFork(L, Math.hypot(C.s - O.s, C.y - O.y)), kz = (zc * f) / L, ky = (yc * f) / L, to = (q) => Math.atan2(q.s - foot - kz, q.y - gy - ky), room = T.gauge - this.carrierExtent(T).hw - 0.4, r0 = Math.min(1.15, room), r1 = r0 - 0.25;      // room: beside the cabins
+      const FT = F.clone().multiply(new THREE.Matrix4().makeRotationX(tip)), La = Math.hypot(C.s - foot - kz, C.y - gy - ky), e = r0 / Math.sin(Math.max(0.2, Math.abs(to(C) - to(O)) / 2));      // e: how far up the arms come apart
       if (p.ypair === 'a') {
-        const y0 = this._footing(parts, FT, Math.min(7, 2 * (T.gauge - this.carrierExtent(T).hw - 0.4)), 7, 0, 0, 0, 1.0);                                // foundation, square to the trunk
-        this._cyl(parts, 'galv', FT, rb + 0.6, rb + 0.6, 0.5, 0, y0 - 0.1, 0, 20);
-        this._cyl(parts, 'galv', FT, rb * 0.92, rb, Lt - y0 - 0.4, 0, y0 + 0.4, 0, 20);         // trunk
-        this._box(parts, 'galv', FT, rb * 2.2, 1.4, rb * 2.4, 0, Lt, 0);                         // fork node
-        ladder(FT, rb, 1.5, Lt - 0.6);
+        const rb = 1.35 + L * 0.012, y0 = this._footing(parts, FT, Math.min(5.4, 2 * room), 5.4, 0, 0, 0, 1.0);    // foundation, square to the trunk
+        this._cyl(parts, 'galv', FT, rb + 0.5, rb + 0.5, 0.5, 0, y0 - 0.1, 0, 20);
+        this._cyl(parts, 'galv', FT, 1.3, rb, f - y0 - 0.4, 0, y0 + 0.4, 0, 20);
+        joints(FT, 'galv', rb, 1.3, y0 + 0.4, f);
+        ladder(FT, rb, 1.5, f);
+        const w = (a, d) => new THREE.Vector2(Math.sin(a) * d, f + Math.cos(a) * d), g = new THREE.ExtrudeGeometry(new THREE.Shape([w(0, 0), w(to(O) - tip, e + 1), w(to(C) - tip, e + 1)]), { depth: 0.2, bevelEnabled: false });
+        g.translate(0, 0, -0.1); g.rotateY(-Math.PI / 2); parts.add('galv', g, FT);                 // the web in the fork
       }
-      // each branch is a straight pylon rotated about the fork towards its head
-      const hb = Math.max(1, H - hf), db = dz - fz, Lb = Math.hypot(hb, db);
-      const FB = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, hf, fz)).multiply(new THREE.Matrix4().makeRotationX(Math.atan2(db, hb)));
-      this._cyl(parts, 'galv', FB, 0.85, 1.1, Lb - 0.4, 0, 0, 0, 18);                            // branch tube
-      // the head stands upright on its branch (leaning with it, its gantry would reach into a steep rope)
-      head(F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, dz)), H);
+      const FB = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, ky, kz)).multiply(new THREE.Matrix4().makeRotationX(to(C)));
+      this._cyl(parts, 'galv', FB, r1, r0, La + 0.9, 0, -0.4, 0, 18);
+      for (const y of [e + 1, e + 1.2]) this._cyl(parts, 'galv', FB, r0 + 0.2, r0 + 0.2, 0.16, 0, y, 0, 20);
+      joints(FB, 'galv', r0, r1, e + 1.4, La - 1);
+      ladder(FB, r0, p.ypair === 'a' ? e + 1.6 : 0.3, La - 1.2);
+      head(F.clone().multiply(new THREE.Matrix4().makeTranslation(0, C.y - gy, C.s - foot)).multiply(new THREE.Matrix4().makeRotationX(-C.th)).multiply(new THREE.Matrix4().makeTranslation(0, -H, 0)), H);
     } else if (style === 'mgd') {
       const rb = 1.25 + H * 0.018, rt = 0.85;
       const y0 = this._footing(parts, FS, 5, 5, 0, 0, 0, 1.0);                                 // foundation, square to the tube
@@ -2695,9 +2727,9 @@ const Lifts = {
       for (const sgn of surface ? [-1] : [1, -1]) {
         const w = t.walk;
         if (!w) continue;
-        const wy = w.yAt(p.s), wx = sgn * w.x;
-        this._strut(parts, 'galv', FL, [wx, armAbs - 0.4, p.s], [wx, wy - 0.1, p.s], 0.3);            // hanger from the crossarm
-        this._strut(parts, 'galv', FL, [sgn * (w.x * 0.45), armAbs - 0.4, p.s], [wx, wy - 0.1, p.s], 0.2);
+        const wy = w.yAt(C.s), wx = sgn * w.x;
+        this._strut(parts, 'galv', FL, [wx, C.y + 0.1, C.s], [wx, wy - 0.1, C.s], 0.3);            // hanger from the crossarm (from inside its end: the cabins pass under it)
+        this._strut(parts, 'galv', FL, [sgn * (w.x * 0.45), C.y - 0.4, C.s], [wx, wy - 0.1, C.s], 0.2);
       }
     }
     if (p.ypair || style === 'mgd') {

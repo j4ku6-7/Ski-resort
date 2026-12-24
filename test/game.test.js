@@ -390,6 +390,25 @@ test('hangers and cabins pass every pylon without touching it', () => {
   assert.deepEqual([...hits], []);
 });
 
+test('each head of a Y-pylon stands square to the rope and has its own wheels, which rock alone', () => {
+  const save = sample().save; save.lifts = []; save.runs = []; boot(save); Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base); let plan = null;
+  for (let a = 0; !plan && a < 6.28; a += 0.2) { const x = n.x + Math.cos(a) * 1100, z = n.z + Math.sin(a) * 1100, p = Terrain.inside(x, z) && Net.liftPlan('gondola', { x: n.x, z: n.z, node: n }, { x, z }); if (p && p.ok && p.vert > 100) plan = p; }
+  const l = Net.buildLift(plan), s = l.profileP.hl / 2, train = () => l.profileP.trains.find((t) => t.heads && t.heads.length > 1);
+  for (const [spread, lean, wheels] of [[16, 0], [16, -14], [8, 0], [30, 10], [16, 0, 8]]) {
+    Net.setTowers(l, [{ s: s / 2, h: 20 }, { s, h: 40, type: 'y', spread, lean, wheels }, { s: s * 1.5, h: 20 }]);
+    const t = train(), P = l.profileP, sets = Lifts._sets(t), W = t.wheelS, name = `${spread} m, ${lean} degrees`; assert.equal(t.n, wheels || W.length, name); assert.ok(t.perWheel < 4.5, name);
+    assert.deepEqual(sets.map((q) => q.b - q.a + 1), [t.n / 2, t.n / 2], name); for (const q of sets) assert.ok(Math.abs((W[q.a] + W[q.b]) / 2 - q.s) < 0.1, `${name}: its wheels stand ${W[q.a]} to ${W[q.b]}, the head at ${q.s}`);
+    assert.ok(W.every((w, i) => !i || w - W[i - 1] > 1.6), `${name}: wheels overlap`);
+    for (const q of P.prof.filter((p) => p.ypair)) { const C = Lifts._yHead(l.T, P, t, q), z = q.s - C.s, y = q.y - C.y; assert.ok(Math.abs(z + y * t.slopeAt(q.s)) < 0.01 && Math.hypot(z, y) > 2, name); }
+    // a cabin on the lowest wheel tips the lower head's wheels and leaves the upper head's level
+    Lifts.rockTrains(l, [[W[0]], []]); const [a, b] = l.rockers.filter((r) => !r.side && r.c > t.s0 && r.c < t.s1); assert.ok(a.phi !== 0 && b.phi === 0, name);
+  }
+  // linked pylons: every pair of wheels hangs from the nearer one
+  Net.setTowers(l, [{ s: s / 2, h: 20 }, { s, h: 40, link: true }, { s: s + 30, h: 40 }, { s: s * 1.5, h: 20 }]);
+  const t = train(), [a, b] = Lifts._sets(t); assert.ok(a.a === 0 && b.a === a.b + 1 && b.b === t.n - 1 && t.wheelS[a.b] < s + 17 && t.wheelS[b.a] > s + 13);
+});
+
 test('T-bar hangers go round the wheel of every station type without touching its steel', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save); Game.money = 1e9;

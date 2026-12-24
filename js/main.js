@@ -2628,10 +2628,9 @@ const App = {
         ctx.moveTo(sx(inf.heads[0].s) - 6, sy(inf.heads[0].y)); ctx.lineTo(sx(inf.heads[1].s) + 6, sy(inf.heads[1].y));
       }
       else if (style === 'y' && inf && inf.heads.length > 1) {
-        const fy = g + Math.max(3, Math.min((topY - g) * 0.3, 14));
-        const shift = (inf.heads[0].s + inf.heads[1].s) / 2 - t.s, FX = sx(t.s + (shift * (fy - g)) / Math.max(1, t.h));
-        ctx.moveTo(X, sy(g)); ctx.lineTo(FX, sy(fy));
-        for (const h of inf.heads) { ctx.moveTo(FX, sy(fy)); ctx.lineTo(sx(h.s), sy(h.y)); }
+        const [A, B] = inf.heads, mz = (A.s + B.s) / 2 - t.s, my = (A.y + B.y) / 2 - g, k = Lifts.yFork(Math.hypot(mz, my), Math.hypot(B.s - A.s, B.y - A.y)), FX = sx(t.s + mz * k), FY = sy(g + my * k);
+        ctx.moveTo(X, sy(g)); ctx.lineTo(FX, FY);
+        for (const h of inf.heads) { ctx.moveTo(FX, FY); ctx.lineTo(sx(h.s), sy(h.y)); }
       }
       else { ctx.moveTo(X, sy(g)); ctx.lineTo(XH, sy(topY)); }
       ctx.stroke();
@@ -2644,7 +2643,7 @@ const App = {
         const top = sy(topY), wr = Math.min(4, Math.max(2, (sx(tr.sp) - sx(0)) * 0.45));
         if (tr.linked) {
           ctx.strokeStyle = '#0aa8d6'; ctx.lineWidth = 2; ctx.beginPath();
-          ctx.moveTo(sx(tr.s0), sy(tr.yAt(tr.s0)) + wr * 2.6); ctx.lineTo(sx(tr.s1), sy(tr.yAt(tr.s1)) + wr * 2.6); ctx.stroke();
+          for (const q of Lifts._sets(tr)) for (const w of [q.a, q.b]) ctx[w === q.a ? 'moveTo' : 'lineTo'](sx(tr.wheelS[w]), sy(tr.yAt(tr.wheelS[w])) + wr * 2.6); ctx.stroke();
         }
         for (const set of tr.mode === 'both' ? ['support', 'hold'] : [tr.mode]) {
           for (const ws of tr.wheelS) {
