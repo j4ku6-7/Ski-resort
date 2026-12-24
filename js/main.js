@@ -1479,7 +1479,7 @@ const App = {
   bindAvaPanel() {
     $('#ava-stat').onclick = () => this.setTool(this.tool === 'avalanche' ? 'select' : 'avalanche');
     $('#ava-panel').onclick = (e) => {
-      const b = e.target.closest('[data-slope], [data-guard], [data-off], [data-team], [data-auto], [data-at], [data-fire], [data-first], [data-open], [data-dig], [data-see]'), d = b && b.dataset, A = Avalanche, s = this.slope;
+      const b = e.target.closest('[data-slope], [data-guard], [data-off], [data-clear], [data-team], [data-auto], [data-at], [data-fire], [data-first], [data-open], [data-dig], [data-see]'), d = b && b.dataset, A = Avalanche, s = this.slope;
       if (!b) return;
       const after = () => { this.refreshAvaPanel(); this.updateHud(); this.updateHover(); Save.write(); };
       if (d.team) { Game.patrol = clamp(Game.patrol + +d.team, 1, 9); A.today(); }
@@ -1491,6 +1491,10 @@ const App = {
       else if (d.first) { const k = Game.first.indexOf(s.id); if (k < 0) Game.first.push(s.id); else Game.first.splice(k, 1); A.today(); }
       else if (d.open && Game.unshut.has(s.id)) { Game.unshut.delete(s.id); A.today(); }
       else if (d.open) return e.preventDefault(), UI.ask(`Open what lies ${s.name.replace('above', 'below the slope above')}?`, `<p>The chance that this slope comes down by itself today is ${this.chance(s)}. Whoever is in its way then gets buried. Digging one guest out costs ${money(RESCUE)}, and your reputation suffers badly.</p>`, 'Open it', () => { Game.unshut.add(s.id); A.today(); after(); });
+      else if (d.clear) {
+        const back = Game.guards.reduce((a, g) => a + g.cost / 2, 0);
+        return UI.ask('Remove all protection?', `<p>All exploders, nets and fences in this resort go.${Game.guards.some((g) => g.free) ? ' What was free goes back to your free pieces, to place where you want.' : ''}${back ? ` You get ${money(back)} back, half of what you paid.` : ''}</p><p>Until you put up new ones, only the patrol makes the slopes safe. After snowfall what lies below stays closed until they are done.</p>`, 'Remove all', () => { A.remove(...Game.guards); after(); });
+      }
       else if (d.slope === 'back') this.slope = this.guard = null;
       else if (d.slope) {
         const x = A.slopes().find((y) => y.id === +d.slope), q = x && x.squares[0].way;
@@ -1597,6 +1601,7 @@ const App = {
     const rank = (x) => -10 * A.danger(x) - (A.state(x) === 'open');
     const free = Object.entries(Game.free).filter((x) => x[1] > 0).map(([k, n]) => `${n} × ${GUARDS[k].name}`).join(', ');
     put('#av-slopes', (free ? `<p class="small"><b>Free to place:</b> ${free}. Choose a slope for them.</p>` : '') +
+      (Game.guards.length ? `<button class="ghost-btn" data-clear="1">Remove all exploders, nets and fences (${Game.guards.length})</button>` : '') +
       ([...all].sort((a, b) => rank(a) - rank(b)).map((x) => { const [c, text] = now(x); return `<div class="row"><button class="see" data-slope="${x.id}">${UI.chip(A.danger(x))} ${x.name[0].toUpperCase() + x.name.slice(1)}<br><span class="dim small"><span style="color:${LOOK[A.state(x)][0]}">●</span> ${LOOK[A.state(x)][1]} · <span class="${c}">${text}</span></span></button></div>`; }).join('') || '<p class="dim small">None: no steep open slope lies above what you have built.</p>'));
   },
   // ---------- the morning ----------

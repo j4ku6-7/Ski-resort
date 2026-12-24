@@ -444,7 +444,11 @@ const Avalanche = {
     this.fit(); this.today();
     return true;
   },
-  remove(g) { Game.money += g.cost * 0.5; if (g.free) Game.free[g.type] = (Game.free[g.type] || 0) + g.free; Game.guards.splice(Game.guards.indexOf(g), 1); this.fit(); this.today(); },
+  // half the price comes back, and what was free can be placed again
+  remove(...gone) {
+    for (const g of gone) { Game.money += g.cost * 0.5; if (g.free) Game.free[g.type] = (Game.free[g.type] || 0) + g.free; }
+    Game.guards = Game.guards.filter((g) => !gone.includes(g)); this.fit(); this.today();
+  },
   // Older saves: their slopes were safe, or slid by simpler rules. So the exploders that takes are free, and nets where even a small slide would break something:
   // how many of each, for the player to place. (They are put up for a moment to count them.)
   gift() {

@@ -1354,6 +1354,16 @@ test('an avalanche sets off the slope below it, a big one also slopes further aw
   } finally { Math.random = real; Terrain.H.set(keep); Terrain.version++; }
 });
 
+test('all avalanche protection can be taken away at once, and what was free is placed again', () => {
+  boot(sample().save);
+  const { Avalanche } = vm.runInThisContext('({ Avalanche })'), slopes = () => Avalanche.slopes();
+  Game.money = 1e9; Game.free = { tower: 2 }; for (const s of slopes().slice(0, 4)) Avalanche.build(Avalanche.plan(s, 'tower'), 'tower');
+  const paid = Game.guards.reduce((a, g) => a + g.cost, 0), had = Game.money; assert.ok(Game.guards.length > 2 && paid > 0);
+  Avalanche.remove(...Game.guards);
+  assert.equal(Game.guards.length, 0); assert.equal(Game.free.tower, 2); assert.ok(Math.abs(Game.money - had - paid / 2) < 1);
+  assert.ok(slopes().every((s) => !s.guards.length && Avalanche.state(s) === 'open'));
+  const cash = Game.money; Avalanche.build(Avalanche.pick([slopes()[0].top], 'tower'), 'tower'); assert.equal(Game.money, cash); assert.equal(Game.free.tower, 1);
+});
 test('a night of heavy snow brings slides down by themselves, and exploders and protection survive a reload', () => {
   boot(sample().save);
   const { Avalanche, Groom, DAY_START, DAY_END } = vm.runInThisContext('({ Avalanche, Groom, DAY_START, DAY_END })'), real = Math.random;
