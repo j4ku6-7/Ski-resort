@@ -76,6 +76,7 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 #hintbar #undo-run { background: rgba(255,255,255,.85); }
 #hintbar #drop-bend { background: #ff8a8a; }
 #more { display: none; }
+#ver { color: #66727f; font-size: 12px; }
 .tb-row #update { background: #1a8f4c; color: #fff; font-weight: 700; }
 .dim { opacity: .65; }
 .neg { color: #d6332f; }

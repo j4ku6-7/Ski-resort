@@ -3410,5 +3410,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 addEventListener('DOMContentLoaded', () => {
   App.init();
   const q = new URLSearchParams(location.search), key = q.get('new') || q.get('go');      // right into a new game, or on with the save
-  if (window.SKI_MAPS[key]) { history.replaceState(null, '', location.pathname); App.start(key, q.get('new') ? null : Save.read(key)); if (q.has('renewed')) UI.toast(`The game is up to date: v${$('#version').textContent.slice(1)}.`); }
+  if (window.SKI_MAPS[key]) { history.replaceState(null, '', location.pathname); App.start(key, q.get('new') ? null : Save.read(key)); if (q.has('renewed')) UI.toast(`Updated to version ${$('#ver').textContent.slice(1)}.`); }
 });
