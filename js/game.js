@@ -1019,7 +1019,7 @@ const Net = {
     return { ...plan, lift: head, reset, shut, lost };
   },
 
-  // ---------- halfway exits of drag lifts ----------
+  // ---------- middle drop-offs (halfway exits) of drag lifts ----------
   // One at the place of its track nearest to (x, z), on that side of it. A piste or station close by is joined with a short path.
   exitPlan(l, x, z, except = null) {
     const E = Lifts.EXIT, T = l.T, near = 45, out = { ok: false, x, z, cost: 0 }; let q = null, best = Infinity, s = 0, side = 1;
@@ -1028,7 +1028,7 @@ const Net = {
       if (d < best) { best = d; q = y; s = t; side = p.off < 0 ? -1 : 1; }
     }
     s = Lifts.exitSpot(q, s);
-    if (s == null) return { ...out, msg: `No room for an exit here: it takes ${Math.round(18.5 * T.speed)} m between two pylons, ${E.clear} m from the stations` };
+    if (s == null) return { ...out, msg: `No room for a drop-off here: it takes ${Math.round(18.5 * T.speed)} m between two pylons, ${E.clear} m from the stations` };
     const off = side * (T.gauge + (T.dual ? T.ropes[1] : 0) + E.out), { ux, uz, px, pz } = q.dir, p = { x: q.a.x + ux * s + px * off, z: q.a.z + uz * s + pz * off };
     const rise = (Terrain.height(p.x, p.z) - Terrain.height(p.x - px * side * E.out, p.z - pz * side * E.out)) / E.out;       // from the track to the exit
     Object.assign(out, p, { l: q, s, side, up: this.whole(l).slice(0, this.whole(l).indexOf(q)).reduce((a, y) => a + y.profileP.hl, 0) + s });
@@ -1041,6 +1041,15 @@ const Net = {
     if (rise > E.rise || rise < -E.fall) return { ...out, msg: `The ground ${rise > 0 ? 'rises' : 'falls'} too steeply beside the track here (${Math.round(100 * Math.abs(rise))}%), so riders couldn't ski off. Try the other side or another place` };
     if (out.cost > Game.money) return { ...out, msg: `Not enough money (${money(out.cost)})` };
     return { ...out, ok: true };
+  },
+  // the drag lift without one whose track runs nearest to p
+  dragNear(p) {
+    let best = null, d = 70;
+    for (const l of this.lifts) if (l.T.kind === 'surface' && !this.whole(l).some((x) => x.exit)) {
+      const q = Lifts.exitAt(l, p), e = Math.hypot(q.off, q.s - clamp(q.s, 0, l.profileP.hl));
+      if (e < d) { d = e; best = l; }
+    }
+    return best;
   },
   addExit(plan) {
     const l = plan.l;
@@ -1248,7 +1257,7 @@ const Net = {
     this.version++;
     return { ok: true, node: J };
   },
-  nameOf(n) { return n.base ? n.name || 'lodge' : n.food ? n.food.name : n.lifts.length ? (n.lifts[0].exit === n ? `${n.lifts[0].name}'s halfway exit` : `${n.lifts[0].name} station`) : n.runs.length ? `piste ${n.runs[0].name}` : 'a junction'; },
+  nameOf(n) { return n.base ? n.name || 'lodge' : n.food ? n.food.name : n.lifts.length ? (n.lifts[0].exit === n ? `${n.lifts[0].name}'s middle drop-off` : `${n.lifts[0].name} station`) : n.runs.length ? `piste ${n.runs[0].name}` : 'a junction'; },
   // what an end p of a run is joined to, in words; null = nothing
   joinedTo(p, run = null) {
     const n = p.node, r = p.junction ? p.junction.run : n && n.runs.find((x) => x !== run), m = n && n.links.find((x) => Math.hypot(x.x - p.x, x.z - p.z) <= WALK);
@@ -1264,7 +1273,7 @@ const Net = {
     const n = l[end], own = this.whole(l), out = [];
     if (n.base) out.push({ kind: 'base', label: `${n.village ? '🏘' : '🏠'} ${n.name || 'Lodge'}` });
     for (const r of n.runs) out.push({ kind: 'run', r, label: `⛷ ${r.name} · ${DIFF[r.diff].name.toLowerCase()} ${r.a === n ? 'starts' : 'ends'} here` });
-    for (const x of n.lifts) if (!own.includes(x)) out.push({ kind: 'lift', label: `🚡 ${x.name} (${x.a === n ? 'bottom' : x.b === n ? 'top' : 'halfway exit'})` });
+    for (const x of n.lifts) if (!own.includes(x)) out.push({ kind: 'lift', label: `🚡 ${x.name} (${x.a === n ? 'bottom' : x.b === n ? 'top' : 'middle drop-off'})` });
     return out.concat(this.footpaths(n));
   },
 
@@ -1494,7 +1503,7 @@ const Net = {
   // swap the lift machinery, keeping the stations; half the old lift's value is credited
   upgradePlan(l, type) {
     if (l.line && this.lineOf(l).length > 1) return { ok: false, msg: `Remove the ${l.T.bends ? 'bends' : 'stations'} on this line before changing its type`, cost: 0 };
-    if (l.exit && LIFT_TYPES[type].kind !== 'surface') return { ok: false, msg: 'Remove its halfway exit first: only drag lifts have one', cost: 0 };
+    if (l.exit && LIFT_TYPES[type].kind !== 'surface') return { ok: false, msg: 'Remove its middle drop-off first: only drag lifts have one', cost: 0 };
     const P = (n) => ({ x: n.x, z: n.z, node: n });
     const plan = this.liftPlan(type, P(l.a), P(l.b), true, false, false);
     plan.cost = l.planned ? 0 : Math.max(0, plan.cost - l.cost * 0.5);

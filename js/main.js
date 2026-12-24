@@ -877,6 +877,7 @@ const App = {
       const r = to.node ? this.snapRing : this.joinRing;
       r.visible = true; r.position.set(to.x, Terrain.height(to.x, to.z) + 3, to.z);
     }
+    if (this.tool === 'station' && this.stationAny) { this.stationLift = hit && Net.dragNear(hit); this.stationPlan = null; }
     if (this.tool === 'station' && this.stationLift) {
       const l = this.stationLift, exit = l.T.kind === 'surface';
       const on = hit && (exit ? Net.whole(l) : [l]).map((x) => ({ ...Lifts.exitAt(x, hit), hl: x.profileP.hl })).find((q) => Math.abs(q.off) < 70 && q.s > 0 && q.s < q.hl);
@@ -974,9 +975,10 @@ const App = {
     else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, sp = this.stationPlan, to = sp && sp.ok && sp.home && Net.joinedTo(sp.home);
       hint = !sp ? (l.T.kind === 'surface' ? `${this.touch ? 'Tap the snow' : 'Point'} beside ${l.name}'s track, on the side where riders should let go halfway` : `${this.touch ? 'Tap' : 'Point at'} ${l.name}'s line to place an intermediate station`) :
-        sp.ok && l.T.kind === 'surface' ? `Click to make a halfway exit here, ${fmt(sp.up)} m up, on the ${sp.side > 0 ? 'right' : 'left'} · <b>${money(sp.cost)}</b> · ${to ? `a short path joins it to ${to}` : 'then start a piste there'} · Esc to cancel` :
+        sp.ok && l.T.kind === 'surface' ? `Click to put a middle drop-off here, ${fmt(sp.up)} m up, on the ${sp.side > 0 ? 'right' : 'left'} · <b>${money(sp.cost)}</b> · ${to ? `a short path joins it to ${to}` : 'then start a piste there'} · Esc to cancel` :
         sp.ok ? `Click to build a station here, ${Math.round(sp.s)} m up the line · <b>${money(sp.cost)}</b>${sp.raise > 4 ? ` · on this slope it stands ${Math.round(sp.raise)} m high; level the ground first (Terraform) for a lower one` : ''} · Esc to cancel` : `<span class="neg">${sp.msg}</span>`;
     }
+    else if (t === 'station') hint = `<b>Middle drop-off</b>: ${this.touch ? 'tap the snow' : 'point'} beside the track of a T-bar or Poma, on the side where riders should let go`;
     else if (t === 'pylons' && this.edit) {
       const e = this.edit;
       hint = e.hover != null ? 'Drag to move this pylon along the line · click to select it'
@@ -1116,7 +1118,7 @@ const App = {
       const r = exit ? Net.addExit(p) : Net.addMidStation(l, p.s);
       if (!r.ok) return UI.toast(r.msg);
       const paid = r.cost ? ` for ${money(r.cost)}` : '';
-      UI.toast(exit ? `${l.name} has a halfway exit${paid}. ${r.home ? 'Riders let go there if they like the pistes from it better, or when nothing further up is open for them.' : 'Start a piste there, or join it with a footpath: until then nobody gets off.'}`
+      UI.toast(exit ? `${l.name} has a middle drop-off${paid}. ${r.home ? 'Riders let go there if they like the pistes from it better, or when nothing further up is open for them.' : 'Start a piste there, or join it with a footpath: until then nobody gets off.'}`
         : `Built a station on ${l.name}${paid}. ` + (l.T.kind === 'tram' ? 'It now runs as two tramways, each with its own pair of cabins. Skiers can get off there or change cabins and carry on.' : 'Skiers can get on and off there, or stay on.'));
       this.stationLift = null; Save.write(); this.setTool('select'); this.openLiftPanel(l);
       return;
@@ -2311,7 +2313,7 @@ const App = {
     if (!plan.changed) return;
     const r = Net.changeLine(l, pts);
     if (!r.ok) return UI.toast(r.msg);
-    UI.toast(`${l.planned ? '📐 Changed the plan for' : 'Moved'} ${r.lift.name}${r.cost ? ` for ${money(r.cost)}` : ''}.` + (r.reset ? ' Hand-placed pylons that no longer fitted were replaced by automatic ones.' : '') + (r.lost ? ' There was no room left for its halfway exit.' : '') +
+    UI.toast(`${l.planned ? '📐 Changed the plan for' : 'Moved'} ${r.lift.name}${r.cost ? ` for ${money(r.cost)}` : ''}.` + (r.reset ? ' Hand-placed pylons that no longer fitted were replaced by automatic ones.' : '') + (r.lost ? ' There was no room left for its middle drop-off.' : '') +
       (r.shut ? r.lift.T.kind === 'surface' ? ' It opens again once its track is graded: press “Grade the track”.' : ' It stays closed until it passes the safety inspection.' : ''));
     Save.write(); this.refreshPlans(); this.setTool('select'); this.openLiftPanel(r.lift); $('#lift-panel').scrollTop = 0;
   },
@@ -2836,6 +2838,13 @@ const App = {
     box.innerHTML = `<b class="pk-title">Lift type: ${LIFT_TYPES[this.liftType].name}</b>
       <label class="toggle"><input type="checkbox" id="manual-pylons"${this.manualPylons ? ' checked' : ''}> Place pylons myself</label>`;
     box.querySelector('#manual-pylons').onchange = (ev) => { this.manualPylons = ev.target.checked; this.updateHover(); };
+    const drop = document.createElement('button'); drop.id = 'pick-drop'; drop.className = 'pick';
+    drop.innerHTML = `<span class="pk-ico">⤴</span><span class="pk-name">+ Middle drop-off</span><span class="pk-meta">${money(Lifts.EXIT.cost)} · on a T-bar or Poma you have</span><span class="pk-desc">Riders can let go halfway up. Then point beside its track.</span>`;
+    drop.onclick = () => {
+      if (!Net.lifts.some((l) => l.T.kind === 'surface' && !Net.whole(l).some((x) => x.exit))) return UI.toast('This needs a T-bar or Poma that has no middle drop-off yet');
+      this.stationAny = true; this.stationLift = this.stationPlan = null; this.setTool('station');
+    };
+    box.appendChild(drop);
     let lastGroup = null;
     for (const [key, T] of Object.entries(LIFT_TYPES)) {
       const group = T.kind === 'belt' || T.kind === 'surface' ? 'Surface lifts' : T.kind === 'tram' ? 'Cable car' : T.enclosed ? 'Gondolas' : 'Chairlifts';
@@ -2952,7 +2961,7 @@ const App = {
     this.refreshLiftPanel();
   },
   closeLiftPanel() { this.panelLift = null; $('#lift-panel').hidden = true; },
-  joinEnd(l, end) { this.startPath(l[end], `${l.name}'s ${end === 'a' ? 'bottom station' : end === 'exit' ? 'halfway exit' : 'top station'}`, () => this.openLiftPanel(l)); },
+  joinEnd(l, end) { this.startPath(l[end], `${l.name}'s ${end === 'a' ? 'bottom station' : end === 'exit' ? 'middle drop-off' : 'top station'}`, () => this.openLiftPanel(l)); },
 
   refreshLiftPanel() {
     const l = this.panelLift;
@@ -2963,9 +2972,9 @@ const App = {
     $('#lp-move').textContent = T.bends ? (bent ? '⇄ Move, change bends' : '⇄ Move or bend') : '⇄ Move';
     const out = w.secs.find((x) => x.exit), drag = T.kind === 'surface';
     $('#lp-station').hidden = drag ? !!out : !Lifts.canHaveStations(T);
-    $('#lp-station').textContent = drag ? '+ Add a halfway exit' : '+ Add a station halfway';
+    $('#lp-station').textContent = drag ? '+ Add a middle drop-off' : '+ Add a station halfway';
     $('#lp-unexit').hidden = !out;
-    if (out) $('#lp-unexit').textContent = `Remove the halfway exit${l.planned ? '' : ` (refund ${money(Lifts.EXIT.cost / 2)})`}`;
+    if (out) $('#lp-unexit').textContent = `Remove the middle drop-off${l.planned ? '' : ` (refund ${money(Lifts.EXIT.cost / 2)})`}`;
     $('#lp-next').hidden = !!Lifts.partnerAbove(w.tail);
     $('#lp-unstation').hidden = !Lifts.partnerAbove(l);
     if (bent) $('#lp-unstation').textContent = `Straighten the line (${w.bends === 1 ? 'take its bend out' : `take all ${w.bends} bends out`})`;
@@ -3010,7 +3019,7 @@ const App = {
     $('#lp-pylons').hidden = !l.T.pylons.length;
     // what each station connects to: pistes, lifts, lodges, footpaths (add, remove, unhook)
     if (!$('#lp-conn-box').dataset.init) { $('#lp-conn-box').dataset.init = 1; $('#lp-conn-box').open = true; }
-    const connHtml = [['a', 'Bottom station', l], ...(out ? [['exit', 'Halfway exit', out]] : []), ['b', 'Top station', w.tail]].map(([end, name, x]) => {
+    const connHtml = [['a', 'Bottom station', l], ...(out ? [['exit', 'Middle drop-off', out]] : []), ['b', 'Top station', w.tail]].map(([end, name, x]) => {
       const items = Net.connections(x, end);
       return `<div class="conn-end"><b>${name}</b>` +
         (items.length ? items.map((c, i) => `<div class="conn-row"><span>${c.label}</span>` +
@@ -3103,10 +3112,10 @@ const App = {
     $('#lp-next').onclick = () => this.startNextSection(tail());
     $('#lp-path-a').onclick = () => this.joinEnd(L(), 'a');
     $('#lp-path-b').onclick = () => this.joinEnd(tail(), 'b');
-    $('#lp-station').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.stationPlan = null; this.setTool('station'); };
+    $('#lp-station').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.stationAny = false; this.stationPlan = null; this.setTool('station'); };
     $('#lp-unexit').onclick = () => {
       const l = L(), back = Net.removeExit(Net.whole(l).find((x) => x.exit));
-      UI.toast(`Halfway exit removed${back ? `. Refund ${money(back)}` : ''}`); Save.write(); this.openLiftPanel(l);
+      UI.toast(`Middle drop-off removed${back ? `. Refund ${money(back)}` : ''}`); Save.write(); this.openLiftPanel(l);
     };
     $('#lp-unstation').onclick = () => {
       const l = L();

@@ -1052,7 +1052,9 @@ test('a drag lift with a halfway exit has two ends: riders let go where the pist
   }
   assert.ok(spots.some((p) => p.ok) && spots.some((p) => !p.ok && /ground (rises|falls)/.test(p.msg)));
   assert.deepEqual(spots.map((p) => p.side), [-1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1]);
-  const mid = beside(430, 20), was = Game.money, plan = Net.addExit(Net.exitPlan(l, mid.x, mid.z)), E = l.exit;
+  const mid = beside(430, 20); assert.ok(Net.dragNear(mid) === l && !Net.dragNear(beside(430, 90)), 'pointing beside its track finds the lift');
+  const was = Game.money, plan = Net.addExit(Net.exitPlan(l, mid.x, mid.z)), E = l.exit;
+  assert.equal(Net.dragNear(mid), null, 'one is enough');
   assert.ok(plan.ok && E && Net.nodes.includes(E) && was - Game.money === plan.cost && plan.cost >= Lifts.EXIT.cost);
   assert.ok(Math.abs(Lifts.exitAt(l).s - plan.s) < 0.1 && l.exitD > plan.s && l.exitD < l.upPath.length);
   // who gets off where: one piste from the exit, one from the top
