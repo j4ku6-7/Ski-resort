@@ -1774,6 +1774,7 @@ const Net = {
 
   // What confirming a plan costs right now (trees and earthworks are counted on today's terrain).
   planCost(e, one = false) {
+    if (e.kind === 'pond') return Snow.planCost(e);
     if (e.kind === 'lift' && !one && this.whole(e).length > 1) {   // a bent line: all its sections
       const cs = this.whole(e).map((x) => this.planCost(x, true));
       return { build: cs.reduce((a, c) => a + c.build, 0), total: cs.reduce((a, c) => a + c.total, 0) };
@@ -1789,10 +1790,11 @@ const Net = {
     return { build, total: build + runTrees(e.dense, e.width).length * TREE_COST };
   },
 
-  plans() { return [...this.lifts, ...this.runs].filter((e) => e.planned && !(e.kind === 'lift' && atCurve(e))); },
+  plans() { return [...[...this.lifts, ...this.runs].filter((e) => e.planned && !(e.kind === 'lift' && atCurve(e))), ...Game.snow.plans]; },
 
   // Turn a plan into the real thing: pay, fell, dig, and open it.
   confirmPlan(e) {
+    if (e.kind === 'pond') return Snow.build(e);
     const secs = this.whole(e);
     if (secs.length > 1) {                            // a bent line is built in one go
       const c = this.planCost(e);

@@ -990,7 +990,7 @@ const App = {
       const m = this.making, q = m && m.spots && m.spots.length ? Snow.quote(m.type, m.spots, m.move) : null, cost = q ? q.cost : m && m.plan ? m.plan.cost : null;
       hint = this.snowHint(q);
       $('#undo-run').hidden = !m; if (m) $('#undo-run').textContent = m.spots && m.spots.length ? '↶ Undo' : m.pond ? 'Later' : 'Cancel';
-      $('#finish-run').hidden = cost == null; if (cost != null) { $('#finish-run').disabled = cost > Game.money; $('#finish-run').textContent = `${m.pond ? 'Connect' : m.size ? 'Dig it' : m.move ? 'Move it' : 'Buy'} · ${money(cost)}`; }
+      $('#finish-run').hidden = cost == null; if (cost != null) { const free = this.onPaper(m); $('#finish-run').disabled = !free && cost > Game.money; $('#finish-run').textContent = free ? `Save the plan · ${money(cost)}` : `${m.pond ? 'Connect' : m.size ? 'Dig it' : m.move ? 'Move it' : 'Buy'} · ${money(cost)}`; }
     }
     else if (t === 'wind') {
       const p = this.windAt, dir = Wind.view && Wind.view.dir != null ? Wind.view.dir : null, d = dir == null ? Game.weather.dir : dir, k = p && Avalanche.key(p.x, p.z);
@@ -1039,12 +1039,13 @@ const App = {
     $('#do-it').hidden = !this.aimOk();
     if (this.aim) $('#do-it').textContent = t === 'path' ? 'Join here' : t === 'flatten' ? 'Grade it' : t === 'lift' && this.planMode ? 'Save the plan' : 'Build it here';
     if (t !== 'run' && t !== 'flatten' && t !== 'snow') this.showGround(null);
-    if (this.planMode && (t === 'lift' || t === 'run')) hint = '<b class="plan-tag">📐 PLANNING</b> nothing is paid until you build it from the Plans panel · ' + hint;
+    if (this.planMode && (t === 'lift' || t === 'run') || t === 'snow' && this.onPaper()) hint = '<b class="plan-tag">📐 PLANNING</b> nothing is paid until you build it from the Plans panel · ' + hint;
     $('#hint').innerHTML = hint + (at ? ' ' + at : '');
   },
 
   // the Remove tool and the Plans list ask first: one stray click shouldn't cost a cable car
   askRemove(e) {
+    if (e.kind === 'pond') return this.dropSnow(e);
     const lift = e.kind === 'lift';
     if (lift) e = Net.head(e);
     const w = lift ? Net.lineInfo(e) : null;
@@ -1638,13 +1639,14 @@ const App = {
   makeSnow(piste, on) { for (const r of Net.runs) if (r.piste === piste && !r.planned) r.make = on; this.refreshSnowPanel(); Save.write(); },
   bindSnowPanel() {
     $('#snow-panel').onclick = (e) => {
-      const b = e.target.closest('[data-size], [data-gun], [data-tap], [data-pump], [data-make], [data-goal], [data-set], [data-see], [data-sel], [data-move], [data-off]'), d = b && b.dataset, S = Game.snow, o = this.snowAt;
+      const b = e.target.closest('[data-size], [data-gun], [data-tap], [data-pump], [data-make], [data-goal], [data-set], [data-see], [data-sel], [data-move], [data-off], [data-build]'), d = b && b.dataset, S = Game.snow, o = this.snowAt;
       if (!b) return;
       if (d.size) return this.startSnow({ size: d.size });
       if (d.gun) return !GUNS[d.gun].steady && !S.ponds.length ? UI.toast('That machine needs water: dig a reservoir first.') : this.startSnow({ type: d.gun, spots: [] });
       if (d.tap) return this.startSnow({ pond: Snow.find(+d.tap) });
       if (d.move) return this.startSnow({ type: o.type, spots: [], move: o });
       if (d.off) return this.dropSnow(o);
+      if (d.build) return this.buildPlan(o);
       if (d.make) return this.makeSnow(+d.make, b.checked);
       if (d.see) { const r = Net.runs.find((x) => x.id === +d.see); if (r) this.flyTo(Snow.thin(r), 320); return; }
       if (d.pump) { if (Game.money < PUMP_COST) return UI.toast(`Not enough money: a pump costs ${money(PUMP_COST)}.`); Snow.addPump(o); }
@@ -1684,10 +1686,19 @@ const App = {
     if (m.spots && m.spots.length) m.spots.pop(); else if (m.plan) m.plan = null; else { this.making = null; $('#hud').classList.remove('fold'); }
     this.planSnow();
   },
+  planned(change) { change(); this.refreshPlans(); this.refreshSnowPanel(); this.updateHud(); this.updateHover(); Save.write(); },
+  // what is being placed is only a plan: free, and built later
+  onPaper(m = this.making) { return !!m && (m.size ? this.planMode : !!m.pond && !!m.pond.planned); },
   buildSnow() {
-    const m = this.making, q = m && m.spots && m.spots.length ? Snow.quote(m.type, m.spots, m.move) : null, cost = q ? q.cost : m && m.plan ? m.plan.cost : null, S = Game.snow;
+    const m = this.making, free = this.onPaper(m), q = m && m.spots && m.spots.length ? Snow.quote(m.type, m.spots, m.move) : null, cost = q ? q.cost : m && m.plan ? m.plan.cost : null, S = Game.snow;
     if (!m) return;
     if (cost == null) return UI.toast(m.pond ? 'Choose a blue stream first.' : 'Choose a place on the map first.');
+    if (free) {
+      const p = m.pond || Snow.plan(m.plan); this.making = null; this.showGround(null);
+      if (m.pond) { this.snowAt = p; $('#hud').classList.remove('fold'); }
+      this.planned(() => { if (m.pond) Snow.tap(p, m.plan); }); UI.toast(m.pond ? `📐 Water from ${m.plan.name} is planned too, ${m.plan.take} l/s.` : '📐 The reservoir is planned. Now choose the stream that should fill it, or do that later.');
+      return m.pond ? undefined : this.startSnow({ pond: p });
+    }
     if (cost > Game.money) return UI.toast(`Not enough money: it costs ${money(cost)}.`);
     this.making = null;
     if (q) {
@@ -1705,6 +1716,7 @@ const App = {
     $('#hud').classList.remove('fold'); this.planSnow(); this.updateHud(); Save.write();
   },
   dropSnow(o) {
+    if (o.planned) return UI.ask(`Delete the plan for the ${o.name.toLowerCase()}?`, '<p>The plan is deleted. Nothing was paid for it yet.</p>', 'Delete plan', () => { if (Snow.find(o.id)) this.planned(() => Snow.remove(o)); });
     const S = Game.snow, own = o.type ? GUNS[o.type].name : PONDS[o.size].name, back = o.cost / 2 + (o.taps || []).reduce((a, t) => a + t.cost / 2, 0), n = o.type ? 0 : S.guns.filter((g) => g.pond === o.id).length;
     UI.ask(o.type ? `Remove this ${own}?` : 'Remove this reservoir?', `<p>You get back ${money(back)}, half of what you paid.${o.type ? '' : ' The ground is put back as it was, and the water in it is lost.'}</p>${n ? `<p>${n} machine${n > 1 ? 's get their' : ' gets its'} water from it. ${S.ponds.length > 1 ? 'They go to the nearest other reservoir.' : 'They stop until there is a new one.'}</p>` : ''}`, 'Remove', () => {
       if (!Snow.find(o.id)) return;
@@ -1726,17 +1738,20 @@ const App = {
     const put = (id, html) => { const el = $(id); if (el._html !== html) el.innerHTML = el._html = html; }, row = (a, b, c = '') => `<div class="row"><span>${a}</span><b class="${c}">${b}</b></div>`, o = this.snowAt, deg = UI.deg;
     const days = (p) => { const l = Snow.inflow(p), left = PONDS[p.size].m3 - p.water; return left < 1 ? 'full' : !l ? 'no stream yet' : `full in ${Math.max(1, Math.round(left / (l * 86.4)))} day${left / (l * 86.4) < 1.5 ? '' : 's'}`; }, level = (p) => Math.round((100 * p.water) / PONDS[p.size].m3);
     if (o) {
-      const T = GUNS[o.type] || PONDS[o.size]; let h = `<button class="ghost-btn" data-sel="back">◂ All snowmaking</button><b class="pk-group">${T.name}</b>`;
+      const T = GUNS[o.type] || PONDS[o.size], plan = o.planned && Snow.planCost(o); let h = `<button class="ghost-btn" data-sel="back">◂ All snowmaking</button><b class="pk-group">${T.name}</b>`;
       if (o.type) {
         const [text, c] = Snow.state(o), low = new Map(); for (const { r, i } of Snow.feeds(o)) low.set(r.name, Math.min(low.has(r.name) ? low.get(r.name) : 999, Snow.bed(r)[i]));
         h += row('Now', text, c) + row('Covers', [...low].map(([n, cm]) => `${n}, ${Math.round(cm)} cm`).join('<br>') || 'nothing') + row('At', `${fmt(Terrain.elev(Terrain.height(o.x, o.z)))} m, ${deg(Snow.air(Terrain.height(o.x, o.z)))}`) + row('Most it makes', `${T.max} m³ an hour`) + row('Upkeep', `${money(T.care)} a day, plus power`) +
           (T.wheels ? '<button class="act" data-move="1">Move it</button>' : '');
+      } else if (plan) {
+        h += '<p class="plan-tag">📐 Only planned: nothing is paid or dug yet.</p>' + row('Holds', `${fmt(T.m3)} m³`) + row('Would fill it', o.taps.length ? `${+Snow.inflow(o).toFixed(1)} l/s from ${[...new Set(o.taps.map((t) => t.name))].join(', ')}, ${days(o)}` : 'nothing: choose a stream', o.taps.length ? '' : 'neg') + (plan.ok ? row('To build it', `${money(plan.dig.cost)}${o.taps.length ? ` and ${money(plan.pipes)} for the pipe` : ''}`) : `<p class="neg small">⚠ ${plan.msg}</p>`) +
+          `<button class="act" data-build="1"${plan.ok && plan.total <= Game.money ? '' : ' disabled'}>🏗 Build it · ${money(plan.total)}</button><button class="act" data-tap="${o.id}">💧 Plan ${o.taps.length ? 'another' : 'the'} stream</button>`;
       } else {
         h += row('Water', `${fmt(o.water)} of ${fmt(T.m3)} m³, ${level(o)}%`, level(o) < 10 ? 'neg' : '') + row('Comes in', o.taps.length ? `${+Snow.inflow(o).toFixed(1)} l/s from ${[...new Set(o.taps.map((t) => t.name))].join(', ')}` : 'nothing: connect it to a stream', o.taps.length ? '' : 'neg') + row('That makes it', days(o)) + row('Machines on it', S.guns.filter((g) => g.pond === o.id).length) +
           row('Pumps', `${o.pumps}, up to ${o.pumps * PUMP} l/s`) + `<p class="dim small">One pump is enough for about three fan guns in very cold air.</p>` +
           `<button class="act" data-tap="${o.id}">💧 Connect ${o.taps.length ? 'another' : 'a'} stream</button><button class="ghost-btn" data-pump="1">Add a pump · ${money(PUMP_COST)}</button>`;
       }
-      put('#sn-at', h + `<button class="danger-btn" data-off="1">Remove · ${money(o.cost / 2 + (o.taps || []).reduce((a, t) => a + t.cost / 2, 0))} back</button>`);
+      put('#sn-at', h + (plan ? '<button class="danger-btn" data-off="1">Delete the plan</button>' : `<button class="danger-btn" data-off="1">Remove · ${money(o.cost / 2 + (o.taps || []).reduce((a, t) => a + t.cost / 2, 0))} back</button>`));
     } else put('#sn-at', '');
     $('#sn-rest').hidden = !!o;
     if (o) return;
@@ -1745,13 +1760,14 @@ const App = {
     put('#sn-now', row(`Air at ${fmt(Terrain.elev(y))} m`, `${deg(Snow.air(y))} now`) + row(Game.night ? 'Rest of the night' : 'Tonight', N.hours ? `${N.hours} h cold enough` : 'too mild for snow guns', N.hours ? '' : 'warn') + (N.hours ? row('Each fan gun', `${fmt(Math.round(N.m3 / 10) * 10)} m³ in that time`) : '') +
       (S.guns.length ? row('Running now', out ? `${S.guns.filter((g) => g.out).length} of ${S.guns.length}, ${fmt(out)} m³ an hour` : `none of ${S.guns.length}`) + (S.last && S.last.made >= 1 ? row('Made last night', `${fmt(S.last.made)} m³`) : '') + row('Costs today', money(Snow.cost())) : ''));
     const step = S.ponds.length ? (S.ponds.some((p) => p.taps.length) ? (S.guns.length ? 0 : 3) : 2) : 1, no = S.ponds.find((p) => !p.taps.length);
-    put('#sn-steps', !step ? '' : `<p class="small"><b>To make snow:</b><br>${['Dig a reservoir', 'Connect it to a stream', 'Buy machines for your pistes'].map((s, i) => `${i + 1 < step ? '✓' : `${i + 1}.`} ${i + 1 === step ? `<b>${s}</b>` : s}`).join('<br>')}</p>` + (step === 1 ? `<button class="act" data-size="small">💧 Dig a small reservoir · about ${money(PONDS.small.cost)}</button>` : step === 2 ? `<button class="act" data-tap="${no.id}">💧 Connect it to a stream</button>` : '<button class="act" data-gun="titan">🔵 Place fan guns · ' + money(GUNS.titan.cost) + ' each</button>'));
+    put('#sn-steps', !step ? '' : `<p class="small"><b>To make snow:</b><br>${['Dig a reservoir', 'Connect it to a stream', 'Buy machines for your pistes'].map((s, i) => `${i + 1 < step ? '✓' : `${i + 1}.`} ${i + 1 === step ? `<b>${s}</b>` : s}`).join('<br>')}</p>` + (step === 1 ? `<button class="act" data-size="small">💧 ${this.planMode ? 'Plan' : 'Dig'} a small reservoir · about ${money(PONDS.small.cost)}</button>` : step === 2 ? `<button class="act" data-tap="${no.id}">💧 Connect it to a stream</button>` : '<button class="act" data-gun="titan">🔵 Place fan guns · ' + money(GUNS.titan.cost) + ' each</button>'));
     put('#sn-pistes', pistes.map((p) => `<div class="row"><button class="see" data-see="${p.r.id}"><span style="color:${DIFF[p.r.diff].css}">●</span> ${p.r.name} · ${this.depth(p)}<br><span class="small ${p.cm < BARE ? 'neg' : 'dim'}">${p.cm < BARE ? 'closed: too little snow · ' : p.cm < STONY ? 'stones come through · ' : ''}${p.reach ? `machines reach ${Math.round(p.reach * 100)}%` : 'no machine beside it'}</span></button><label class="nowrap small"><input type="checkbox" data-make="${p.k}" aria-label="Make snow on ${p.r.name}"${p.make ? ' checked' : ''}> make snow</label></div>`).join('') || '<p class="dim small">No pistes yet.</p>');
     put('#sn-set', !S.guns.length ? '' : `<div class="row"><span>Until <b>${S.target} cm</b> lie there<br><span class="dim small">More lasts longer, but costs water and power.</span></span><span class="nowrap"><button data-goal="-10" aria-label="Less snow"${S.target < 30 ? ' disabled' : ''}>−</button> <button data-goal="10" aria-label="More snow"${S.target > 70 ? ' disabled' : ''}>+</button></span></div>
       <label class="row"><span>Also by day<br><span class="dim small">Guests dislike the noise and the spray.</span></span><input type="checkbox" data-set="day"${S.day ? ' checked' : ''}></label>
       <label class="row"><span>Start by themselves under ${STONY} cm<br><span class="dim small">On every piste they reach, switched on or not.</span></span><input type="checkbox" data-set="auto"${S.auto ? ' checked' : ''}></label>`);
     put('#sn-shop', Object.entries(GUNS).map(([k, T]) => `<button class="pick" data-gun="${k}"><span class="pk-ico">${T.icon}</span><span class="pk-name">${T.name}</span><span class="pk-meta">${T.steady ? `${Math.round(T.max * 24)} m³ a day in any weather · ${T.kw} kW` : `up to ${T.max} m³ an hour, starts at ${T.from}° wet · ${T.kw} kW`} · <b>${money(T.cost)} each</b></span><span class="pk-desc">${T.desc}</span></button>`).join('') + '<p class="dim small">Pipe and cable to the nearest one: ' + money(PIPE_COST) + ' a metre. The wet thermometer shows less than the air: at 0° and dry weather already −3°.</p>');
     put('#sn-water', S.ponds.map((p) => `<div class="row"><button class="see" data-sel="${p.id}">💧 ${PONDS[p.size].name} · <b class="${level(p) < 10 ? 'neg' : ''}">${level(p)}%</b><br><span class="small ${p.taps.length ? 'dim' : 'neg'}">${p.taps.length ? `${+Snow.inflow(p).toFixed(1)} l/s come in` : 'not connected'}, ${days(p)}</span></button></div>`).join('') +
+      S.plans.map((p) => `<div class="row"><button class="see" data-sel="${p.id}">📐 ${p.name}<br><span class="small dim">only planned${p.taps.length ? '' : ', no stream yet'}</span></button></div>`).join('') +
       Object.entries(PONDS).map(([k, T]) => `<button class="pick" data-size="${k}"><span class="pk-ico">💧</span><span class="pk-name">${T.name}</span><span class="pk-meta">${fmt(T.m3)} m³, enough for ${fmt(Math.round(T.m3 / SNOW_WATER / 1000) * 1000)} m³ of snow · <b>from ${money(T.cost)}</b> with a pump</span></button>`).join(''));
   },
   // ---------- the morning ----------
@@ -1964,7 +1980,7 @@ const App = {
   setPlanMode(on) {
     this.planMode = on;
     $('#plan-mode').classList.toggle('active', on);
-    this.updateHover();
+    this.refreshSnowPanel(); this.updateHover();
   },
 
   buildPlan(e) {
@@ -1974,7 +1990,7 @@ const App = {
     if (this.earthOn) this.refreshEarthworks();
     Save.write();
     this.refreshPlans();
-    if (this.panelLift === Net.head(e)) this.openLiftPanel(e);
+    if (e.kind === 'pond') { this.snowAt = r.pond; this.refreshSnowPanel(); this.updateHud(); } else if (this.panelLift === Net.head(e)) this.openLiftPanel(e);
   },
 
   buildAllPlans() {
@@ -1995,16 +2011,17 @@ const App = {
     $('#plans-btn').textContent = `📐 Plans${plans.length ? ` (${plans.length})` : ''}`;
     if ($('#plans-panel').hidden) return;
     let total = 0;
-    $('#plans-list').innerHTML = plans.length ? '' : '<p class="dim small">No plans yet. Switch on <b>📐 Plan only</b> in the toolbar and place lifts or runs. Nothing is paid until you build them here.</p>';
+    $('#plans-list').innerHTML = plans.length ? '' : '<p class="dim small">No plans yet. Switch on <b>📐 Plan only</b> in the toolbar and place lifts, runs or reservoirs. Nothing is paid until you build them here.</p>';
     plans.forEach((e, i) => {
       const c = Net.planCost(e); total += c.total;
-      const what = e.kind === 'lift' ? `${e.T.icon} ${e.T.name} · ${fmt(Net.lineInfo(e).len)} m` : `${DIFF[e.diff].name} run · ${fmt(e.len)} m${e.gradeDeg ? ' · shaped' : ''}`;
-      const warn = e.kind === 'lift' && Net.lineInfo(e).issues.length ? `<span class="neg small">⚠ would fail inspection</span>` : '';
+      const pond = e.kind === 'pond', what = pond ? `💧 ${fmt(PONDS[e.size].m3)} m³ · ${e.taps.length ? `water from ${[...new Set(e.taps.map((t) => t.name))].join(', ')}` : 'no stream yet'}` : e.kind === 'lift' ? `${e.T.icon} ${e.T.name} · ${fmt(Net.lineInfo(e).len)} m` : `${DIFF[e.diff].name} run · ${fmt(e.len)} m${e.gradeDeg ? ' · shaped' : ''}`;
+      const warn = pond ? (c.ok ? '' : `<span class="neg small">⚠ ${c.msg}</span>`) : e.kind === 'lift' && Net.lineInfo(e).issues.length ? `<span class="neg small">⚠ would fail inspection</span>` : '';
       const row = document.createElement('div');
       row.className = 'plan-row';
       row.innerHTML = `<div><b>${e.name}</b> <span class="dim small">${what}</span><br>${money(c.total)} ${warn}</div>
         <div class="plan-btns"><button data-a="show" title="Show">◎</button><button data-a="build">Build</button><button data-a="del" title="Delete plan">✕</button></div>`;
       row.querySelector('[data-a="show"]').onclick = () => {
+        if (pond) return this.showPond(e);
         const t = e.kind === 'lift' ? Net.lineInfo(e).tail : e, m = e.kind === 'lift' ? { x: (e.a.x + t.b.x) / 2, z: (e.a.z + t.b.z) / 2 } : e.dense[e.dense.length >> 1];
         this.flyTo({ x: m.x, y: Terrain.height(m.x, m.z), z: m.z }, Math.max(500, (e.kind === 'lift' ? Net.lineInfo(e).len : e.len) * 0.9));
         if (e.kind === 'lift') this.openLiftPanel(e);
@@ -2017,6 +2034,8 @@ const App = {
     $('#plans-build-all').disabled = !plans.length;
     $('#plans-build-all').textContent = plans.length ? `Build all · ${money(total)}` : 'Build all';
   },
+
+  showPond(p) { this.setTool('snow'); this.snowAt = p; this.flyTo({ x: p.x, y: Terrain.height(p.x, p.z), z: p.z }, 260); this.refreshSnowPanel(); $('#hud').classList.remove('fold'); $('#snow-panel').scrollTop = 0; },
 
   // ---------- restaurants ----------
   buildFoodPicker() {

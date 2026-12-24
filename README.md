@@ -289,7 +289,7 @@ Every day has its weather, shown in the top bar (hover it for details and tomorr
 
    Switch between today and yesterday. The end-of-day summary lists the three biggest losses.
 
-**Planning:** switch on **📐 Plan only** in the toolbar, and new lifts and runs become blueprints, drawn as blue ghosts. Plans are free: they cut no trees, move no earth, and skiers ignore them. You can still change a planned lift's type, edit its pylons, or delete the plan. The **📐 Plans** panel in the top bar lists every plan with its current price and any inspection problems, and builds them one at a time or all at once. Building pays the real cost at that moment, then fells the trees and does the earthworks. Plans are saved.
+**Planning:** switch on **📐 Plan only** in the toolbar, and new lifts, runs and reservoirs (with their streams) become blueprints, drawn as blue ghosts. Plans are free: they cut no trees, move no earth, and skiers ignore them. You can still change a planned lift's type, edit its pylons, or delete the plan. The **📐 Plans** panel in the top bar lists every plan with its current price and any inspection problems, and builds them one at a time or all at once. Building pays the real cost at that moment, then fells the trees and does the earthworks. Plans are saved.
 
 **Camera:** drag to rotate, right-drag to pan, and scroll to zoom toward the cursor. WASD or the arrow keys move, Q/E turn, and double-click (in View mode) flies there.
 

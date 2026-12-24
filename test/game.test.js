@@ -1454,6 +1454,24 @@ test('snow melts where it is mild, thin pistes close, and an older save starts w
   assert.ok(Net.mergeAt(J)); const one = Net.runs.filter((x) => x.make); assert.equal(one.length, 1); assert.ok(Math.abs(sum(one) / had - 1) < 0.06);
 });
 
+test('a planned reservoir costs nothing and changes nothing until it is built, then it comes with its streams', () => {
+  boot(sample().save);
+  const { Snow } = vm.runInThisContext('({ Snow })'), S = Game.snow; Game.money = 2e7;
+  const low = Net.runs.filter((r) => !r.planned).reduce((a, b) => (b.b.y < a.b.y ? b : a)), P = low.dense[low.dense.length >> 1], ok = [];
+  for (let x = P.x - 1200; x <= P.x + 1200; x += 80) for (let z = P.z - 1200; z <= P.z + 1200; z += 80) { const q = Snow.pondPlan('small', x, z); if (q.ok) ok.push(q); }
+  const plan = ok.sort((a, b) => a.cost - b.cost)[0], cash = Game.money, ground = Float32Array.from(Terrain.H), others = Net.plans().length, p = Snow.plan(plan), same = () => Terrain.H.every((h, i) => h === ground[i]);
+  const taps = Snow.streams.flatMap((s) => s.pts).map((q) => Snow.tapPlan(p, q.x, q.z)).filter((q) => q.ok).sort((a, b) => a.cost - b.cost), tap = taps[0]; Snow.tap(p, tap);
+  assert.equal(Game.money, cash); assert.ok(same()); assert.equal(S.ponds.length, 0); assert.equal(Net.plans().length, others + 1); assert.equal(Snow.find(p.id), p); assert.equal(Snow.at(p.x, p.z), p);
+  assert.match(Snow.pondPlan('small', p.x + 30, p.z).msg, /planned/); { const more = Snow.tapPlan(p, tap.x, tap.z); assert.ok(!more.ok || more.take <= tap.q / 2 - tap.take + 0.1, 'its own planned intake counts'); }
+  // machines take no water from it, and it is still there after loading
+  Snow.hour(0); assert.equal(p.water, 0); const saved = copy(Game.serialize()); boot(saved); const q = Game.snow.plans[0]; assert.deepEqual([q.x, q.z, q.size, q.taps.length], [p.x, p.z, 'small', 1]); assert.ok(same());
+  // building it asks for all the money at once, or does nothing
+  const c = Net.planCost(q); assert.ok(c.ok && Math.abs(c.total - plan.cost - tap.cost) < 2); Game.money = c.total - 1; assert.match(Net.confirmPlan(q).msg, /Not enough money/); assert.equal(Game.snow.plans.length, 1);
+  Game.money = 2e7; const r = Net.confirmPlan(q); assert.ok(r.ok); assert.ok(Math.abs(r.cost - c.total) < 2 && Math.abs(2e7 - Game.money - c.total) < 2); assert.deepEqual([Game.snow.plans.length, Game.snow.ponds.length, Game.snow.ponds[0].taps.length], [0, 1, 1]); assert.ok(!same());
+  // what gets in its way is named; deleting a plan gives nothing back
+  const far = ok.find((o) => Math.hypot(o.x - p.x, o.z - p.z) > 500), w = Snow.plan(far); Snow.dig(Snow.pondPlan('small', far.x, far.z, w)); assert.match(Net.confirmPlan(w).msg, /in the way/); const left = Game.money; Snow.remove(w); assert.deepEqual([Game.money, Game.snow.plans.length], [left, 0]);
+});
+
 test('a reservoir fills from its stream, and bought machines make snow with its water when it is cold', () => {
   boot(sample().save);
   const { Snow, Piste, GUNS, PONDS, DAY_START, DAY_END, SNOW_WATER, INTAKE_COST, PUMP } = vm.runInThisContext('({ Snow, Piste, GUNS, PONDS, DAY_START, DAY_END, SNOW_WATER, INTAKE_COST, PUMP })'), S = Game.snow;

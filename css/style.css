@@ -224,7 +224,7 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .plan-btns button[data-a="build"] { background: #1f6feb; color: #fff; font-weight: 600; }
 .primary-btn { width: 100%; margin-top: 8px; border: 0; border-radius: 9px; padding: 9px; background: #1f6feb; color: #fff; font-weight: 700; }
 .primary-btn:disabled { background: #aab6c4; }
-.label.run.planned { opacity: .6; outline: 2px dashed #58a6ff; }
+.label.run.planned, .label.water.planned { opacity: .6; outline: 2px dashed #58a6ff; }
 #plans-panel { right: auto; left: var(--left); }
 
 /* ---------- lift looks ---------- */
