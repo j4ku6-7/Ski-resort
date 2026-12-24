@@ -1300,7 +1300,7 @@ const Net = {
     const A = this.pointNode(plan.a), B = this.pointNode(plan.b), T = plan.T;
     const l = { kind: 'lift', id: this.seq.lift++, type: plan.type, T, a: A, b: B, len: plan.len, vert: plan.vert,
                 cost: plan.build, queue: [], carriers: [], clock: 0, dist: 0, nextD: 0, next: T.dwell || 0,
-                opt: Object.assign(Lifts.defaultOpt(), opt || {}), ridesToday: 0, customTowers: plan.customTowers || (plan.manual ? [] : null),
+                opt: Object.assign(Lifts.defaultOpt(), opt || {}), ridesToday: 0, customTowers: plan.customTowers || (plan.manual ? [] : null), wedges: plan.wedges || [],
                 planned: !!plan.planned };
     if (l.planned) { l.opt.open = false; l.cost = 0; free = true; }
     if (plan.manual) l.opt.open = false;           // opens once the pylons pass inspection
@@ -1441,6 +1441,7 @@ const Net = {
     const p2 = this.liftPlan(l.type, P(M), P(top), true, false, false);
     p2.planned = l.planned;
     if (l.customTowers) p2.customTowers = l.customTowers.filter((t) => t.s > s + 20).map((t) => ({ ...t, s: t.s - s }));
+    p2.wedges = l.wedges.filter((w) => w > s).map((w) => w - s); l.wedges = l.wedges.filter((w) => w <= s);
     // shorten l to the lower section
     top.lifts = top.lifts.filter((x) => x !== l);
     l.b = M; M.lifts.push(l);
@@ -1471,6 +1472,7 @@ const Net = {
     up.b.lifts = up.b.lifts.filter((x) => x !== up);
     this.group.remove(up.vis); Lifts.dispose(up.vis); up.label.remove();
     node.lifts = [];
+    low.wedges = [...low.wedges, ...up.wedges.map((w) => w + flatDist(low.a, low.b))];
     low.b = up.b; up.b.lifts.push(low);
     low.len = plan.len; low.vert = plan.vert; low.customTowers = null;
     low.cost = Math.max(low.cost, Math.min(low.cost + up.cost, plan.build));   // both sections' value, never more than a new lift
@@ -1600,9 +1602,14 @@ const Net = {
       if ((t.type === 'y' || t.type === 'twin') && t.spread) o.spread = Math.round(t.spread);
       return o;
     });
+    l.wedges = towers.filter((t) => t.wedge).map((t) => +t.s.toFixed(1));
     this.group.remove(l.vis); Lifts.dispose(l.vis);
     Lifts.build(l); this.group.add(l.vis);
     if (l.issues.length) this.setLiftOpen(l, false);
+  },
+  // buys avalanche wedges for the pylons of lift l at these places (m along it)
+  wedge(l, at) {
+    Game.spend(at.length * Lifts.wedgePrice(l.T)); l.wedges = [...l.wedges, ...at]; this.rebuildLift(l); this.version++;
   },
 
   // bridges: true = bridge the gorges on the way, or a save's list of them. `old`: the run this line is to replace.
@@ -1841,7 +1848,7 @@ const Net = {
     }
     if (e.kind === 'lift') {
       const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, Lifts.level(e, 'a'), e.b, Lifts.level(e, 'b'), Lifts.wings(e));
-      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e) + (e.exit ? Lifts.EXIT.cost : 0);
+      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e) + (e.exit ? Lifts.EXIT.cost : 0) + e.wedges.length * Lifts.wedgePrice(T);
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
     let earth = 0;
@@ -3040,7 +3047,7 @@ const Game = {
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
       bases: Net.nodes.filter((n) => n.base).map((n) => ({ id: n.id, name: n.name })),
-      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined, exit: l.exit ? l.exit.id : undefined, cost: l.cost,
+      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, wedges: l.wedges.length ? l.wedges : undefined, planned: l.planned || undefined, line: l.line || undefined, exit: l.exit ? l.exit.id : undefined, cost: l.cost,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
       runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, width: r.width === RUN_WIDTH ? undefined : r.width, wear: +r.wear.toFixed(3), cover: +r.cover.toFixed(2) || undefined, skied: r.skied || undefined, natural: r.natural || undefined, cm: r.cm && [...r.cm].map(Math.round), make: r.make || undefined, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
@@ -3060,6 +3067,7 @@ const Game = {
     for (const l of d.lifts) {
       const plan = Net.liftPlan(l.type, P(byId.get(l.a)), P(byId.get(l.b)), true, false, false);
       if (l.towers) plan.customTowers = l.towers;
+      if (l.wedges) plan.wedges = l.wedges;
       plan.planned = !!l.planned;
       plan.joinWith = null; plan.line = l.line || null; plan.exit = byId.get(l.exit);
       plan.oldTrack = l.oldTrack || (!d.tracks && LIFT_TYPES[l.type].kind === 'surface');

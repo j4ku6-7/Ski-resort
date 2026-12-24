@@ -1516,10 +1516,22 @@ const App = {
     put('#wi-lifts', all.map(({ l, part, g }) => `<div class="row"><button class="see" data-see="${l.id}">${l.name} · ${l.T.name}<br><span class="dim small">stopped ${part < 0.005 ? 'hardly ever' : `about ${Math.max(1, Math.round(part * 100))}% of the time`}</span></button><span class="nowrap ${g > l.T.windMax ? 'neg' : ''}">${Math.round(g / 5) * 5} of ${l.T.windMax} km/h</span></div>`).join('') || '<p class="dim small">No lifts yet.</p>');
   },
   // ---------- avalanches ----------
+  // the pylons of lift l, with all its bends, that these slopes could damage: how many, what wedges for them cost, and a button's text
+  wedgesFor(l, slopes) {
+    const by = Avalanche.bare(slopes), at = Net.whole(l).filter((x) => by.has(x)).map((x) => [x, by.get(x)]), n = at.reduce((a, x) => a + x[1].length, 0), cost = n * Lifts.wedgePrice(l.T);
+    return { at, n, cost, text: `🔺 ${n > 1 ? `Wedges for ${n} pylons` : 'Wedge for a pylon'} of ${Net.head(l).name} · ${money(cost)}` };
+  },
+  buyWedges(l, slopes) {
+    const { at, n, cost } = this.wedgesFor(l, slopes);
+    if (cost > Game.money) return UI.toast(`Not enough money for the wedges: they cost ${money(cost)}.`);
+    for (const x of at) Net.wedge(...x);
+    UI.toast(`🔺 ${n > 1 ? `${n} wedges stand` : 'A wedge stands'} before the pylon${n > 1 ? 's' : ''} of ${Net.head(l).name} (${money(cost)}). The snow parts there.`);
+    Save.write();
+  },
   bindAvaPanel() {
     $('#ava-stat').onclick = () => this.setTool(this.tool === 'avalanche' ? 'select' : 'avalanche');
     $('#ava-panel').onclick = (e) => {
-      const b = e.target.closest('[data-slope], [data-guard], [data-off], [data-clear], [data-team], [data-auto], [data-at], [data-fire], [data-first], [data-open], [data-dig], [data-see]'), d = b && b.dataset, A = Avalanche, s = this.slope;
+      const b = e.target.closest('[data-slope], [data-wedge], [data-guard], [data-off], [data-clear], [data-team], [data-auto], [data-at], [data-fire], [data-first], [data-open], [data-dig], [data-see]'), d = b && b.dataset, A = Avalanche, s = this.slope;
       if (!b) return;
       const after = () => { this.refreshAvaPanel(); this.updateHud(); this.updateHover(); Save.write(); };
       if (d.team) { Game.patrol = clamp(Game.patrol + +d.team, 1, 9); A.today(); }
@@ -1536,6 +1548,7 @@ const App = {
         return UI.ask('Remove all protection?', `<p>All exploders, nets and fences in this resort go.${Game.guards.some((g) => g.free) ? ' What was free goes back to your free pieces, to place where you want.' : ''}${back ? ` You get ${money(back)} back, half of what you paid.` : ''}</p><p>Until you put up new ones, only the patrol makes the slopes safe. After snowfall what lies below stays closed until they are done.</p>`, 'Remove all', () => { A.remove(...Game.guards); after(); });
       }
       else if (d.slope === 'back') this.slope = this.guard = null;
+      else if (d.wedge) this.buyWedges(Net.lifts[+d.wedge], [this.slope]);
       else if (d.slope) {
         const x = A.slopes().find((y) => y.id === +d.slope), q = x && x.squares[0].way;
         if (!x) return;
@@ -1621,6 +1634,7 @@ const App = {
         (blast && f && !(j && j.now) ? `<button class="act" data-fire="this">💥 Shoot it down now · ${money(A.guns(s).reduce((a, g) => a + GUARDS[g.type].shot, 0))}</button>` : '') +
         (A.state(s) === 'open' ? `<label class="row"><span>The patrol goes here first</span><input type="checkbox" data-first="1"${Game.first.includes(s.id) ? ' checked' : ''}></label>` : '') +
         (j || Game.unshut.has(s.id) ? `<label class="row"><span>Keep it open below, at my risk</span><input type="checkbox" data-open="1"${Game.unshut.has(s.id) ? ' checked' : ''}></label>` : '') +
+        [...new Set([...A.bare([s]).keys()].map((l) => Net.head(l)))].map((l) => `<button class="ghost-btn" data-wedge="${Net.lifts.indexOf(l)}">${this.wedgesFor(l, [s]).text}</button>`).join('') +
         `<button class="ghost-btn" data-slope="back">◂ All slopes</button><b class="pk-group">Build here, spot by spot</b>${shop()}` + (s.guards.length ? '<b class="pk-group">Stands here</b>' : '') +
         s.guards.map((g, i) => `<div class="row"><span>${GUARDS[g.type].name}${g.squares ? `, ${(g.squares.length * SIDE * SIDE / 1e4).toFixed(1)} ha` : ''}</span><button data-off="${i}">Remove</button></div>`).join('');
     };
@@ -2346,8 +2360,9 @@ const App = {
   openPylons(l) {
     if (!l.T.pylons.length) return UI.toast(`${l.name} has no pylons.`);
     const T = l.T, start = (l.customTowers || Lifts.autoTowers(T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l))).map((t) => ({ ...t }));
+    for (const t of Lifts.wedged(l.wedges, start)) t.wedge = true;
     this.edit = {
-      l, origCustom: l.customTowers ? l.customTowers.map((t) => ({ ...t })) : null,
+      l, origCustom: l.customTowers ? l.customTowers.map((t) => ({ ...t })) : null, origWedges: l.wedges,
       origValue: Lifts.towersValue(T, start, Lifts.pylonType(l)), towers: start, sel: null, hover: null, ghost: null, profScale: null,
       wasOpen: l.opt.open || !!l.awaitInspection,
     };
@@ -2505,6 +2520,8 @@ const App = {
       $('#pp-link-note').textContent = tr && tr.linked
         ? `Linked train P${tr.i}–P${tr.j}: ${tr.n} wheels share a ${tr.deg.toFixed(1)}° bend.`
         : 'Link this pylon\'s sheaves to the next pylon (up to 4 pylons, at most 45 m apart) to spread a big bend over more wheels.';
+      const kPa = !Avalanche.survey(5) ? 0 : Avalanche.press(l.a.x + l.dir.ux * sel.s, l.a.z + l.dir.uz * sel.s); $('#pp-wedge').checked = !!sel.wedge; $('#pp-wedge-l').textContent = `🔺 Avalanche wedge · ${money(Lifts.wedgePrice(T))}`;
+      $('#pp-wedge-note').innerHTML = kPa > 50 ? `<span class="${sel.wedge ? '' : 'neg'}">The worst avalanche hits it with ${Math.round(kPa)} kPa${sel.wedge ? `, the wedge leaves ${Math.round(kPa * SPLIT)}` : ''}. Harm starts at 50.</span>` : 'No avalanche can harm this pylon.';
       const w = $('#pp-wheels'), count = !tr ? '?' : tr.mode === 'both' && !T.saddles ? `${tr.n} under + ${tr.n} over` : tr.n;
       w.max = poma ? POMA_WHEEL.most : 16; w.step = poma ? 1 : 2; w.value = sel.wheels || 0;
       $('#pp-wheels-v').textContent = sel.wheels ? `${count} wheel${count === 1 ? '' : 's'}` : `auto (${count})`;
@@ -2742,7 +2759,7 @@ const App = {
     const diff = l.planned ? 0 : Lifts.towersValue(T, e.towers, Lifts.pylonType(l)) - e.origValue;
     if (diff > 0 && diff > Game.money) return UI.toast(`Not enough money for these pylons (${money(diff)}).`);
     if (diff > 0) Game.spend(diff); else Game.money -= diff / 2;
-    this.edit = null;
+    this.edit = null; Net.version++;
     this.drawPylonOverlay();
     if (l.planned) UI.toast(`📐 ${l.name} plan updated${l.issues.length ? `. It would fail inspection: ${l.issues[0]}` : '. It would pass inspection'}.`);
     else if (l.issues.length) UI.toast(`${l.name} failed the safety inspection and stays closed: ${l.issues[0]}.`);
@@ -2762,7 +2779,7 @@ const App = {
     if (!e) return;
     this.edit = null;
     const l = e.l;
-    l.customTowers = e.origCustom;
+    l.customTowers = e.origCustom; l.wedges = e.origWedges;
     Net.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); Net.group.add(l.vis);
     if (e.wasOpen && !l.awaitInspection) Net.setLiftOpen(l, true);
     this.drawPylonOverlay();
@@ -2790,6 +2807,7 @@ const App = {
       this.applyPylons();
     };
     $('#pp-link').onchange = (ev) => { const e = this.edit; if (e && e.sel != null) { if (ev.target.checked) e.towers[e.sel].link = true; else delete e.towers[e.sel].link; this.applyPylons(); } };
+    $('#pp-wedge').onchange = (ev) => { const e = this.edit; if (e && e.sel != null) { if (ev.target.checked) e.towers[e.sel].wedge = true; else delete e.towers[e.sel].wedge; this.applyPylons(); } };
     $('#pp-wheels').oninput = (ev) => {
       const e = this.edit; if (!e || e.sel == null) return;
       const n = +ev.target.value; if (n) e.towers[e.sel].wheels = n; else delete e.towers[e.sel].wheels;
@@ -2809,6 +2827,7 @@ const App = {
     $('#pp-auto').onclick = () => { const e = this.edit, l = e.l; e.towers = Lifts.autoTowers(l.T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l)); e.sel = null; this.applyPylons(); };
     $('#pp-cancel').onclick = () => { this.cancelPylons(); this.setTool('select'); };
     $('#pp-done').onclick = () => this.finishPylons();
+    $('#lp-wedge').onclick = () => { const l = this.panelLift; if (l) { this.buyWedges(l, Avalanche.slopes()); this.refreshLiftPanel(); } };
     $('#lp-pylons').onclick = () => { const l = this.panelLift; if (l) this.openPylons(l); };
   },
 
@@ -2987,6 +3006,7 @@ const App = {
     if (l.planned) $('#lp-build').textContent = `Build it · ${money(Net.planCost(l).total)}`;
     $('#lp-remove').hidden = false;
     if (l.planned) $('#lp-remove').textContent = 'Delete plan';
+    { const w = !l.planned && Avalanche.survey(5) && this.wedgesFor(l, Avalanche.slopes()); $('#lp-wedge').hidden = !w || !w.n; if (w) $('#lp-wedge').textContent = w.text; }
     $('#lp-pylons').hidden = !l.T.pylons.length;
     // what each station connects to: pistes, lifts, lodges, footpaths (add, remove, unhook)
     if (!$('#lp-conn-box').dataset.init) { $('#lp-conn-box').dataset.init = 1; $('#lp-conn-box').open = true; }

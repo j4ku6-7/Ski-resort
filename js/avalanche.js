@@ -31,6 +31,7 @@ const BY_DAY = 0.15;                         // how likely it is that what held 
 const DAWN = 6 * 3600;                       // when the slopes are shot, before the resort opens
 const TRACE = 50;                            // m³ that stay on 10 m of a piste which a slide only crosses, for 50 m of its width
 const RESCUE = 25000;                        // € for each guest dug out
+const SPLIT = 0.2;                           // what is left of the pressure on a pylon behind a wedge: the dense snow goes round it, the powder doesn't (an estimate)
 const SHAKE = 400;                           // how far a slide of 100 000 m³ at 30 m/s sets off snow that is about to go (m). Skiers have done so from tens to hundreds of metres away
 
 const Avalanche = {
@@ -88,7 +89,7 @@ const Avalanche = {
     if (this._v === Net.version && this._t === Terrain.version && this._l === left) return this._slopes;
     this.survey(); this._v = Net.version; this._t = Terrain.version; this._l = left;
     const runs = Net.runs.filter((r) => !r.planned), lifts = Net.lifts.filter((l) => !l.planned), huts = Net.nodes.filter((n) => n.base || n.food);
-    const sig = [this._t, left, ...runs.map((r) => [r.id, r.width, Math.round(r.len)]), ...lifts.map((l) => [l.name, l.a.id, l.b.id, l.cost]), ...huts.map((n) => n.id)].join();
+    const sig = [this._t, left, ...runs.map((r) => [r.id, r.width, Math.round(r.len)]), ...lifts.map((l) => [l.name, l.a.id, l.b.id, l.cost, l.profileP && l.profileP.prof.map((p) => Math.round(p.s) + (p.wedge ? 'w' : ''))]), ...huts.map((n) => n.id)].join();
     if (sig === this._sig) return this._slopes;
     this._sig = sig;
     // which piste, and which part of a lift or which building, stands at each point of the grid
@@ -97,11 +98,11 @@ const Avalanche = {
       const R = Math.ceil(r / c), i0 = Math.round(x / c), j0 = Math.round(z / c);
       for (let j = Math.max(0, j0 - R); j <= Math.min(nz - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(nx - 1, i0 + R); i++) if ((i * c - x) ** 2 + (j * c - z) ** 2 <= r * r) map[j * nx + i] = id;
     };
-    const part = (e, cost, x, z, r, station = null) => mark(onPart, x, z, r, parts.push({ e, cost, station }) - 1);
+    const part = (e, cost, x, z, r, station = null, more = {}) => mark(onPart, x, z, r, parts.push({ e, cost, station, ...more }) - 1);
     runs.forEach((r, id) => r.dense.forEach((p, i) => { if (!p.deck && i % 2 === 0) mark(onRun, p.x, p.z, r.width / 2 + 10, id); }));
     for (const l of lifts) {
       const P = l.profileP;
-      if (P) for (const t of P.prof.slice(1, -1)) if (!t.mouth) part(l, Lifts.towerPrice(l.T, t.h != null ? t.h : t.y - P.ground(t.s), t.type), l.a.x + l.dir.ux * t.s, l.a.z + l.dir.uz * t.s, 12);
+      if (P) for (const t of P.prof.slice(1, -1)) if (!t.mouth) part(l, Lifts.towerPrice(l.T, t.h != null ? t.h : t.y - P.ground(t.s), t.type), l.a.x + l.dir.ux * t.s, l.a.z + l.dir.uz * t.s, 12, null, { s: Lifts.footAt(t), wedge: !!t.wedge });
       for (const n of [l.a, l.b]) part(l, l.T.baseCost / 2, n.x, n.z, 25, n);
     }
     for (const n of huts) part(n, n.food ? FOOD_TYPES[n.food.type].cost : 0, n.x, n.z, 25);
@@ -206,7 +207,19 @@ const Avalanche = {
     r.heap = { all, left: all, sent: !!h && h.sent, at: [...old, ...at.filter((_, i) => i % Math.ceil(at.length / 40) === 0).map(([x, z]) => [x, z, down(x, z)])].sort((a, b) => a[2] - b[2]) };
   },
   // How much of what it hits is broken, 0 to 1. A wooden house suffers from 3 kPa and is gone at 30. Lifts are steel and concrete, 50 to 300: an estimate, no source found.
-  broken(on, kPa) { return !on.e ? 0 : on.e.kind === 'lift' ? clamp((kPa - 50) / 250, 0, 1) : clamp((kPa - 3) / 27, 0, 1); },
+  broken(on, kPa) { return !on.e ? 0 : on.e.kind === 'lift' ? clamp((kPa * (on.wedge ? SPLIT : 1) - 50) / 250, 0, 1) : clamp((kPa - 3) / 27, 0, 1); },
+  // the pylons without a wedge that the most snow these slopes could ever let go would damage: which lift, and where along it
+  bare(slopes) {
+    const by = new Map();
+    for (const s of slopes) for (const [on, kPa] of s.most.hits) if (on.s != null && !on.wedge && this.broken(on, kPa) > 0) by.set(on.e, (by.get(on.e) || new Set()).add(on.s));
+    return new Map([...by].map(([l, at]) => [l, [...at].sort((a, b) => a - b)]));
+  },
+  // the most that a slide could ever press on something at this place (kPa)
+  press(x, z) {
+    const c = Terrain.cell; let most = 0;
+    for (const s of this.slopes()) for (const { way, v, n } of s.most.lines) for (let k = 0; k <= n; k++) if (Math.hypot(Math.round(way[3 * k] / c) * c - x, Math.round(way[3 * k + 1] / c) * c - z) <= 12) { most = Math.max(most, (FLOW * v[k] ** 2) / 1000); break; }
+    return most;
+  },
   // does this slide concern anybody? (a lift with only pylons in the way keeps running)
   harms(f) { return !!f && [...f.hits].some(([on, kPa]) => !on.e || on.station || this.broken(on, kPa) > 0); },
   repairs(f) { return f ? [...f.hits].reduce((a, [on, kPa]) => a + this.broken(on, kPa) * on.cost, 0) : 0; },

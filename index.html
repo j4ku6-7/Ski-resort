@@ -18,7 +18,7 @@
     <header class="menu-head">
     <div><h1>Ski Resort</h1>
     <p class="sub">Build lifts and runs on real mountains. Terrain from real elevation data.</p>
-    <small id="version">Version 172 · 24 December 2026 at 18:54</small>
+    <small id="version">Version 173 · 24 December 2026 at 19:12</small>
     <button id="install" class="cloud-btn" hidden>⬇ Install the app</button></div>
     <p class="rules">Keep your guests happy and your books in the black. You lose if you're in debt for 3 days in a row, owe more than €100 000, or your reputation falls below 15%. Progress saves automatically, and with the save server also under your player ID, so you can continue on another device.</p>
     </header>
@@ -66,7 +66,7 @@
         <button data-speed="4">4×</button>
       </span>
       <button id="more" aria-label="More">⋯</button>
-      <small id="ver" title="The version of the game you are playing">v172</small>
+      <small id="ver" title="The version of the game you are playing">v173</small>
       <span class="tb-group" id="night" hidden><button id="next-cat">🚜 Next<span class="wide"> groomer</span></button><button id="drive-cat" title="Drive this groomer yourself">🎮 Drive</button><button id="send-cat" title="Send this groomer to a piste">📍 Send</button><button id="end-night">☀ Next day</button></span>
       <button id="update" hidden>⟳ New version</button>
       <span class="tb-group more">
@@ -233,6 +233,7 @@
       <button id="lp-pylons" class="ghost-btn">⊥ Edit pylons</button>
       <button id="lp-move" class="ghost-btn"></button>
       <button id="lp-next" class="ghost-btn">⤴ Build the next section</button>
+      <button id="lp-wedge" class="ghost-btn" hidden></button>
     </div>
     <div id="lp-stats"></div>
     <div id="lp-track" hidden><p id="lp-track-note" class="small"></p><button id="lp-grade">🚜 Grade the track</button></div>
@@ -276,6 +277,8 @@
     </div>
     <div id="pp-sel" hidden>
       <div class="row"><span>Selected</span><b id="pp-sel-name"></b></div>
+      <label class="toggle"><input type="checkbox" id="pp-wedge"> <span id="pp-wedge-l"></span></label>
+      <p id="pp-wedge-note" class="dim small"></p>
       <label class="slider">Height <input type="range" id="pp-h" step="1"><span id="pp-h-v"></span></label>
       <p id="pp-h-note" class="dim small"></p>
       <label class="slider">Style <select id="pp-type" aria-label="Pylon style"></select></label>
