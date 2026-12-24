@@ -276,6 +276,7 @@ const Avalanche = {
       return snow + (!e.heap.sent ? 'It stays closed until you send groomers' : !t ? 'It waits for a free groomer' : `Groomers clear it, ${t < DAY_END ? `done about ${clock(t)}` : 'done tonight'}`);
     }
     if (e.hit === Game.day) return 'An avalanche hit it, repairs take all day';
+    if (e.bare) return Snow.why(e);
     const above = (j) => { const f = this.slide(j.s); return !!f && [...f.hits.keys()].some((on) => (on.e || on) === e); };
     return `Closed for avalanche danger, ${e.shut < DAY_END ? `until about ${clock(e.shut)}` : this.jobs.some((j) => j.by && j.at === Infinity && above(j)) ? 'until you shoot the slope above' : 'all day'}`;
   },
@@ -313,7 +314,7 @@ const Avalanche = {
     }
     let changed = false;
     for (const e of [...Net.runs, ...Net.lifts, ...Net.nodes.filter((n) => n.food)]) {
-      const t = Math.max(till.get(e) || 0, e.heap ? Infinity : 0, e.hit === Game.day ? DAY_END : 0), shut = t > Game.time ? t : 0;
+      const t = Math.max(till.get(e) || 0, e.heap || e.bare ? Infinity : 0, e.hit === Game.day ? DAY_END : 0), shut = t > Game.time ? t : 0;
       if (!!shut !== !!e.shut) changed = true;
       if (shut && !e.shut && e.queue) Game.sendAway(e, 'avalanche');
       e.shut = shut;
@@ -592,16 +593,20 @@ const Avalanche = {
       const n = m.geometry.attributes.position.count, from = 6 * Math.floor(((1 - r.heap.left / r.heap.all) * n) / 6); m.geometry.setDrawRange(from, n - from);
     }
     if (bits !== this._bits) { this._bits = bits; this.mesh('lump', [...this.flows.flatMap((f) => f.bits), ...on.flat()]); }
-    let alive = 0; const white = [0.97, 0.985, 1].map((c) => c * (1 - 0.6 * Groom.dark));
+    this.drift(P, dt);
+  },
+  // Puffs of cloud P move on by dt seconds and thin out. thick: how much one hides, falls: it sinks instead of billowing up
+  drift(P, dt) {
+    const A = P.geometry.attributes, N = A.position.count; let alive = 0; const white = [0.97, 0.985, 1].map((c) => c * (1 - 0.6 * Groom.dark));
     for (let i = 0; i < N; i++) {
       const q = P.v[i];
       if (!q) continue;
       q.t += dt; const a = q.t / q.life;
       if (a >= 1) { P.v[i] = null; A.color.setXYZW(i, 0, 0, 0, 0); alive++; continue; }
-      const slow = Math.exp(-dt / 3); q.vx *= slow; q.vz *= slow; q.vy = q.vy * slow + (q.c ? 0 : 0.5 * dt);
+      const slow = Math.exp(-dt / 3); q.vx *= slow; q.vz *= slow; q.vy = q.vy * slow + (q.falls || (q.c ? 0 : 0.5)) * dt;
       const x = A.position.getX(i) + q.vx * dt, z = A.position.getZ(i) + q.vz * dt, y = Math.max(A.position.getY(i) + q.vy * dt, Terrain.height(x, z) + 2);
       A.position.setXYZ(i, x, y, z); const [r, g, b] = q.c || white;
-      A.color.setXYZW(i, r, g, b, 0.8 * Math.min(1, a * 12) * (1 - a) ** 1.3); A.puff.setX(i, q.size * (0.6 + 2 * Math.sqrt(a))); alive++;
+      A.color.setXYZW(i, r, g, b, (q.thick || 0.8) * Math.min(1, a * 12) * (1 - a) ** 1.3); A.puff.setX(i, q.size * (0.6 + 2 * Math.sqrt(a))); alive++;
     }
     P.visible = alive > 0;
     if (alive) for (const k of ['position', 'color', 'puff']) A[k].needsUpdate = true;

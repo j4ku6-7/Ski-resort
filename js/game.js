@@ -62,16 +62,16 @@ const MEALS = {
 // ---------- weather ----------
 // Each day has a kind (which tomorrow's is follows from: weather comes in spells), the snow that fell
 // overnight (fresh powder: freeriders come for it and track it out during the day), and a wind (its strength, see FREE in wind.js) from one side that
-// rises and falls over the day; how it flows over the mountain says wind.js. vis: how much of the view shows (cloud, snowfall). Lifts stop while the gusts at their
+// rises and falls over the day; how it flows over the mountain says wind.js. How cold it is says snow.js: swing: how much warmer the afternoon is than the mean (°C), damp: the air's humidity (%). vis: how much of the view shows (cloud, snowfall). Lifts stop while the gusts at their
 // windiest place are over what their type can take (windMax), and start again once they ease.
 const WEATHER = {
-  sun:   { name: 'Sunny', icon: '☀️', visitors: 1.15, vis: 1, wind: [5, 25], night: [0, 0], cold: 0.8, sky: 0xb9d2ec, fog: 30000,
+  sun:   { name: 'Sunny', icon: '☀️', visitors: 1.15, vis: 1, wind: [5, 25], night: [0, 0], swing: 4.5, damp: 62, cold: 0.8, sky: 0xb9d2ec, fog: 30000,
            next: { sun: 0.5, cloud: 0.3, snow: 0.15, storm: 0.05 } },
-  cloud: { name: 'Cloudy', icon: '☁️', visitors: 1.0, vis: 0.7, wind: [10, 35], night: [0, 5], cold: 1.1, sky: 0xc5cdd7, fog: 16000,
+  cloud: { name: 'Cloudy', icon: '☁️', visitors: 1.0, vis: 0.7, wind: [10, 35], night: [0, 5], swing: 2, damp: 78, cold: 1.1, sky: 0xc5cdd7, fog: 16000,
            next: { sun: 0.35, cloud: 0.3, snow: 0.25, storm: 0.1 } },
-  snow:  { name: 'Snowing', icon: '🌨️', visitors: 0.85, vis: 0.3, wind: [15, 45], night: [8, 25], cold: 1.5, sky: 0xcfd5dc, fog: 6500,
+  snow:  { name: 'Snowing', icon: '🌨️', visitors: 0.85, vis: 0.3, wind: [15, 45], night: [8, 25], swing: 1, damp: 95, cold: 1.5, sky: 0xcfd5dc, fog: 6500,
            next: { sun: 0.3, cloud: 0.3, snow: 0.25, storm: 0.15 } },
-  storm: { name: 'Storm', icon: '🌬️', visitors: 0.5, vis: 0.1, wind: [55, 100], night: [20, 45], cold: 2.2, sky: 0xa8b0ba, fog: 3200,
+  storm: { name: 'Storm', icon: '🌬️', visitors: 0.5, vis: 0.1, wind: [55, 100], night: [20, 45], swing: 1, damp: 88, cold: 2.2, sky: 0xa8b0ba, fog: 3200,
            next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
 };
 const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
@@ -610,7 +610,7 @@ const Net = {
     }
     const m = this.addRunEdge({ a: r1.a, b: r2.b, dense, drop: r1.a.y - r2.b.y, cost: (r1.cost || 0) + (r2.cost || 0), points: thinLine(dense),
       diff: Math.max(r1.diff, r2.diff), maxG: Math.max(r1.maxG || 0, r2.maxG || 0), gradeDeg: r1.gradeDeg || r2.gradeDeg, cross: Math.max(r1.cross || 0, r2.cross || 0),
-      piste: r1.piste, planned: r1.planned, width: r1.width });
+      piste: r1.piste, planned: r1.planned, width: r1.width, make: r1.make || r2.make, cm: r1.cm && r2.cm && Float32Array.from([...r1.cm, ...r2.cm]) });
     const [h, g] = [r1.heap, r2.heap && { ...r2.heap, at: r2.heap.at.map(([x, z, d]) => [x, z, d + L1]) }];      // avalanche snow on either half stays
     if (h || g) m.heap = h && g ? { all: h.all + g.all, left: h.left + g.left, sent: h.sent || g.sent, at: [...h.at, ...g.at] } : h || g;
     for (const sk of Game.skiers) {                  // skiers on either half carry on along the whole run
@@ -731,7 +731,7 @@ const Net = {
     return out;
   },
 
-  freeStationSpot(T, pt, other, bottom, fps = this.footprints(), except = null) {
+  freeStationSpot(T, pt, other, bottom, fps = [...this.footprints(), ...Snow.sites()], except = null) {
     const fpAt = (x, z) => {
       const dx = other.x - x, dz = other.z - z, d = Math.hypot(dx, dz) || 1;
       return Lifts.stationFootprint(T, { x, z }, dx / d, dz / d, bottom);
@@ -906,7 +906,7 @@ const Net = {
   // Nothing is refused halfway: `bad` lists what has to change first and `warn` what the player should know, each with the
   // point (k) or the stretch above a point (leg) it is about. memo: stretches worked out before.
   linePlan(l, pts, memo = new Map()) {
-    const T = l.T, secs = this.lineOf(l), was = this.linePoints(l), n = pts.length - 1, others = this.footprints(secs), bad = [], warn = [];
+    const T = l.T, secs = this.lineOf(l), was = this.linePoints(l), n = pts.length - 1, others = [...this.footprints(secs), ...Snow.sites()], bad = [], warn = [];
     const flat = (p, q) => Math.hypot(q.x - p.x, q.z - p.z), up = (p, q) => Terrain.height(q.x, q.z) - Terrain.height(p.x, p.z);
     const name = (k) => (k === 0 ? 'bottom station' : k === n ? 'top station' : T.bends ? 'curve pylon' : 'mid-station');
     const leg = (p, q, many) => {
@@ -1051,6 +1051,7 @@ const Net = {
     const ew = Terrain.computeEarthwork(op), trees = Terrain.treesNear(op.pts, op.half).length;
     const volume = ew.cut + ew.fill, cost = volume * EARTH_COST + trees * TREE_COST;
     const out = { op, ew, trees, volume, cost, ok: false };
+    if (op.pts.some((p) => this.within(Snow.sites(), p.x, p.z, op.half))) return { ...out, msg: 'A reservoir is there: remove it first (🌨️ Snowmaking)' };
     if (volume < 1) return { ...out, msg: op.back ? 'Nothing was dug or filled here' : op.smooth ? 'The ground here is already smooth' : 'The ground here is already level' };
     if (cost > Game.money) return { ...out, msg: `Not enough money (${money(cost)})` };
     return { ...out, ok: true, msg: null };
@@ -1087,7 +1088,7 @@ const Net = {
     const e = 10, gx = Terrain.height(x + e, z) - Terrain.height(x - e, z), gz = Terrain.height(x, z + e) - Terrain.height(x, z - e);
     const rot = Math.hypot(gx, gz) > 0.5 ? Math.atan2(-gx, -gz) : Math.atan2(attach.x - x, attach.z - z);   // terrace downhill
     const fp = this.foodFootprint({ x, z }, type, rot);
-    if (this.footprints().some((f) => Lifts.overlaps(fp, f))) return { ...out, attach, rot, fp, msg: 'It would overlap another building' };
+    if ([...this.footprints(), ...Snow.sites()].some((f) => Lifts.overlaps(fp, f))) return { ...out, attach, rot, fp, msg: 'It would overlap another building' };
     const under = [];
     for (let u = -1; u <= 1; u += 0.25) for (let v = -1; v <= 1; v += 0.25) under.push({ x: fp.cx + fp.ux * fp.hl * u - fp.uz * fp.hw * v, z: fp.cz + fp.uz * fp.hl * u + fp.ux * fp.hw * v });
     const pistes = this.fieldsNear(boxOf(under, 5));
@@ -1604,6 +1605,7 @@ const Net = {
     if (!(drop > 0)) msg = 'A run has to go downhill';
     else if (climb > 10) msg = `This line climbs ${Math.round(climb)} m uphill — follow the slope down${bridged ? '' : ` (too far or too high on the other side for a bridge of ${BRIDGE_MAX} m)`}`;
     else if (blocked) msg = `${blocked.name} is in the way of the bridge`;
+    else if (dense.some((p) => !p.deck && this.within(Snow.sites(), p.x, p.z, width / 2))) msg = 'A reservoir is in the way';
     else if (maxG > 0.9) msg = `Too steep to groom (${Math.round(maxG * 100)}% in places, at most 90%)${earth ? '' : '. Turn on “Shape the ground” or take a gentler line'}`;
     else if (!free && cost > Game.money) msg = 'Not enough money';
     return { ok: !msg, msg, dense, path, len, drop, maxG, diff, cost, build, trees, colors, steepAt, points,
@@ -1669,7 +1671,7 @@ const Net = {
     this.placeRun(r, true);
     r.a.runs.push(r); r.b.runs.push(r); this.runs.push(r);
     this.redrawRuns(r.box);
-    this.rateRuns();
+    this.rateRuns(); Snow.aside(r);
     return r;
   },
 
@@ -1862,13 +1864,13 @@ const Net = {
     const jp = { x: J.x, y: J.y, z: J.z };
     const first = d.slice(0, i).concat([jp]), second = [jp].concat(d.slice(i + 1));
     const cutAt = r.path.cum[i], frac = cutAt / r.path.length;
-    const base = { diff: r.diff, maxG: r.maxG, gradeDeg: r.gradeDeg, cross: r.cross, piste: r.piste, planned: r.planned, width: r.width, wear: r.wear, cover: r.cover, skied: r.skied, natural: r.natural };
+    const base = { diff: r.diff, maxG: r.maxG, gradeDeg: r.gradeDeg, cross: r.cross, piste: r.piste, planned: r.planned, width: r.width, wear: r.wear, cover: r.cover, skied: r.skied, natural: r.natural, make: r.make }, k = r.cm && clamp(Math.round(frac * r.cm.length), 1, r.cm.length - 1);
     // detach the old segment (no refund: it is being re-used)
     this.runs.splice(this.runs.indexOf(r), 1);
     for (const n of [r.a, r.b]) n.runs = n.runs.filter((x) => x !== r);
     this.group.remove(r.vis); disposeGroup(r.vis); r.label.remove();
-    const r1 = this.addRunEdge(Object.assign({ a: r.a, b: J, dense: first, drop: r.a.y - J.y, cost: r.cost * frac, points: thinLine(first) }, base));
-    const r2 = this.addRunEdge(Object.assign({ a: J, b: r.b, dense: second, drop: J.y - r.b.y, cost: r.cost * (1 - frac), points: thinLine(second) }, base));
+    const r1 = this.addRunEdge(Object.assign({ a: r.a, b: J, dense: first, drop: r.a.y - J.y, cost: r.cost * frac, points: thinLine(first), cm: k && r.cm.slice(0, k) }, base));
+    const r2 = this.addRunEdge(Object.assign({ a: J, b: r.b, dense: second, drop: J.y - r.b.y, cost: r.cost * (1 - frac), points: thinLine(second), cm: k && r.cm.slice(k) }, base));
     for (const s of Game.skiers) {
       if (s.edge !== r) continue;
       if (s.d < cutAt) s.edge = r1; else { s.edge = r2; s.d -= cutAt; }
@@ -1948,7 +1950,7 @@ const Game = {
       });
       near.far = far; this.people[pose] = near;
     }
-    this.carMeshes = Lifts.makeCarrierMeshes(scene); Groom.reset(scene); Avalanche.reset(scene); Wind.reset(scene);
+    this.carMeshes = Lifts.makeCarrierMeshes(scene); Groom.reset(scene); Avalanche.reset(scene); Wind.reset(scene); Snow.reset(scene);
     this.skillColors = SKILL.map((s) => new THREE.Color(s.color));
     this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._q = new THREE.Quaternion();
   },
@@ -1958,7 +1960,8 @@ const Game = {
     const kind = prev && prev.tomorrow ? prev.tomorrow : pickWeather(WEATHER[(prev && prev.kind) || 'sun'].next);
     const W = WEATHER[kind], fellWith = WEATHER[(prev && prev.kind) || kind], rnd = (a, b) => a + Math.random() * (b - a);
     const fresh = Math.round((rnd(...fellWith.night) * (prev ? 1 : 0.5) + (kind === 'snow' || kind === 'storm' ? rnd(3, 10) : 0)) * Terrain.snowfall);
-    return { kind, fresh, wind: Math.round(rnd(...W.wind)), phase: Math.random() * 6.28, tomorrow: pickWeather(W.next), dir: Wind.turn(prev) };
+    const temp = prev && prev.ahead != null ? prev.ahead : Snow.mean(prev && prev.temp);
+    return { kind, fresh, wind: Math.round(rnd(...W.wind)), phase: Math.random() * 6.28, tomorrow: pickWeather(W.next), dir: Wind.turn(prev), temp, ahead: Snow.mean(temp) };
   },
   // the free wind above the peaks right now (km/h): it builds towards midday and eases again
   gale() {
@@ -2063,7 +2066,7 @@ const Game = {
   update(dtReal) {
     if (this.paused || this.dayOver || this.over) return;
     let dt = dtReal * TIME_SCALE * this.speed;
-    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); Groom.tell(Groom.dig(dt)); return; }
+    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); if (this.night) Snow.until(this.time); Groom.tell(Groom.dig(dt)); return; }
     while (dt > 0 && !this.dayOver) { const h = Math.min(dt, 2); this.step(h); dt -= h; }
   },
 
@@ -2075,7 +2078,7 @@ const Game = {
     }
     this.windClock = (this.windClock || 0) + dt;
     if (this.windClock >= 60) {                                               // every game minute
-      this.windClock = 0; this.checkWind();
+      this.windClock = 0; this.checkWind(); Snow.until(Math.min(this.time, DAY_END - 1));
       if (this.open && this.time < LAST_ARRIVAL) for (let n = Math.ceil(this.later / 10); n > 0 && this.skiers.length < MAX_SKIERS; n--) { this.later--; this.spawn(); }
     }
     Avalanche.step(dt); Groom.tell(Groom.dig(dt));
@@ -2806,7 +2809,8 @@ const Game = {
     s.walk = { x: s.node.x, z: s.node.z, to: best, len: bd };
     s.state = 'walk'; s.d = 0; s.happy -= 20; this.stats.stranded++;
     this.note('strand', -20, s.last ? s.last.name : s.cameBy ? s.cameBy.name : null);
-    if (s.node.runs.some((r) => r.shut)) this.warn('shut', 'Pistes are closed for avalanche danger, and skiers who were already up there have to walk down.');
+    if (s.node.runs.some((r) => r.bare)) this.warn('bare', 'Pistes are closed for lack of snow, and skiers who were already up there have to walk down.');
+    else if (s.node.runs.some((r) => r.shut)) this.warn('shut', 'Pistes are closed for avalanche danger, and skiers who were already up there have to walk down.');
     else this.warn('strand', 'Skiers are stuck at a dead end and walking back. Connect run ends to a lift or a lodge.');
   },
 
@@ -2843,9 +2847,9 @@ const Game = {
           const hb = Net.hubOf(r.b), junction = !hb.some((h) => h.base || h.lifts.some((x) => !x.planned)) && r.b.runs.some((x) => x.a === r.b && !x.planned);
           const lean = Math.max(0, r.cross - 0.3) * (s.skill === 0 ? 30 : 15);   // tilted side-hill piste
           // enjoyment scales with the vertical skied, so splitting a piste into segments changes nothing
-          const share = clamp(r.drop / 300, clamp(r.drop / 100, 0, 0.25), 1.5), snow = Groom.feel(r, s.skill);
-          s.happy = clamp(s.happy + (SKILL[s.skill].pref[r.diff] - lean + snow) * share, 0, 100);
-          this.note('runs', SKILL[s.skill].pref[r.diff] * share, r.name); this.note('sidehill', -lean * share, r.name); this.note('snow', snow * share, r.name);
+          const share = clamp(r.drop / 300, clamp(r.drop / 100, 0, 0.25), 1.5), snow = Groom.feel(r, s.skill), stones = Snow.stones(r), noise = Snow.noise(r);
+          s.happy = clamp(s.happy + (SKILL[s.skill].pref[r.diff] - lean + snow + stones + noise) * share, 0, 100);
+          this.note('runs', SKILL[s.skill].pref[r.diff] * share, r.name); this.note('sidehill', -lean * share, r.name); this.note('snow', snow * share, r.name); this.note('stones', stones * share, r.name); this.note('guns', noise * share, r.name);
           Groom.ski(r);
           s.route = (s.route || '') + r.piste + ',';
           if (!junction) {
@@ -2908,7 +2912,7 @@ const Game = {
     for (const n of Net.nodes) { n.eating = 0; if (n.food) { n.food.yesterday = n.food.today || 0; n.food.today = 0; n.food.visitsYesterday = n.food.visits || 0; n.food.visits = 0; } }
     this.nextWeather = this.newWeather(this.weather);              // (the snow falls while the groomers are out)
     const ops = this.dailyCost();
-    this.money -= ops;
+    this.money -= ops; this.snow.bill = 0;
     this.stats.ops = ops;
     this.dayOver = true;
     this.debtDays = this.money < 0 ? this.debtDays + 1 : 0;
@@ -2924,7 +2928,7 @@ const Game = {
     for (const l of Net.lifts) if (!l.planned) ops += Lifts.dailyCost(l);
     for (const r of Net.runs) if (!r.planned) ops += (r.len * RUN_OP_PER_M * r.width) / RUN_WIDTH;
     for (const n of Net.nodes) if (n.food) ops += FOOD_TYPES[n.food.type].op;
-    return ops + Groom.tonight().cost + Avalanche.cost();
+    return ops + Groom.tonight().cost + Avalanche.cost() + Snow.cost();
   },
 
   serialize() {
@@ -2934,7 +2938,7 @@ const Game = {
         .reduce((a, s) => [a[0] + 1, a[1] + s.happy, a[2] + s.done, a[3] + s.want], [0, 0, 0, 0])),
       rep: this.rep, debtDays: this.debtDays, stats: this.stats, prev: this.prevStats || undefined, weather: this.weather, nextWeather: this.nextWeather || undefined, cats: this.cats.map((c) => ({ type: c.type })),
       pack: this.pack, drift: Wind.save(), swept: [...this.swept].map(([k, v]) => [k, Math.round(v)]), guards: this.guards, patrol: this.patrol,
-      free: this.free, shoot: this.shoot, first: this.first, unshut: [...this.unshut], heaps: Net.runs.map((r, i) => r.heap && [i, Math.ceil(r.heap.all), Math.ceil(r.heap.left), +r.heap.sent, r.heap.at]).filter(Boolean), hit: Net.lifts.map((l, i) => (l.hit === this.day ? i : -1)).filter((i) => i >= 0),
+      snow: Snow.save(), free: this.free, shoot: this.shoot, first: this.first, unshut: [...this.unshut], heaps: Net.runs.map((r, i) => r.heap && [i, Math.ceil(r.heap.all), Math.ceil(r.heap.left), +r.heap.sent, r.heap.at]).filter(Boolean), hit: Net.lifts.map((l, i) => (l.hit === this.day ? i : -1)).filter((i) => i >= 0),
       dem: this.map.dem || 'terrarium',            // which terrain model the save was made on
       wheelLoad: 1,                                  // sheave counts follow the spans' load
       halls: 2,                                      // mid-stations have halls of their real length (2: tramways' too)
@@ -2945,7 +2949,7 @@ const Game = {
       lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined, cost: l.cost,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
-      runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, width: r.width === RUN_WIDTH ? undefined : r.width, wear: +r.wear.toFixed(3), cover: +r.cover.toFixed(2) || undefined, skied: r.skied || undefined, natural: r.natural || undefined, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
+      runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, width: r.width === RUN_WIDTH ? undefined : r.width, wear: +r.wear.toFixed(3), cover: +r.cover.toFixed(2) || undefined, skied: r.skied || undefined, natural: r.natural || undefined, cm: r.cm && [...r.cm].map(Math.round), make: r.make || undefined, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
       trees: Terrain.treeMask(),
       earthworks: this.earthworks,
     };
@@ -2982,7 +2986,7 @@ const Game = {
         if (r.piste) plan.piste = r.piste;
         const built = Net.buildRun(plan, true);
         if (Number.isFinite(r.cost)) built.cost = r.cost;
-        Object.assign(built, { wear: clamp(+r.wear || 0, 0, 1), cover: clamp(+r.cover || 0, 0, 1), skied: +r.skied || 0, natural: !!r.natural });
+        Object.assign(built, { wear: clamp(+r.wear || 0, 0, 1), cover: clamp(+r.cover || 0, 0, 1), skied: +r.skied || 0, natural: !!r.natural, make: !!r.make }); if (r.cm && r.cm.length) built.cm = Float32Array.from(r.cm);
         if (r.diff != null && !r.planned) was.push([built, r.diff]);
         const [, all, left, sent, at] = (d.heaps || []).find((h) => h[0] === i) || [];
         if (left > 0 && at.length) built.heap = { all, left, sent: !!sent, at };      // (the groomers start from the yard again)
@@ -3012,6 +3016,7 @@ const Game = {
     this.shoot = { auto: !!(d.shoot && d.shoot.auto), at: clamp(d.shoot && +d.shoot.at || 40, 30, 80) }; this.first = d.first || []; this.unshut = new Set(d.unshut);
     for (const i of d.hit || []) if (Net.lifts[i]) Net.lifts[i].hit = this.day;
     Wind.restore(d.drift); this.free = d.free || (d.shoot ? {} : Avalanche.gift()); this.gotGuards = d.shoot ? 0 : Object.values(this.free).reduce((a, n) => a + n, 0); Avalanche.today();
+    Snow.restore(d.snow); this.gotSnow = !d.snow;
     if (d.stats) this.stats = Object.assign(this.stats, d.stats);
     if (!d.stats || d.stats.repStart == null) this.stats.repStart = this.rep;   // older saves
     this.prevStats = d.prev || null;
@@ -3024,13 +3029,13 @@ const Game = {
 
   nextDay() {
     this.nextWeather = this.nextWeather || this.newWeather(this.weather);
-    Groom.morning(Groom.tonight()); Groom.dug = 0; Groom.work(SHIFT - (this.night ? this.time - DAY_END : 0)); for (const c of this.cats) c.late = false;
+    Snow.until(DAY_START + 86399); Groom.morning(Groom.tonight()); Snow.spread(Groom.tonight()); Snow.k = 0; Groom.dug = 0; Groom.work(SHIFT - (this.night ? this.time - DAY_END : 0)); for (const c of this.cats) c.late = false;
     this.day++; this.time = DAY_START; this.dayOver = this.night = false; this.arrivalAcc = this.later = 0;
     this.weather = this.nextWeather; this.nextWeather = null;
     for (const l of Net.lifts) l.windHold = false;
     for (const l of Net.lifts) { l.fill = 0; l.drain = null; }     // the carriers spent the night in the station
     this.prevStats = this.stats;
-    this.newDayStats(); Avalanche.night();
+    this.newDayStats(); Avalanche.night(); Snow.check(); Snow.report();
   },
 
   avgHappy() {
@@ -3073,7 +3078,7 @@ const Game = {
     // person s in a pose, feet (or seat) at (x, y, z), facing yaw, pitched along the slope and leaning into a turn
     const gdt = Math.max(0, this.time - (this._rt == null ? this.time : this._rt)); this._rt = this.time;   // game time since the last frame
     const gs = this.paused ? 0 : TIME_SCALE * this.speed, ease = gs ? 1 - Math.exp((-4 * gdt) / gs) : 0;       // (gdt / gs: real seconds)
-    Groom.draw(gdt); Avalanche.draw(gdt);
+    Groom.draw(gdt); Avalanche.draw(gdt); Snow.draw(gdt);
     const frame = this._frame = (this._frame || 0) + 1, far2 = (0.6 + 26 * gdt) ** 2;
     const put = (pose, s, x, y, z, yaw, sc = PEOPLE, pitch = 0, lean = 0) => {
       // from one thing to the next (a piste's end to the queue, the queue to a chair) they move over instead of jumping

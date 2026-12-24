@@ -33,7 +33,7 @@ Each card in the menu shows the resort's level, its vertical drop, how much of t
 - **St. Anton – Valluga** (Arlberg): bases in St. Anton, Nasserein and St. Christoph, with Galzig, Kapall, Rendl and the Valluga (2 811 m) above them. Almost no flat ground and few trees above 1 900 m.
 - **La Grave – La Meije** (Écrins): one base in La Grave at 1 460 m and 2 400 m of steep ground up to the Girose glacier below La Meije (3 983 m).
 
-Each map has its own treeline (about 1 550 m in the Tatras, 1 850–2 100 m in the Alps), and glaciers get an icy tint. Positions of the Alpine lift stations and peaks come from OpenStreetMap (© OpenStreetMap contributors, ODbL).
+Each map has its own treeline (about 1 550 m in the Tatras, 1 850–2 100 m in the Alps), and glaciers get an icy tint. The streams of all maps and the positions of the Alpine lift stations and peaks come from OpenStreetMap (© OpenStreetMap contributors, ODbL). How much water a stream carries in winter is worked out from the land that drains to it (`tools/water.py`).
 
 The terrain is real elevation data (AWS Terrain Tiles), sampled every 10 m and baked into `data/<resort>.js` by `tools/fetch_dem.py`. Saves made when the maps had 20 m cells load as before: the forest is laid out on the same 20 m grid, so felled trees stay felled. Where a hand-placed pylon line now touches a bump the old map smoothed over, those pylons are raised by up to 4 m, free of charge.
 
@@ -335,6 +335,14 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 - On the map, red slopes have no protection, blue ones are shot down, green ones are held; orange is how far the snow would run now. Removing protection pays back half.
 - **Taking protection away:** piece by piece in a slope's panel, or everything at once above the list of slopes. You get half of what you paid back, and pieces that were free can be placed again.
 - Older resorts keep the exploders they have and get the pieces they still need free of charge, for you to place.
+
+**Snow and snowmaking** (🌨️, key `M`): how much snow lies on a piste depends on its height. Above about 2 000 m there is plenty. In the valley it rains now and then, the snow melts, and the guests scrape some of it off. Below 20 cm stones come through and guests grumble, and below 10 cm the piste closes. While the tool is open, the pistes show their snow in colours, and the panel lists them, the thinnest first. You buy, place and pay for everything yourself:
+- **1. Dig a reservoir** (8 000, 30 000 or 90 000 m³). The flatter the ground, the less earth has to be moved and the less it costs.
+- **2. Connect it to a stream.** They run where the real ones do. The panel shows how many litres a second a stream carries and how long the filling takes: 30 l/s at most for each intake, and never more than half of a small stream. A reservoir can have several.
+- **3. Place machines beside your pistes.** Fan guns (DemacLenko Titan 4.0, TechnoAlpin TR10, or the TT10 on a tower) throw far and start at −1.5 °C on a wet thermometer, which shows less than the air: in dry weather that is still above zero. Lances (EOS, TL8) are cheap and use little power, but want colder air and lose more to the wind. The Snowfactory makes ice flakes even when it thaws: little of it, for a lot of power, and without a reservoir. The pipes are included.
+- **4. Switch on "make snow"** for the pistes you want, and set how deep the snow should get. The machines then run by themselves in the hours that are cold enough, at night and, if you allow it, during the day. They stop at that depth or when the water runs out. A switch lets them start by themselves on every piste they reach that has less than 20 cm. One m³ of water gives about 2.5 m³ of snow, and one pump brings enough for about three fan guns in very cold air.
+- At night the groomers spread the made snow along the piste, so a machine every 100 to 150 m is enough.
+- Every machine costs upkeep, and snow costs power for the fans and for pumping the water uphill. Taking something away pays back half. Fan guns on wheels can be moved.
 
 **Looks:** people, trees, buildings, groomers, stations and carriers are built in code (`js/looks.js`, `js/lifts.js`), with shadows and snow on roofs. Pistes (`js/piste.js`) lie on the snow itself, groomed in lanes with fine ribs close up, edged in their colour and marked with poles, the right-hand ones topped in orange. Carriers and people further than about 200 m away are drawn as plainer models, which look the same from there. If the game stays slow (under about 22 frames a second), shadows switch themselves off.
 

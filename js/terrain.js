@@ -144,7 +144,7 @@ const Terrain = {
     this.contours = { value: 0 };
     this.relief = { value: 1 };
     this.base = { value: this.map.minH };
-    mat.onBeforeCompile = (sh) => { this.groundLook(sh); this.driftLook(sh); };
+    mat.onBeforeCompile = (sh) => { this.groundLook(sh); this.driftLook(sh); Snow.groundLook(sh); };
     // Drawn in squares sharing the same corners, so that the graphics card skips those out of sight. The mesh itself
     // draws nothing, but it is always looked at, so changed corners always get there.
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.frustumCulled = false; geo.setDrawRange(0, 0);
@@ -752,6 +752,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
         if (rnd() < p) pts.push(px, pz, 0.7 + rnd() * 0.7);
       }
     }
+    Snow.dry(pts);
     const count = pts.length / 3;
     // Spruces, in tiles of 500 m: only the tiles in view are drawn, the near ones with fuller branches.
     const shapes = mulberry32(77), full = [Looks.spruce(12, 16, shapes), Looks.spruce(13, 14, shapes)], far = Looks.spruce(5, 8, shapes), mat = Looks.treeMat();

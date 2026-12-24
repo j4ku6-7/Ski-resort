@@ -26,7 +26,7 @@ const Piste = {
     };
     for (const r of Net.runs) if (r !== except) for (const p of r.dense) stamp(p.x, p.z, r.width / 2 + 30, 1);
     for (const l of Net.lifts) { const n = Math.ceil(l.len / 10); for (let k = 0; k <= n; k++) stamp(l.a.x + ((l.b.x - l.a.x) * k) / n, l.a.z + ((l.b.z - l.a.z) * k) / n, (l.T.gauge || 0) + 12, 2); }
-    for (const f of Net.footprints()) for (let d = -f.hl; d <= f.hl; d += c) stamp(f.cx + f.ux * d, f.cz + f.uz * d, f.hw + 14, 3);
+    for (const f of [...Net.footprints(), ...Snow.sites()]) for (let d = -f.hl; d <= f.hl; d += c) stamp(f.cx + f.ux * d, f.cz + f.uz * d, f.hw + 14, 3);
     this._taken = { key, H: Terrain.H, map };
     return map;
   },
@@ -229,7 +229,7 @@ const Piste = {
   // How a finished run's snow looks just now (see Groom.paint): a material of its own, but the same program for all.
   //   uSnow: how cut up, strips across, groomers side by side, new snow · uWork: their pass, how far they are on it, where the run starts in it, up or down · uWide: the run's width
   look() {
-    const u = { uSnow: { value: new THREE.Vector4(0, 3, 1, 0) }, uWork: { value: new THREE.Vector4(0, -1, 0, 1) }, uWide: { value: RUN_WIDTH } };
+    const u = { uSnow: { value: new THREE.Vector4(0, 3, 1, 0) }, uWork: { value: new THREE.Vector4(0, -1, 0, 1) }, uWide: { value: RUN_WIDTH }, uCover: { value: Snow.strip() }, uLong: { value: 1 }, uDepths: Snow.depths, uGoal: Snow.goal };
     return Object.assign(u, { mat: this.material('snow', u) });
   },
   _mat: {},
@@ -242,7 +242,7 @@ const Piste = {
     m.customProgramCacheKey = () => 'piste-' + kind + (look ? '+' : '');
     m.onBeforeCompile = (sh) => {
       Terrain.groundLook(sh, kind === 'path' ? 0.8 : 0.35);
-      if (look) for (const k of ['uSnow', 'uWork', 'uWide']) sh.uniforms[k] = look[k];
+      if (look) for (const k in look) if (k !== 'mat') sh.uniforms[k] = look[k];
       sh.vertexShader = 'attribute vec4 aPlace;\nattribute float aRow;\nattribute vec3 aTint;\nvarying vec4 vPlace;\nvarying float vRow;\nvarying vec3 vTint;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPlace = aPlace; vRow = aRow; vTint = aTint;');
       sh.fragmentShader = 'varying vec4 vPlace;\nvarying float vRow;\nvarying vec3 vTint;\n' + sh.fragmentShader.replace('void main() {', (look ? this.SNOW : '') + 'void main() {').replace('#include <color_fragment>', `#include <color_fragment>
   {
@@ -254,7 +254,7 @@ const Piste = {
     c *= 1.0 + (mod(floor(u), 2.0) - 0.5) * 0.04 * (1.0 - smoothstep(1.2, 4.0, px));
     c *= 1.0 - 0.09 * (1.0 - smoothstep(0.08, 0.3 + px, min(s, 1.0 - s) * 5.6)) * (1.0 - smoothstep(0.3, 1.2, px));
     c *= 1.0 + 0.05 * cos(o * 12.6) * (1.0 - smoothstep(0.06, 0.2, px));`}
-    c = mix(c, vTint, mix(${near}, ${far}, smoothstep(300.0, 2500.0, away)));
+    c = mix(c, vTint, mix(${near}, ${far}, smoothstep(300.0, 2500.0, away))${look ? ' * (1.0 - uDepths)' : ''});
     ${kind === 'path' ? '' : `
     float w = clamp(px * 2.4, 0.55, 9.0), line = smoothstep(-0.2, 0.2 + px, e) * (1.0 - smoothstep(w, w + max(px, 0.2), e)) * (1.0 - smoothstep(-1.5, 0.5, vPlace.w)) * (1.0 - smoothstep(0.0, 2.0, vPlace.z));
     c = mix(c, vTint, line * ${kind === 'plan' ? 'step(0.4, fract((vXZ.x + vXZ.y) / 26.0))' : 'mix(0.75, 1.0, smoothstep(100.0, 500.0, away))'});`}
@@ -269,6 +269,10 @@ const Piste = {
   SNOW: `uniform vec4 uSnow;
 uniform vec4 uWork;
 uniform float uWide;
+uniform sampler2D uCover;
+uniform float uLong;
+uniform float uDepths;
+uniform float uGoal;
 float heaps(vec2 p) { return tNoise(p) * 0.68 + tNoise(p * 2.2 + 5.3) * 0.32; }
 vec3 groomed(float o, float px) {
   float u = clamp((o / uWide + 0.5) * uSnow.y, 0.001, uSnow.y - 0.001), n = floor(u), s = fract(u), pass = floor(n / uSnow.z);
@@ -284,7 +288,14 @@ vec3 groomed(float o, float px) {
     c *= 1.0 + bumps * clamp((x + z) * 1.9, -0.34, 0.2);
     c *= mix(vec3(1.0), vec3(0.88, 0.92, 0.98), bumps * (1.0 - smoothstep(0.25, 0.55, h)));
   }
-  return c * (1.0 - 0.05 * rough);
+  c *= 1.0 - 0.05 * rough;
+  float cm = texture2D(uCover, vec2(vRow / uLong, 0.5)).r * 63.75;                               // where little snow is left, the ground comes through
+  if (cm < 24.0) {
+    vec2 q = mat2(0.8, 0.6, -0.6, 0.8) * vXZ; float patchy = 0.5 * tNoise(q / 19.0) + 0.3 * tNoise(q / 6.3 + 3.0) + 0.2 * mix(tNoise(q / 1.9), 0.5, smoothstep(0.5, 2.0, px));
+    c = mix(c, mix(vec3(0.42, 0.36, 0.25), vec3(0.33, 0.33, 0.19), tNoise(q / 11.0)), smoothstep(-0.05, 0.05, patchy - 0.25 - 0.03 * cm));
+  }
+  if (uDepths > 0.5) c = mix(c, cm < 20.0 ? mix(vec3(0.80, 0.08, 0.08), vec3(1.0, 0.72, 0.10), clamp((cm - 8.0) / 12.0, 0.0, 1.0)) : mix(vec3(1.0, 0.72, 0.10), vec3(0.10, 0.45, 0.95), clamp((cm - 20.0) / max(1.0, uGoal - 20.0), 0.0, 1.0)), 0.8);
+  return c;
 }
 `,
 

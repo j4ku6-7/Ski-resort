@@ -311,10 +311,55 @@ float surface(inout vec3 c) {
       two((d) => { T.limb([-0.7 * d, -0.2, 0.5], [0.7 * d, 1.5, 0.5], 0.045, 0.045, d > 0 ? 0xe08a12 : 0x15171a, 'paint', 5); T.limb([d * 7.4, -0.3, 0.5], [d * 7.4, 1.5, 0.5], 0.045, 0.045, 0xe08a12, 'paint', 5); });
       T.limb([-7.4, 1.15, 0.5], [7.4, 1.15, 0.5], 0.03, 0.03, 0xe8c21a, 'cloth', 4);
       for (let i = -6; i <= 6; i++) if (i) for (let q = 0; q < 4; q++) T.box(0.24, 0.17, 0.03, i * 1.05 + (q % 2 ? 0.12 : -0.12), 0.98 - (q >> 1) * 0.17, 0.5, (q % 2) ^ (q >> 1) ? 0x15171a : 0xf2cf1b, 'cloth');   // black and yellow checks: avalanche danger
-    } else { const g = new THREE.IcosahedronGeometry(1 / GUARD_SCALE, 0); g.computeVertexNormals(); T.add(g, 0xe6edf5, 'cloth'); }                                       // a lump of slid snow
+    } else if (!this.snowmaker(T, kind)) { const g = new THREE.IcosahedronGeometry(1 / GUARD_SCALE, 0); g.computeVertexNormals(); T.add(g, 0xe6edf5, 'cloth'); }                                       // a lump of slid snow
     return T.done();
   },
 
+  // What makes snow, after photos: fan guns, lances, a Snowfactory, and a reservoir's pump house and the weir in its stream. +z: where it blows. False if kind is none of them
+  snowmaker(T, kind) {
+    const GALV = 0xb4babf, BLACK = 0x17191c, two = (f) => { f(-1); f(1); }, small = (k) => { for (const g of T.parts) g.scale(k, k, k); return true; };
+    // a fan gun's barrel round (0, y, 0), pitched up; s: along it, u and v: across it
+    const pitch = 0.58, sin = Math.sin(pitch), cos = Math.cos(pitch), barrel = (y, blue) => {
+      const at = (s, u = 0, v = 0) => [u, y + sin * s + cos * v, cos * s - sin * v], tube = (s0, s1, r0, r1, c, f = 'paint', seg = 20) => T.limb(at(s0), at(s1), r0, r1, c, f, seg), skin = blue ? 0x1467b8 : 0xf3b31c;
+      if (blue) { tube(-0.95, -0.8, 0.8, 0.8, 0x0e4f93); tube(-0.8, -0.1, 0.78, 0.66, skin); tube(-0.1, 0.55, 0.66, 0.71, skin); tube(0.55, 0.95, 0.71, 0.92, skin); }
+      else { tube(-0.95, -0.82, 0.76, 0.76, 0xd99a10); tube(-0.82, 0.5, 0.68, 0.8, skin); tube(0.5, 0.62, 0.8, 0.88, 0xc9cdd2); tube(0.62, 0.95, 0.88, 0.88, 0xc9cdd2); two((d) => T.box(0.03, 0.34, 0.8, d * 0.76, y - 0.12, -0.05, 0xf1f3f5)); }
+      tube(0.95, 0.965, 0.74, 0.74, BLACK, 'rubber'); tube(0.965, 1.0, 0.2, 0.1, 0x33393f, 'dark', 10);                                   // looking into it: dark, the fan's hub in the middle
+      for (let i = 0; i < 24; i++) { const a = (i * Math.PI) / 12, u = Math.cos(a) * 0.81, v = Math.sin(a) * 0.81; T.limb(at(0.93, u, v), at(1.03, u * 0.97, v * 0.97), 0.035, 0.02, 0xe3e7ea, 'metal', 5); }       // nozzles
+      tube(-0.965, -0.95, 0.7, 0.7, 0x2a2f34, 'dark'); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; T.limb(at(-0.98), at(-0.98, Math.cos(a) * 0.72, Math.sin(a) * 0.72), 0.015, 0.015, 0xaab0b6, 'metal', 3); }      // the grille it sucks air through
+      two((d) => T.limb([d * 0.5, y - 0.85, 0], [d * 0.8, y, 0], 0.06, 0.06, GALV, 'galv', 6)); T.limb([0, y - 0.95, 0], [0, y - 0.6, 0], 0.34, 0.42, BLACK, 'cloth', 10);
+      T.limb(at(-0.35, 0, 0.72), at(-0.35, 0, 0.98), 0.055, 0.05, 0xff8a1e, 'paint', 8);                                                   // its beacon
+    };
+    if (kind === 'titan' || kind === 'tr10') {
+      const blue = kind === 'titan', y = 1.9; barrel(y, blue);
+      T.box(0.95, 0.8, 0.85, 0, 0.95, -0.05, blue ? 0x1467b8 : BLACK, blue ? 'paint' : 'cloth'); two((d) => { for (let i = 0; i < 4; i++) T.box(0.02, 0.05, 0.6, d * 0.485, 0.75 + i * 0.13, -0.05, blue ? 0x0b2f55 : 0x3b4248, 'dark'); });
+      T.limb([0, 0.5, 1.5], [0, 0.5, -1.45], 0.07, 0.07, GALV, 'galv', 6); T.limb([-1.05, 0.5, -1.2], [1.05, 0.5, -1.2], 0.07, 0.07, GALV, 'galv', 6);          // the frame on its three legs
+      for (const [x, z] of [[0, 1.5], [-1.05, -1.2], [1.05, -1.2]]) { T.limb([x, -0.4, z], [x, 1.15, z], 0.055, 0.055, GALV, 'galv', 6); T.limb([x, 0.02, z], [x, 0.08, z], 0.2, 0.2, GALV, 'galv', 8); T.limb([x, 1.15, z], [x + 0.2, 1.15, z], 0.025, 0.025, BLACK, 'rubber', 4); }
+      two((d) => T.limb([d * 0.95, 0.5, -1.2], [0, 1.2, 0.3], 0.045, 0.045, GALV, 'galv', 5)); T.add(new THREE.TorusGeometry(0.3, 0.05, 5, 12).rotateY(1.57), blue ? 0x23282d : 0x9da4aa, 'rubber', 0.62, 1.0, -0.35);
+    } else if (kind === 'tt10') {
+      barrel(4.1, false); T.limb([0, -1.2, 0], [0, 3.1, 0], 0.13, 0.13, GALV, 'galv', 10); T.limb([0, -0.3, 0], [0, 2.5, 0], 0.4, 0.4, 0xc4181d, 'cloth', 14); T.limb([0, 2.3, 0], [0, 2.5, 0], 0.42, 0.42, 0x8e1014, 'cloth', 14);
+      T.box(0.8, 0.62, 0.7, 0, 3.0, -0.1, 0xf3b31c); T.limb([0.3, 2.8, -0.35], [0.36, 0.5, -0.3], 0.05, 0.05, BLACK, 'rubber', 5); T.box(0.42, 1.1, 0.34, 0.95, 0.4, -0.5, 0x2f5d8c);                 // and the box with its hydrant
+    } else if (kind === 'eos' || kind === 'tl8') {
+      const c = kind === 'eos' ? 0x1467b8 : 0xf3b31c, top = [0, 10.1, 4.6], on = (s) => [0, 1.4 + (top[1] - 1.4) * s, top[2] * s];
+      T.limb([0, -1, 0], [0, 1.5, 0], 0.1, 0.1, GALV, 'galv', 8); T.limb([0, -0.3, 0], [0, 1.25, 0], 0.3, 0.3, c, 'cloth', 12); T.limb([0, 0.95, -0.24], on(0.42), 0.1, 0.075, 0xc9ced2, 'galv', 8); T.limb(on(0.4), top, 0.06, 0.045, 0xd8dcdf, 'metal', 6);
+      T.limb([0, 0.9, 0.42], on(0.24), 0.05, 0.05, 0x59616a, 'metal', 6); T.limb([0.12, 1.2, 0], [0.09, on(0.96)[1], on(0.96)[2]], 0.025, 0.025, BLACK, 'rubber', 4);
+      T.limb(on(0.965), [0, 10.35, 4.75], 0.13, 0.15, c, 'paint', 10); for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; T.limb([Math.cos(a) * 0.14, 10.2 + Math.sin(a) * 0.12, 4.66], [Math.cos(a) * 0.2, 10.3 + Math.sin(a) * 0.17, 4.9], 0.025, 0.015, 0xe3e7ea, 'metal', 4); }
+      T.box(0.4, 1.0, 0.32, 0.75, 0.35, -0.35, 0x2f5d8c); return small(0.7);
+    } else if (kind === 'factory') {
+      T.box(12.2, 2.6, 2.45, 0, 1.55, 0, 0xeef1f3); T.box(12.24, 0.5, 2.49, 0, 0.55, 0, 0x1273c4); T.box(12.3, 0.3, 2.3, 0, 0.12, 0, 0x4a5056, 'dark'); for (let i = 0; i < 21; i++) two((d) => T.box(0.06, 1.95, 0.05, -5.9 + i * 0.59, 1.8, d * 1.23, 0xd9dde1));
+      for (const x of [-4.6, -2.4]) { T.box(1.7, 1.5, 0.08, x, 1.75, 1.25, 0x23282d, 'dark'); for (let i = 0; i < 6; i++) T.box(1.6, 0.05, 0.1, x, 1.15 + i * 0.24, 1.28, 0x8f979e, 'metal'); } T.box(0.95, 2, 0.08, 0.4, 1.35, 1.26, 0x1273c4);
+      for (const x of [-4.4, -2.6, -0.8]) { T.add(new THREE.CylinderGeometry(0.72, 0.78, 0.45, 16), 0x9aa1a7, 'galv', x, 3.05, 0); T.add(new THREE.CylinderGeometry(0.6, 0.6, 0.03, 16), 0x17191c, 'dark', x, 3.29, 0); }
+      [[3.4, 1.5, 1.2], [3.4, 1.9, 2.2], [3.4, 2.9, 3.4], [3.4, 3.4, 4.7], [3.4, 3.2, 6]].forEach((q, i, P) => { if (i) T.limb(P[i - 1], q, 0.2, 0.2, 0x2b3036, 'rubber', 8); }); T.ball(3.1, 3.4, -0.2, 8.4, 0xe9eff7, 'cloth', 1.1, 0.42, 1, 12);
+      return small(0.7);
+    } else if (kind === 'pumps') {
+      T.box(9, 8, 6, 0, -1.9, 0, 0xa3a098, 'cloth'); T.box(9.1, 1.9, 6.1, 0, 3.0, 0, 0x8a6a49, 'cloth'); for (let i = 0; i < 15; i++) two((d) => T.box(0.06, 1.9, 0.05, -4.2 + i * 0.6, 3.0, d * 3.06, 0x6f5338, 'cloth'));
+      T.box(10, 0.3, 7, 0, 4.1, 0, 0x5b636b, 'galv'); T.box(9.8, 0.55, 6.8, 0, 4.5, 0, 0xe9eff7, 'cloth'); T.box(1.5, 2.2, 0.12, 2.4, 1.1, 3.05, 0x4c5a55); for (const x of [-2.8, -0.6]) { T.box(1.5, 1, 0.1, x, 1.3, 3.04, 0x23282d, 'dark'); for (let i = 0; i < 4; i++) T.box(1.4, 0.06, 0.14, x, 0.95 + i * 0.24, 3.06, 0x9aa1a7, 'metal'); }
+      return small(0.6);
+    } else if (kind === 'weir') {
+      T.box(5.6, 1.5, 0.45, 0, -0.1, 0, 0x9c9c98, 'cloth'); T.box(1.8, 1.4, 1.7, 1.5, -0.1, 1, 0xa3a39f, 'cloth'); for (let i = 0; i < 9; i++) T.box(0.05, 0.06, 1.6, 0.75 + i * 0.19, 0.64, 1, 0x4a5056, 'metal');
+      T.box(0.9, 1.7, 0.6, 3.3, 0.8, 0.9, 0x5f7468); T.box(1.05, 0.14, 0.75, 3.3, 1.72, 0.9, 0xe9eff7, 'cloth'); T.limb([2.4, 0.1, 1], [3.6, 0.1, 2.4], 0.16, 0.16, 0x2c6fb0, 'paint', 8);
+    } else return false;
+    return true;
+  },
   groomer(kind) {
     const T = new Tint(), DARK = 0x1d2024, ALU = 0xb2b8be, GLASS = 0x25343f, two = (f) => { f(-1); f(1); };
     const base = kind.replace(/w$/, ''), old = base === 'p15' || base === 'pb170', wolf = base === 'leitwolf', small = base === 'pb100';

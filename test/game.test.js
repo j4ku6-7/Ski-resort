@@ -13,7 +13,7 @@ const browser = {
   localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
 };
 for (const [k, value] of Object.entries(browser)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'data/wind.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/wind.js', 'js/avalanche.js', 'js/game.js'])
+for (const f of ['vendor/three.min.js', 'vendor/BufferGeometryUtils.js', 'data/ankogel.js', 'data/wind.js', 'data/water.js', 'js/looks.js', 'js/terrain.js', 'js/labels.js', 'js/lifts.js', 'js/piste.js', 'js/groom.js', 'js/wind.js', 'js/snow.js', 'js/avalanche.js', 'js/game.js'])
   vm.runInThisContext(read(f), { filename: f });
 const toasts = [];
 globalThis.UI = { toast: (m) => toasts.push(m), daySummary() {}, gameOver() {}, chip: String };
@@ -1239,7 +1239,7 @@ test('the wind is known on every kind of lift, also on one without a rope', () =
   }
 });
 test('the air flows over every mountain, and carries the loose snow from the crests to the lee sides', () => {
-  const names = fs.readdirSync(path.join(__dirname, '..', 'data')).filter((f) => f !== 'wind.js');
+  const names = fs.readdirSync(path.join(__dirname, '..', 'data')).filter((f) => f !== 'wind.js' && f !== 'water.js');
   for (const f of names) { const head = read('data/' + f).slice(0, 400), key = f.slice(0, -3), W = window.SKI_WIND[key], [w, h] = ['w', 'h'].map((k) => Math.floor((head.match(`"${k}": (\\d+)`)[1] - 1) / 10)); assert.ok(W && W.w === w && W.h === h && W.dirs.length === 8 && W.dirs.every((s) => atob(s).length === 2 * w * h), key); }
   boot(sample().save); Game.guards = [];
   const { Wind, Groom, SIDE, FREE } = vm.runInThisContext('({ Wind, Groom, SIDE, FREE })'), N = Wind.wide * Wind.deep, mean = (a) => a.reduce((s, v) => s + v, 0) / a.length, all = Array.from({ length: N }, (_, k) => k);
@@ -1402,4 +1402,70 @@ test('a night of heavy snow brings slides down by themselves, and exploders and 
   Game.nextWeather = { ...Game.weather, fresh: 0, wind: 0 }; Game.pack = 0; Game.nextDay(); assert.ok(Net.runs.reduce((a, r) => a + (r.heap ? r.heap.left : 0), 0) < before - 5e4); assert.ok(Game.cats.every((c) => !c.late));
   Game.guards = []; Avalanche.fit(); Game.pack = 0; Game.swept.clear(); toasts.length = 0; Game.weather = { ...Game.weather, fresh: 90, wind: 20 }; Math.random = () => 0;
   try { Avalanche.night(); assert.ok(toasts.some((t) => /came down/.test(t))); assert.ok(Avalanche.slopes().every((s) => !Avalanche.harms(Avalanche.slide(s)))); } finally { Math.random = real; }
+});
+
+test('snow melts where it is mild, thin pistes close, and an older save starts with enough of it and with no machines', () => {
+  boot(sample().save);
+  const { Snow, Avalanche, WEATHER, DAY_START, DAY_END, BARE, FIRST } = vm.runInThisContext('({ Snow, Avalanche, WEATHER, DAY_START, DAY_END, BARE, FIRST })'), runs = Net.runs.filter((r) => !r.planned), low = Terrain.map.minH;
+  assert.ok(Game.gotSnow && !Game.snow.guns.length && !Game.snow.ponds.length, 'nothing is given'); assert.ok(runs.every((r) => Snow.thin(r).cm >= FIRST && !r.bare));
+  // every mountain has its streams, inside the map and with water in them
+  for (const [key, list] of Object.entries(window.SKI_WATER)) { assert.ok(list.length > 5, key); for (const [name, b] of list) assert.ok(typeof name === 'string' && atob(b).length % 6 === 0 && atob(b).length >= 12, key); }
+  assert.ok(Snow.streams.every((s) => s.pts.every((p) => p.x >= 0 && p.z >= 0 && p.x <= Terrain.W && p.z <= Terrain.D && p.q >= 1)));
+  // colder higher up and at night, and a wet thermometer shows less: 13.7° at 20° and 50 % (Stull)
+  Game.weather = { ...Game.weather, kind: 'sun', temp: -6, ahead: -6, tomorrow: 'sun' }; Game.nextWeather = null;
+  assert.ok(Snow.air(1000, 50400) < Snow.air(0, 50400) - 4 && Snow.air(0, 93600) < Snow.air(0, 50400) - 4); assert.ok(Snow.wet(0, 50400) < Snow.air(0, 50400));
+  const air = Snow.air, damp = WEATHER.sun.damp; try { Snow.air = () => 20; WEATHER.sun.damp = 50; assert.ok(Math.abs(Snow.wet(0, 50400) - 13.7) < 0.1); } finally { Snow.air = air; WEATHER.sun.damp = damp; }
+  // a mild spell takes the snow in the valley and leaves it on top; what falls there is rain
+  const at = (e, sun = 1) => Snow.natural(e - low, sun), was = [1300, 2500].map((e) => at(e)); Game.weather.temp = Game.weather.ahead = 6; for (let k = 0; k < 24; k++) Snow.hour(DAY_START + k * 3600);
+  assert.ok(at(1300) < was[0] * 0.85 && at(2500) > was[1] * 0.9, `${was} -> ${at(1300)}, ${at(2500)}`); assert.ok(Snow.after(20, 1300 - low, 1, DAY_END, 5) < 20 && Snow.after(20, 2900 - low, 0.4, DAY_END + 28800, 5) > 20);
+  // the sunny side goes first
+  assert.ok(Snow.after(20, 1300 - low, 1.8, 46800, 0) < Snow.after(20, 1300 - low, 0.2, 46800, 0) - 0.1);
+  // too little left: closed, nobody is sent there, and open again once there is enough
+  const r = runs.reduce((a, b) => (b.b.y < a.b.y ? b : a)); r.cm.fill(BARE - 3); toasts.length = 0; Snow.check(true); assert.ok(r.bare && r.shut === Infinity && toasts.some((m) => m.includes(r.name) && /too little snow/.test(m))); assert.match(Avalanche.why(r), /Too little snow/);
+  assert.ok(runs.some((x) => !x.bare && !x.shut), 'the others stay open'); r.cm.fill(BARE + 1); Snow.check(true); assert.ok(!r.bare && !r.shut);
+  assert.ok(Snow.stones(r) < -3); r.cm.fill(40); assert.equal(Snow.stones(r), -0);
+  // guests scrape it off, more the more of them come, and a piste cut in two or joined again keeps its snow
+  Game.weather.temp = Game.weather.ahead = -15; const scraped = (n) => { r.cm.fill(40); r.passed = n; Snow.hour(DAY_START); return 40 - r.cm[0]; }; assert.ok(scraped(2000) > scraped(0) + 0.5); assert.equal(r.passed, 0);
+  const long = runs.reduce((a, b) => (b.len > a.len ? b : a)); Snow.bed(long).forEach((_, i) => { long.cm[i] = 20 + i; }); long.make = true; const sum = (l) => l.reduce((a, x) => a + (Snow.bed(x).reduce((p, c) => p + c, 0) / x.cm.length) * x.path.length, 0), had = sum([long]);
+  const J = Net.splitRun(long, long.dense.length >> 1), two = Net.runs.filter((x) => x.a === J || x.b === J); assert.equal(two.length, 2); assert.ok(two.every((x) => x.make) && Math.abs(sum(two) / had - 1) < 0.06); assert.ok(Snow.bed(two[1])[0] !== Snow.bed(two[0])[0]);
+  assert.ok(Net.mergeAt(J)); const one = Net.runs.filter((x) => x.make); assert.equal(one.length, 1); assert.ok(Math.abs(sum(one) / had - 1) < 0.06);
+});
+
+test('a reservoir fills from its stream, and bought machines make snow with its water when it is cold', () => {
+  boot(sample().save);
+  const { Snow, Piste, GUNS, PONDS, DAY_START, DAY_END, SNOW_WATER, INTAKE_COST, PUMP } = vm.runInThisContext('({ Snow, Piste, GUNS, PONDS, DAY_START, DAY_END, SNOW_WATER, INTAKE_COST, PUMP })'), S = Game.snow;
+  Game.money = 2e7; const runs = Net.runs.filter((r) => !r.planned), low = runs.reduce((a, b) => (b.b.y < a.b.y ? b : a)), P = low.dense[low.dense.length >> 1], tries = [];
+  for (let x = P.x - 1200; x <= P.x + 1200; x += 80) for (let z = P.z - 1200; z <= P.z + 1200; z += 80) tries.push(Snow.pondPlan('small', x, z));
+  const plans = tries.filter((p) => p.ok).sort((a, b) => a.cost - b.cost); assert.ok(plans.length > 5); assert.ok(tries.some((p) => /steep/.test(p.msg)) && !Snow.pondPlan('small', P.x, P.z).ok, 'not on a piste');
+  // dug: water in the middle would be 6 m deep, the crest is level all round, and earth is moved rather than carried away
+  const plan = plans[0], cash = Game.money, H0 = Float32Array.from(Terrain.H), pond = Snow.dig(plan), T = PONDS.small, h = (u, v) => Terrain.height(pond.x + pond.ux * u - pond.uz * v, pond.z + pond.uz * u + pond.ux * v);
+  assert.equal(Game.money, cash - plan.cost); assert.ok(Math.abs(h(0, 0) - (pond.y - T.deep)) < 0.7, `${h(0, 0)} ${pond.y}`); for (const v of [-T.r - 3, T.r + 3]) assert.ok(Math.abs(h(0, v) - pond.y) < 1, `crest ${h(0, v)} ${pond.y}`); assert.ok(Math.abs(h(T.long / 2 + T.r + 3, 0) - pond.y) < 1);
+  assert.ok([...plan.changes.values()].reduce((a, v) => a + v, 0) < plan.changes.size * 0.3); assert.equal(pond.water, 0); assert.equal(Snow.level({ ...pond, water: 0 }) < 0.01 && Math.abs(Snow.level({ ...pond, water: T.m3 }) - (T.deep - 1)) < 0.01, true);
+  // nothing else is built into it
+  assert.equal(Piste.taken()[Math.round(pond.z / Terrain.cell) * Terrain.nx + Math.round(pond.x / Terrain.cell)], 3); assert.match(Net.flattenPlan(Net.flattenOp([{ x: pond.x, z: pond.z }], pond.y, 40, 'raise', 5)).msg, /reservoir/); assert.ok(!Snow.pondPlan('small', pond.x + 30, pond.z).ok);
+  // no stream, no water; with one it fills slowly, and never more than half of the stream is taken
+  Snow.hour(DAY_START); assert.equal(pond.water, 0); const taps = Snow.streams.flatMap((s) => s.pts).map((q) => Snow.tapPlan(pond, q.x, q.z)).filter((t) => t.ok).sort((a, b) => a.cost - b.cost), tap = taps[0]; assert.ok(tap.take <= tap.q / 2 + 0.05 && tap.cost > INTAKE_COST); assert.ok(!Snow.tapPlan(pond, pond.x + 1, pond.z).ok || Snow.stream(pond.x, pond.z));
+  const paid = Game.money; Snow.tap(pond, tap); assert.equal(Game.money, paid - tap.cost); Snow.hour(DAY_START); assert.ok(Math.abs(pond.water - tap.take * 3.6) < 0.5); { const more = Snow.tapPlan(pond, tap.x, tap.z); assert.ok(!more.ok || more.take <= tap.q / 2 - tap.take + 0.1); }
+  pond.water = 1e9; Snow.hour(DAY_START); assert.ok(pond.water <= 1e9); pond.water = 6000;
+  // machines stand beside a piste, and are paid for with the pipe to them
+  const d = low.path.length / 2, q = low.path.at(d, {}), spot = Snow.spot(q.x - q.dz * 20, q.z + q.dx * 20); assert.ok(spot.ok, spot.msg); assert.ok(!Snow.spot(pond.x, pond.z).ok || Snow.spot(pond.x, pond.z).r); assert.ok(runs.every((r) => r.dense.every((p) => Math.hypot(p.x - spot.x, p.z - spot.z) > r.width / 2)), 'beside it, not on it');
+  const quote = Snow.quote('titan', [spot]), money = Game.money; assert.ok(quote.cost > GUNS.titan.cost); Snow.buy(quote); const g = S.guns[0]; assert.equal(Game.money, money - quote.cost); assert.equal(g.pond, pond.id); assert.ok(Snow.feeds(g).some((f) => f.r === low) && Math.abs(Snow.feeds(g).reduce((a, f) => a + f.w, 0) - 1) < 1e-9);
+  // it runs only when it is cold enough, at night, where the player wants snow and too little lies, and while there is water
+  const cold = (t) => { Game.weather = { ...Game.weather, kind: 'sun', temp: t, ahead: t, tomorrow: 'sun' }; Game.nextWeather = null; }, night = DAY_END + 14400, bed = () => runs.reduce((a, r) => a + r.cm.reduce((p, c) => p + c, 0), 0), work = (t = night) => { for (const r of runs) Snow.bed(r).fill(25); Snow.work(t); return g.out; };
+  cold(-9); assert.equal(work(), 0, 'not switched on'); assert.match(Snow.state(g)[0], /not switched on/); low.make = true; for (const r of runs) if (Snow.feeds(g).some((f) => f.r === r)) r.make = true;
+  const before = [pond.water, S.bill, S.made]; assert.ok(work() > 40); const made = g.out; assert.ok(Math.abs(before[0] - pond.water - made * SNOW_WATER) < 0.01); assert.ok(S.bill > before[1] + 4 && Math.abs(S.made - before[2] - made) < 1e-6); assert.ok(bed() > runs.reduce((a, r) => a + r.cm.length * 25, 0) + 1);
+  assert.equal(work(DAY_START + 7200), 0, 'by day it stands still'); S.day = true; assert.ok(work(DAY_START + 7200) > 0); assert.ok(Snow.noise(low) < 0); S.day = false; assert.ok(work() > 0); cold(6); assert.equal(work(), 0, 'too warm'); cold(-9);
+  pond.water = 0; assert.equal(work(), 0, 'no water'); assert.match(Snow.state(g)[0], /empty/); pond.water = 6000; S.target = 24; assert.equal(work(), 0, 'enough lies there'); S.target = 40; low.make = false; for (const r of runs) r.make = false; S.auto = true; assert.equal(work(), 0); for (const r of runs) r.cm.fill(12); Snow.work(night); assert.ok(g.out > 0, 'by itself where little is left, if the player wants that'); S.auto = false;
+  // more machines than one pump feeds: the thinnest places first
+  const more = []; for (let s = 40; s < low.path.length - 40 && more.length < 5; s += 90) { const p = low.path.at(s, {}), o = Snow.spot(p.x - p.dz * 20, p.z + p.dx * 20); if (o.ok && more.every((m) => Math.hypot(m.x - o.x, m.z - o.z) > 20)) more.push(o); }
+  Snow.buy(Snow.quote('tr10', more)); cold(-20); low.make = true; for (const r of runs) Snow.bed(r).fill(25); pond.water = 6000; Snow.work(night); assert.ok(S.guns.reduce((a, x) => a + x.out, 0) * SNOW_WATER <= PUMP * 3.6 + 0.01); const one = S.guns.reduce((a, x) => a + x.out, 0); Snow.addPump(pond); for (const r of runs) r.cm.fill(25); Snow.work(night); if (S.guns.length > 3) assert.ok(S.guns.reduce((a, x) => a + x.out, 0) > one + 1);
+  // the Snowfactory needs neither cold nor reservoir
+  cold(8); Snow.buy(Snow.quote('factory', [{ ...spot, x: spot.x + 12 }])); const f = S.guns[S.guns.length - 1]; for (const r of runs) { r.make = true; r.cm.fill(25); } Snow.work(night); assert.ok(f.out > 8 && f.pond === undefined);
+  // a night comes out the same, whether it is watched hour by hour or skipped, and the morning tells what was made
+  cold(-9); const start = copy(Game.serialize()), sleep = (steps) => { boot(copy(start)); cold(-9); Game.nextWeather = { ...Game.weather, fresh: 4 }; Game.night = true; for (const t of steps) Snow.until(t); Snow.until(DAY_START + 86399); Game.night = false; return JSON.stringify([Net.runs.map((r) => [...Snow.bed(r)]), Game.snow.ponds[0].water, Game.snow.bill]); };
+  const quick = sleep([]); assert.equal(sleep([DAY_END, DAY_END + 1800, DAY_END + 9000, DAY_END + 20000]), quick);
+  // all of it is kept in the save, and what is removed pays half back and puts the ground back
+  const kept = copy(Game.serialize()); boot(copy(kept)); assert.ok(!Game.gotSnow); assert.deepEqual(copy(Game.serialize()).snow, kept.snow); assert.deepEqual(copy(Game.serialize()).runs.map((r) => [r.cm, r.make]), kept.runs.map((r) => [r.cm, r.make]));
+  const p = Game.snow.ponds[0], gun = Game.snow.guns[0], m0 = Game.money; Snow.remove(gun); assert.equal(Game.money, m0 + gun.cost / 2); const m1 = Game.money; Snow.remove(p); assert.ok(Math.abs(Game.money - m1 - p.cost / 2 - p.taps[0].cost / 2) < 1); assert.ok(Game.snow.guns.every((x) => x.pond === undefined));
+  assert.ok(Math.abs(Terrain.height(p.x, p.z) - (() => { const k = Math.round(p.z / Terrain.cell) * Terrain.nx + Math.round(p.x / Terrain.cell); return H0[k]; })()) < 3, 'the ground is back');
 });

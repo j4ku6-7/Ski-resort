@@ -24,7 +24,7 @@ const Groom = {
   // a guest's turns wear a piste, on steep ground more than on flat, and a narrow one more than a wide one
   ski(r) {
     r.wear += (1 - r.wear) * WEAR * [0.6, 1, 1.4][r.diff] * (RUN_WIDTH / r.width);
-    r.cover *= 0.995; r.skied = (r.skied || 0) + 1;
+    r.cover *= 0.995; r.skied = (r.skied || 0) + 1; r.passed = (r.passed || 0) + 1;
   },
   // what the snow on a piste adds to a guest's enjoyment of it: most want it smooth, freeriders like bumps
   feel(r, skill) { return SKILL[skill].bumps * (r.wear - WEAR_FAIR); },
