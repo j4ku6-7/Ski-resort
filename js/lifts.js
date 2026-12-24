@@ -161,7 +161,7 @@ const LIFT_TYPES = {
 const LIFT_ALIASES = { chair: 'chair4' };   // saves from before the lift overhaul
 const POMA_RISE = 3;                         // a Poma's return rope runs this much higher on its pylons
 // a Poma pylon's wheels: radius, half the spacing along the rope, and how far each one deflects it
-const POMA_WHEEL = { R: 0.85, d: 1.15, e: 0.3 };
+const POMA_WHEEL = { R: 0.85, d: 1.15, e: 0.3, row: 1.9, most: 4 };      // (row: from one to the next of several on the same side; most: that many)
 const POMA_POLE = 1.7;                       // from a platter's clamp to the bottom of its spring housing (before the CS scale)
 const POMA_PERCH = 9.7;                      // from the clamp to the platter while nobody pulls on it
 const POMA_STATION_H = 11;                   // rope height at a Poma station: the reeled-in platters just clear the snow
@@ -809,23 +809,30 @@ const Lifts = {
     prof.sort((p, q) => p.s - q.s);
     out.prof = prof; out.towers = prof.length - 2;
     const std = prof.filter((p) => !p.dip);
-    out.dprof = std.map((p, k) => ({ s: p.s, y: p.y + ((k || bA) && (k < std.length - 1 || bB) ? rise : 0) }));
-    // the rope's slope at each pylon: its wheels are set along it
-    for (const list of [out.prof, out.dprof]) for (let k = 1; k < list.length - 1; k++) list[k].th = Math.atan2(list[k + 1].y - list[k - 1].y, list[k + 1].s - list[k - 1].s);
+    out.dprof = std.map((p, k) => ({ s: p.s, src: p.src, y: p.y + ((k || bA) && (k < std.length - 1 || bB) ? rise : 0) }));
+    // the rope's slope at each pylon: its wheels are set along it; and how much it turns there (+: it presses down)
+    for (const list of [out.prof, out.dprof]) for (let k = 1; k < list.length - 1; k++) {
+      const [o, p, q] = list.slice(k - 1, k + 2); p.th = Math.atan2(q.y - o.y, q.s - o.s); p.turn = Math.atan2(p.y - cy(o, p, p.s - 4), 4) - Math.atan2(cy(p, q, p.s + 4) - p.y, 4);
+    }
     return out;
   },
   // Where a Poma pylon's wheels are, in the line's (s, y) plane, for a rope point p (with its slope th):
   // a standard pylon has a lower wheel the rope runs over, then an upper one it runs under (an S, each
   // deflecting it by e); a terrain pylon has one wheel above the rope, holding it down.
   // mode 'support' (a dual Poma's return rope): one wheel under the rope, carrying it.
-  pomaWheels(p, mode = p.dip ? 'hold' : 'pair') {
-    const { R, d, e } = POMA_WHEEL, th = p.th || 0, c = Math.cos(th), sn = Math.sin(th);
-    if (mode === 'support') return [{ s: p.s + R * sn, y: p.y - R * c, a0: th + Math.PI * 0.64, a1: th + Math.PI * 0.36 }];
-    if (mode === 'hold') return [{ s: p.s - R * sn, y: p.y + R * c, a0: th - Math.PI * 0.64, a1: th - Math.PI * 0.36 }];
-    return [
-      { s: p.s - d * c + (R - e) * sn, y: p.y - d * sn - (R - e) * c, a0: th + Math.PI * 0.64, a1: th + Math.PI * 0.4 },
-      { s: p.s + d * c - (R - e) * sn, y: p.y + d * sn + (R - e) * c, a0: th - Math.PI * 0.6, a1: th - Math.PI * 0.36 },
-    ];
+  // The pylon's own settings (p.src) can put several in a row there, and choose the side of the rope.
+  pomaWheels(p, side) {
+    const { R, d, e, row } = POMA_WHEEL, th = p.th || 0, c = Math.cos(th), sn = Math.sin(th), { mode, n } = this.pomaSet(p, side), PI = Math.PI;
+    // a wheel t metres along the rope and v beside it, which the rope touches from a0 to a1; in a row it only just turns on those in between
+    const at = (t, v, a0, a1) => ({ s: p.s + t * c - v * sn, y: p.y + t * sn + v * c, a0: th + a0, a1: th + a1 }), k = [...Array(n).keys()], last = n - 1;
+    if (mode === 'both') return [...k.map((i) => at(-d - (last - i) * row, e - R, PI * (i ? 0.51 : 0.64), PI * (i < last ? 0.49 : 0.4))), ...k.map((i) => at(d + i * row, R - e, PI * (i ? -0.51 : -0.6), PI * (i < last ? -0.49 : -0.36)))];
+    const up = mode === 'hold' ? 1 : -1, bend = last ? (p.turn || 0) / (last * row) : 0;             // several share the bend: they stand on a curve
+    return k.map((i) => { const t = (i - last / 2) * row, a = -bend * t - (up * PI) / 2; return at(t - up * R * Math.sin(-bend * t), up * R * Math.cos(bend * t) - (bend * t * t) / 2, i ? a - up * PI * 0.01 : -up * PI * 0.64, i < last ? a + up * PI * 0.01 : -up * PI * 0.36); });
+  },
+  // how many wheels a Poma pylon has in a row, and where: under the rope (support), over it (hold), or first under and then over it (both)
+  pomaSet(p, side) {
+    const o = p.src || {};
+    return { n: clamp(o.wheels || 1, 1, POMA_WHEEL.most), mode: side || (SHEAVE_MODES[o.mode] && o.mode !== 'auto' ? o.mode : p.dip ? 'hold' : 'both') };
   },
   // In a drive station with a magazine the bullwheel hangs higher than the line's rope would meet it (P.drive.top), and each rope
   // passes an upright wheel that turns it into the line's slope: the uphill rope at the front end of the beam, the return rope
@@ -905,8 +912,8 @@ const Lifts = {
       if (i === j) {
         // enough wheels for the turn (at most MAX_BEND each) and for the load: half of each span either side
         const load = (next.s - prev.s) / 2, scoop = T.saddles && first.mouth && !press && !P.tight;       // (a 3S's long carriage climbs out of a station round a wide curve)
-        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / (scoop ? 1 : T.saddles ? 2.5 : MAX_BEND), load / SPAN_PER_WHEEL) / 2));
-        n = surface ? 2 : Math.max(2, Math.min(scoop ? 24 : 16, first.wheels || autoN));
+        const autoN = Math.max(2, 2 * Math.ceil(Math.max(1, deg / (scoop ? 1 : T.saddles ? 2.5 : MAX_BEND), surface ? 0 : load / SPAN_PER_WHEEL) / 2));
+        n = Math.max(2, Math.min(scoop ? 24 : 16, first.wheels || autoN));
         const Lt = (n - 1) * sp, c = first.s, y = first.y, tilt = (a1 + a2) / 2;
         yAt = (s) => y + Math.tan(tilt) * (s - c) - (Lt > 0 ? (bend / (2 * Lt)) * (s - c) * (s - c) : 0);
         slopeAt = (s) => Math.tan(tilt) - (Lt > 0 ? (bend / Lt) * (s - c) : 0);
@@ -972,7 +979,11 @@ const Lifts = {
   ropeDrop(T) { return Math.max(0, ...(T.ropeY || [0]).map((v) => -v)); },
   ropeDY(T, k) { return T.ropeY ? T.ropeY[k] || 0 : 0; },
   isSaddle(T, k) { return !!T.saddles && !this.ropeDY(T, k); },         // a track rope: the haul rope runs lower
-  trainFor(P, i) { return (P.trains || []).find((t) => i >= t.i && i <= t.j); },
+  trainFor(P, i) {
+    if (!P.poma) return (P.trains || []).find((t) => i >= t.i && i <= t.j);
+    const p = P.prof[i], { n, mode } = this.pomaSet(p), deg = (Math.abs(p.turn) * 180) / Math.PI, sp = POMA_WHEEL.row;      // (a Poma's pylons draw their own wheels: see pomaWheels)
+    return { i, j: i, n, mode, deg, perWheel: deg / n, press: p.turn >= 0, sp, wheelS: Array.from({ length: n }, (_, k) => p.s + (k - (n - 1) / 2) * sp), yAt: (s) => p.y + Math.tan(p.th) * (s - p.s) };
+  },
 
   // Lean that lines a pylon up with the combined pull of its two ropes (degrees).
   alignedLean(t) {
@@ -3309,9 +3320,10 @@ const Lifts = {
     this._pomaMast(parts, F, (p.dip ? yU : Math.max(yU, yD)) + R2 + 1.6, p.dip);
     // the wheels in this pylon's frame: z along the line from the foot, y up from the ground
     const local = (q, mode) => this.pomaWheels(q, mode).map((w) => ({ z: w.s - s, y: w.y - gy }));
-    if (T.dual) return this._pomaDualPylon(parts, F, ups, rets, yU, yD, local(p), p.dip ? null : local(dp || { s, y: yD + gy }, 'support'));
-    for (const rx of ups) this._pomaBracket(parts, F, rx, yU, local(p), true);
-    if (!p.dip) for (const rx of rets) this._pomaBracket(parts, F, rx, yD, local(dp || { s, y: yD + gy }), !T.dual, -1);   // a dual's outer brackets reach over the inner ones
+    const d = dp || { s, y: yD + gy }, k = Math.tan(p.th || 0), kd = Math.tan(d.th || 0);          // (the ropes' slopes)
+    if (T.dual) return this._pomaDualPylon(parts, F, ups, rets, yU, yD, local(p), p.dip ? null : local(d, 'support'), k, kd);
+    for (const rx of ups) this._pomaBracket(parts, F, rx, yU, local(p), true, 1, k);
+    if (!p.dip) for (const rx of rets) this._pomaBracket(parts, F, rx, yD, local(d), !T.dual, -1, kd);   // a dual's outer brackets reach over the inner ones
   },
   // Dual Poma pylon, after a photo, in frame F (x across, y up from the foot, z along the line): a round
   // mast, thick at the bottom and stepping in two thirds of the way up, with a ladder, a conduit and a
@@ -3319,8 +3331,8 @@ const Lifts = {
   // post down from the beam to a rocker with two big wheels (wU); over each return rope at the beam
   // ends (rets) a post to one big wheel carrying it (wD). A terrain pylon (wD null): a short beam over
   // the uphill ropes only, one hold-down wheel each.
-  _pomaDualPylon(parts, F, ups, rets, yU, yD, wU, wD) {
-    const R = POMA_WHEEL.R, all = wD ? [...wU, ...wD] : wU;
+  _pomaDualPylon(parts, F, ups, rets, yU, yD, wU, wD, kU, kD) {
+    const R = POMA_WHEEL.R, all = (wD ? [...wU, ...wD] : wU).filter((w) => Math.abs(w.z) < 1.5);           // (the beam only has to clear the middle ones)
     const yB = Math.max(...all.map((w) => w.y)) + R + 1.0, xr = Math.max(...(wD ? rets : ups).map(Math.abs)) + 0.9;
     const rb = 0.42, rt = 0.3, y1 = yB * 0.62, y2 = yB * 0.7;
     this._box(parts, 'concrete', F, 2.2, 1.6, 2.2, 0, -0.65, 0);
@@ -3336,23 +3348,29 @@ const Lifts = {
     this._box(parts, 'galv', F, 0.3, 0.9, 0.5, rb + 0.2, y1 * 0.8, -0.2);
     this._box(parts, 'edge', F, 0.7, 0.85, 0.06, 0, yB - 1.6, -(rt + 0.05));                 // number plate
     this._cyl(parts, 'pad', F, rb + 0.3, rb + 0.3, 2.4, 0, 0, 0, 16);
-    const hang = (rx, wheels, ry, dir) => {               // post from the beam beside the rope down to its wheel(s)
+    const hang = (rx, wheels, ry, dir, k) => {               // post from the beam beside the rope down to its wheel(s)
       const px = rx - dir * 0.5;                          // the side the platters' arms don't pass
       const mid = wheels.reduce((m, w) => ({ y: m.y + w.y / wheels.length, z: m.z + w.z / wheels.length }), { y: 0, z: 0 });
       this._box(parts, 'galv', F, 0.28, yB - mid.y, 0.28, px, (yB + mid.y) / 2, mid.z);
-      if (wheels.length > 1) this._strut(parts, 'galv', F, [px, wheels[0].y, wheels[0].z], [px, wheels[1].y, wheels[1].z], 0.16);   // rocker
+      this._pomaRockers(parts, F, px, wheels, 0.16);
       for (const w of wheels) {
         this._spokedWheel(parts, F, [rx, w.y, w.z], R, 'x', undefined, dir * (w.y > ry ? -1 : 1));
         this._strut(parts, 'dark', F, [rx, w.y, w.z], [px, w.y, w.z], 0.12);
       }
       // guard frame beside the wheels
       const z0 = Math.min(...wheels.map((w) => w.z)) - R - 0.35, z1 = Math.max(...wheels.map((w) => w.z)) + R + 0.35;
-      const yl = Math.min(...wheels.map((w) => w.y)) - R - 0.35;
-      for (const zz of [z0, z1]) this._tube(parts, 'galv', F, [px, yl, zz], [px, mid.y + 0.3, zz], 0.05);
-      this._tube(parts, 'galv', F, [px, yl, z0], [px, yl, z1], 0.05);
+      const long = wheels.length > 2 ? k : 0, up = (z) => long * (z - mid.z), yl = Math.min(...wheels.map((w) => w.y - up(w.z))) - R - 0.35;      // (along a row of them it follows the rope)
+      for (const zz of [z0, z1]) this._tube(parts, 'galv', F, [px, yl + up(zz), zz], [px, mid.y + 0.3 + up(zz), zz], 0.05);
+      this._tube(parts, 'galv', F, [px, yl + up(z0), z0], [px, yl + up(z1), z1], 0.05);
     };
-    for (const rx of ups) hang(rx, wU, yU, 1);            // both uphill lines run along +z
-    if (wD) for (const rx of rets) hang(rx, wD, yD, -1);
+    for (const rx of ups) hang(rx, wU, yU, 1, kU);        // both uphill lines run along +z
+    if (wD) for (const rx of rets) hang(rx, wD, yD, -1, kD);
+  },
+  // at x beside a rope: two wheels on each rocker, and from one rocker to the next a balancer beam
+  _pomaRockers(parts, F, x, wheels, w) {
+    const at = (q) => [x, q.y, q.z], pins = [];
+    for (let i = 0; i < wheels.length; i += 2) { const a = wheels[i], b = wheels[i + 1]; if (b) this._strut(parts, 'galv', F, at(a), at(b), w); pins.push(b ? { y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 } : a); }
+    for (let i = 1; i < pins.length; i++) this._strut(parts, 'galv', F, at(pins[i - 1]), at(pins[i]), w * 1.4);
   },
   // round galvanised mast with bands, a cap, a yellow number plate, a ladder and blue padding at the bottom
   _pomaMast(parts, F, top, short) {
@@ -3372,25 +3390,25 @@ const Lifts = {
   // this frame): on a standard pylon two big spoked wheels on a rocker along the rope, the rope over the
   // lower and under the upper; on a terrain pylon one wheel holding it down. Hooked rope catchers
   // before and after, and (platform) a grated platform with a railing.
-  _pomaBracket(parts, F, rx, ry, wheels, platform, dir = 1) {
+  _pomaBracket(parts, F, rx, ry, wheels, platform, dir = 1, k = 0) {
     const sx = Math.sign(rx) || 1, R = POMA_WHEEL.R, px = rx + sx * 0.55;
-    const yT = Math.max(...wheels.map((w) => w.y)) + R + 0.7, tip = rx + sx * 0.8;
+    const yT = Math.max(...wheels.filter((w) => Math.abs(w.z) < 1.5).map((w) => w.y)) + R + 0.7, tip = rx + sx * 0.8;
     this._strut(parts, 'galv', F, [sx * 0.25, yT, 0], [tip, yT, 0], 0.24);
     this._strut(parts, 'galv', F, [sx * 0.25, yT - 2.4, 0], [tip, yT - 0.1, 0], 0.17);
     this._strut(parts, 'galv', F, [rx * 0.45, yT, 0], [rx * 0.45, yT - 2.4 + (2.3 * 0.45 * Math.abs(rx)) / Math.abs(tip), 0], 0.1);
     const mid = wheels.reduce((m, w) => ({ y: m.y + w.y / wheels.length, z: m.z + w.z / wheels.length }), { y: 0, z: 0 });
     this._strut(parts, 'galv', F, [px, yT, 0], [px, mid.y, mid.z], 0.15);                           // post down to the wheels
-    if (wheels.length > 1) this._strut(parts, 'galv', F, [px, wheels[0].y, wheels[0].z], [px, wheels[1].y, wheels[1].z], 0.14);   // rocker
+    this._pomaRockers(parts, F, px, wheels, 0.14);
     for (const w of wheels) {
       this._spokedWheel(parts, F, [rx, w.y, w.z], R, 'x', undefined, dir * (w.y > ry ? -1 : 1));
       this._strut(parts, 'dark', F, [rx, w.y, w.z], [px, w.y, w.z], 0.12);                          // axle
     }
-    const zc = wheels.length > 1 ? POMA_WHEEL.d + R + 0.5 : R + 0.9;
+    const zc = wheels.length > 1 ? (wheels[wheels.length - 1].z - wheels[0].z) / 2 + R + 0.5 : R + 0.9;
     for (const zz of [mid.z - zc, mid.z + zc]) {                                                   // rope catchers
-      const xo = rx + sx * 0.35, pts = [[xo, ry + 0.25], [xo, ry - 0.65], [rx + sx * 0.14, ry - 0.65]];   // open on the side the arms pass
-      for (let k = 0; k < 2; k++) this._tube(parts, 'galv', F, [pts[k][0], pts[k][1], zz], [pts[k + 1][0], pts[k + 1][1], zz], 0.05);
-      this._strut(parts, 'galv', F, [px, ry + 0.25, zz], [rx + sx * 0.35, ry + 0.25, zz], 0.06);
-      this._strut(parts, 'galv', F, [px, ry + 0.25, zz], [px, ry + 0.25, mid.z], 0.06);
+      const y = ry + k * zz, xo = rx + sx * 0.35, pts = [[xo, y + 0.25], [xo, y - 0.65], [rx + sx * 0.14, y - 0.65]];   // open on the side the arms pass
+      for (let i = 0; i < 2; i++) this._tube(parts, 'galv', F, [pts[i][0], pts[i][1], zz], [pts[i + 1][0], pts[i + 1][1], zz], 0.05);
+      this._strut(parts, 'galv', F, [px, y + 0.25, zz], [rx + sx * 0.35, y + 0.25, zz], 0.06);
+      this._strut(parts, 'galv', F, [px, y + 0.25, zz], [px, ry + k * mid.z + 0.25, mid.z], 0.06);
     }
     if (!platform) return;
     const xa = sx * 0.55, xb = rx - sx * 0.7, yp = ry - R - 1.1, w = Math.abs(xb - xa);

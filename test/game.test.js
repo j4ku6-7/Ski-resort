@@ -599,11 +599,12 @@ test('Poma poles pass the pylons without touching them', () => {
   boot(save);
   Game.money = 1e9;
   const n = Net.nodes.find((x) => x.base), ray = new THREE.Ray(), hit = new THREE.Vector3(), hits = new Set();
-  for (const type of ['poma', 'poma2']) {
+  for (const [type, own] of [['poma'], ['poma2'], ['poma', { wheels: 4 }], ['poma2', { wheels: 3, mode: 'hold' }]]) {      // (own: how the player set their wheels)
     let plan = null;
     for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.2) plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 500, z: n.z + Math.sin(a) * 500 });
     assert.ok(plan.ok, `no line for a ${type}`);
-    const l = Net.buildLift(plan); l.vis.updateMatrixWorld(true);
+    const l = Net.buildLift(plan); if (own) Net.setTowers(l, Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y).map((t) => ({ ...t, ...own })));
+    l.vis.updateMatrixWorld(true);
     const posts = l.profileP.prof.slice(1, -1).map((p) => p.s), tris = [];
     const sOf = (v) => (v.x - l.a.x) * l.dir.ux + (v.z - l.a.z) * l.dir.uz;
     for (const m of l.vis.children) {
@@ -630,6 +631,34 @@ test('Poma poles pass the pylons without touching them', () => {
     Net.remove(l);
   }
   assert.deepEqual([...hits], []);
+});
+
+test('wheels per sheave: a surface lift gets as many as the player sets, and its rope runs over each of them', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const { Lifts, POMA_WHEEL, clamp } = vm.runInThisContext('({ Lifts, POMA_WHEEL, clamp })'), n = Net.nodes.find((x) => x.base);
+  for (const type of ['tbar', 'poma', 'poma2']) {
+    let plan = null;
+    for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.2) plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 500, z: n.z + Math.sin(a) * 500 });
+    const l = Net.buildLift(plan), auto = Lifts.autoTowers(l.T, l.a, l.a.y, l.b, l.b.y), drawn = () => l.spin.reduce((a, m) => a + m.items.length, 0), before = drawn();
+    for (const [wheels, mode] of [[4], [2, 'support'], [4, 'hold'], [4, 'both']]) {
+      const name = `${type}, ${wheels} wheels, ${mode || 'auto'}`; Net.setTowers(l, auto.map((t) => ({ ...t, wheels, ...(mode && { mode }) })));
+      const P = l.profileP, at = P.prof.slice(1, -1); assert.ok(at.length > 2 && at.every((p, i) => Lifts.trainFor(P, i + 1).n === wheels), name);
+      if (wheels === 4) assert.ok(drawn() > before + at.length * 2, `${name}: more wheels are drawn`);
+      if (!P.poma) continue;
+      for (const ret of [false, true]) {
+        const line = Lifts.pomaRopeLine(P, l.a, 0, ret).map((q) => [(q.x - l.a.x) * P.ux + (q.z - l.a.z) * P.uz, q.y]), side = ret && P.dual ? 'support' : undefined;
+        for (const p of (ret ? P.dprof : P.prof).slice(1, -1)) {
+          const W = Lifts.pomaWheels(p, side); assert.equal(W.length, wheels * (Lifts.pomaSet(p, side).mode === 'both' ? 2 : 1), name);
+          for (const w of W) {
+            const far = Math.min(...line.slice(1).map(([s, y], i) => { const [a, b] = line[i], L = (s - a) ** 2 + (y - b) ** 2 || 1, u = clamp(((w.s - a) * (s - a) + (w.y - b) * (y - b)) / L, 0, 1); return Math.hypot(a + (s - a) * u - w.s, b + (y - b) * u - w.y); }));
+            assert.ok(Math.abs(far - POMA_WHEEL.R) < 0.08, `${name}: the rope passes a wheel's middle at ${far.toFixed(2)} m`);
+          }
+        }
+      }
+    }
+    Net.remove(l);
+  }
 });
 
 test('every type of every lift can be built, chosen for a whole line, saved and loaded', () => {

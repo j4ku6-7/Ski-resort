@@ -2412,7 +2412,8 @@ const App = {
       $('#pp-h-note').textContent = middle ? 'This pylon sits inside a linked sheave train; its head follows the rope curve.' : '';
       const isY = sel.type === 'y' || sel.type === 'twin', twin = sel.type === 'twin';
       $('#pp-spread-row').hidden = !isY;
-      $('#pp-lean-row').hidden = twin; $('#pp-align').hidden = twin;      // a Y leans as a whole, twin legs stay upright
+      const poma = !!l.profileP.poma; $('#pp-lean-row').hidden = $('#pp-align').hidden = twin || poma;      // a Y leans as a whole, twin legs and a Poma's masts stay upright
+      $('#pp-link').parentNode.hidden = $('#pp-link-note').hidden = T.kind === 'surface';                   // (only chairs and cabins have trains that several pylons share)
       $('#pp-spread').min = twin ? 12 : 8; $('#pp-spread').max = twin ? 40 : 30;
       $('#pp-spread').value = sel.spread || (twin ? 22 : 16);
       $('#pp-spread-v').textContent = `${Math.round(sel.spread || (twin ? 22 : 16))} m between the ${twin ? 'legs' : 'heads'}`;
@@ -2422,8 +2423,9 @@ const App = {
       $('#pp-link-note').textContent = tr && tr.linked
         ? `Linked train P${tr.i}–P${tr.j}: ${tr.n} wheels share a ${tr.deg.toFixed(1)}° bend.`
         : 'Link this pylon\'s sheaves to the next pylon (up to 4 pylons, at most 45 m apart) to spread a big bend over more wheels.';
-      $('#pp-wheels').value = sel.wheels || 0;
-      $('#pp-wheels-v').textContent = sel.wheels ? `${sel.wheels} wheels` : `auto (${tr ? tr.n : '?'})`;
+      const w = $('#pp-wheels'), count = !tr ? '?' : tr.mode === 'both' && !T.saddles ? `${tr.n} under + ${tr.n} over` : tr.n;
+      w.max = poma ? POMA_WHEEL.most : 16; w.step = poma ? 1 : 2; w.value = sel.wheels || 0;
+      $('#pp-wheels-v').textContent = sel.wheels ? `${count} wheel${count === 1 ? '' : 's'}` : `auto (${count})`;
       // 3S: saddles under the track ropes always; the choice is whether the haul rope is held down too
       const modes = this.edit.l.T.saddles ? SADDLE_MODES : SHEAVE_MODES;
       if ($('#pp-mode').dataset.set !== (this.edit.l.T.saddles ? '3s' : 'std')) {
@@ -2432,8 +2434,8 @@ const App = {
       }
       $('#pp-mode').value = modes[sel.mode] ? sel.mode : 'auto';
       if (tr) {
-        const over = tr.perWheel > MAX_BEND;
-        $('#pp-bend').innerHTML = `Rope bends <b>${tr.deg.toFixed(1)}°</b> here, ${tr.press ? 'pressing down' : 'lifting up'} · <b class="${over ? 'neg' : ''}">${tr.perWheel.toFixed(1)}° per wheel</b> (max ${MAX_BEND}°) · ${this.edit.l.T.saddles ? SADDLE_MODES[tr.mode].toLowerCase() : SHEAVE_MODES[tr.mode].toLowerCase() + ' wheels'}` + this.forceNote(l, tr);
+        const over = tr.perWheel > MAX_BEND && !poma;
+        $('#pp-bend').innerHTML = `Rope bends <b>${tr.deg.toFixed(1)}°</b> here, ${tr.press ? 'pressing down' : 'lifting up'} · <b class="${over ? 'neg' : ''}">${tr.perWheel.toFixed(1)}° per wheel</b>${poma ? '' : ` (max ${MAX_BEND}°)`} · ${this.edit.l.T.saddles ? SADDLE_MODES[tr.mode].toLowerCase() : SHEAVE_MODES[tr.mode].toLowerCase() + ' wheels'}` + this.forceNote(l, tr);
       }
     }
   },
@@ -2537,7 +2539,7 @@ const App = {
       const tr = inf && inf.t;
       if (tr && inf.pi === tr.i) {                     // draw each train once (linked trains span several pylons)
         const lifts = !tr.press && tr.deg > 0.3 && (tr.mode === 'support' || (this.edit && this.edit.l.T.saddles));   // 3S track ropes can't be held down
-        const over = tr.perWheel > MAX_BEND, bad = over || lifts || (tr.mode === 'hold' && tr.press && tr.deg > 0.3);
+        const over = tr.perWheel > MAX_BEND && !P.poma, bad = over || lifts || (tr.mode === 'hold' && tr.press && tr.deg > 0.3);
         const top = sy(topY), wr = Math.min(4, Math.max(2, (sx(tr.sp) - sx(0)) * 0.45));
         if (tr.linked) {
           ctx.strokeStyle = '#0aa8d6'; ctx.lineWidth = 2; ctx.beginPath();
