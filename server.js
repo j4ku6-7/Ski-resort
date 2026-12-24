@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Ski Resort save server: serves the game and stores each player's progress under a player ID.
-// No dependencies. Run:  node server.js   (optional: PORT=8642 SAVES_DIR=./saves)
+// No dependencies. Run:  node server.js   (optional: PORT=8642 SAVES_DIR=./saves HOST=127.0.0.1,100.101.102.103)
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -11,6 +11,7 @@ const ROOT = __dirname;
 // keep the port the same between runs: the browser keeps its saves per address, port included
 const FIXED = !!process.env.PORT;
 const PORT = +process.env.PORT || 8642;
+const HOSTS = (process.env.HOST || '0.0.0.0').split(',');      // the addresses it answers on; without HOST every network this computer is in
 const SAVES = path.resolve(process.env.SAVES_DIR || path.join(ROOT, 'saves'));
 const MAX_BODY = 8 * 1024 * 1024;
 const ID_RE = /^[0-9A-HJKMNP-TV-Z]{10}$/;     // Crockford base32, 10 characters
@@ -48,6 +49,7 @@ function readBody(req) {
 
 // GET    /api/players/ID              -> { id, resorts: { key: { save, best, savedAt, updatedAt } } }
 // POST   /api/players/ID              -> registers the ID (no saves yet)
+// GET    /api/players/ID/RESORT?have= -> { updatedAt } while `have` is still the newest, else the whole entry
 // PUT    /api/players/ID/RESORT       body { base, force, save, best, savedAt }  -> { updatedAt } or 409 { updatedAt }
 //        (POST works the same, so the game can send it as a simple request that survives closing the tab)
 // DELETE /api/players/ID/RESORT?base=&force=1  -> { updatedAt: null } or 409
@@ -73,6 +75,7 @@ async function api(req, res, parts, url) {
   if (resort === undefined) return send(res, 405, { error: 'method not allowed' });
   const cur = doc && doc.resorts[resort];
   const at = cur ? cur.updatedAt : null;
+  if (req.method === 'GET') return send(res, 200, cur && String(at) !== url.searchParams.get('have') ? cur : { updatedAt: at });
   if (req.method === 'PUT' || req.method === 'POST') {
     if (!body.force && (body.base || null) !== at) return send(res, 409, { error: 'changed elsewhere', updatedAt: at });
     const d = doc || { id, created: new Date().toISOString(), resorts: {} };
@@ -102,7 +105,7 @@ function serveStatic(res, rel) {
   });
 }
 
-const server = http.createServer((req, res) => {
+const answer = (req, res) => {
   let url, parts;
   try { url = new URL(req.url, 'http://x'); parts = decodeURIComponent(url.pathname).split('/').filter(Boolean); }
   catch { return send(res, 400, { error: 'bad address' }); }
@@ -118,7 +121,8 @@ const server = http.createServer((req, res) => {
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain');
   serveStatic(res, parts.join('/'));
-});
+};
+const server = http.createServer(answer);
 
 // addresses other computers can use (not Docker / VM bridges)
 function addresses() {
@@ -147,11 +151,12 @@ function listen(port, tries) {
     if (port !== PORT) console.log(`Note: the address is different from usual (port ${port} instead of ${PORT}). Your player ID still works: enter it in the menu.`);
     console.log(`Ski Resort is running. Saves are kept in ${SAVES}`);
     console.log(`  On this computer:   http://localhost:${port}/`);
-    for (const a of addresses()) console.log(`  On your network:    http://${a.ip}:${port}/${a.note}`);
+    for (const a of addresses()) if (HOSTS.includes('0.0.0.0') || HOSTS.includes(a.ip)) console.log(`  On your network:    http://${a.ip}:${port}/${a.note}`);
     console.log('Press Ctrl+C to stop.');
+    for (const h of HOSTS.slice(1)) http.createServer(answer).once('error', (e) => { console.error(e.message); process.exit(1); }).listen(port, h);
   };
   server.once('error', onError);
   server.once('listening', onListening);
-  server.listen(port, '0.0.0.0');
+  server.listen(port, HOSTS[0]);
 }
 listen(PORT, 10);

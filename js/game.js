@@ -3359,15 +3359,20 @@ const Save = {
   meta(k) { return Object.assign({ rev: 0, pushed: 0, syncedAt: null, savedAt: null }, this.get('skiresort.meta.' + k)); },
   setMeta(k, m) { this.set('skiresort.meta.' + k, m); },
   changed(k) { const m = this.meta(k); m.rev++; m.savedAt = Date.now(); this.setMeta(k, m); return m; },
-  lastWrite: null, failed: false,
+  lastWrite: null, failed: false, left: false,      // left: the page is about to load a newer save, the old one must not be written over it
   write(final) {
-    if (!Game.map || Game.over) return;
+    if (!Game.map || Game.over || this.left) return;
     const k = Game.map.key;
-    const failed = !this.set(this.key(k), Game.serialize());
+    let same = false, failed = false;
+    try {
+      const text = JSON.stringify(Game.serialize());
+      same = localStorage.getItem(this.key(k)) === text;
+      if (!same) localStorage.setItem(this.key(k), text);
+    } catch { failed = true; }
     if (failed && !this.failed) UI.toast('Your progress could not be saved: this browser\'s storage is full or blocked. Press 💾 Save file to keep it.');
     this.failed = failed;
     if (!failed) {
-      this.changed(k);
+      if (!same) this.changed(k);          // a paused or hidden game isn't played: uploading it would collide with another device
       this.lastWrite = Date.now();
       Cloud.queue(k, final);
     }
@@ -3426,17 +3431,17 @@ const Save = {
 const PLAYER_ID_RE = /^[0-9A-HJKMNP-TV-Z]{10}$/;
 const Cloud = {
   ALPHA: '0123456789ABCDEFGHJKMNPQRSTVWXYZ',      // Crockford base32: no I, L, O, U
-  PUSH_GAP: 15000,
+  get gap() { return /^http:\/\/(localhost|127\.)/.test(this.server()) ? 15000 : 60000; },      // between uploads; longer over a network, a phone may be paying for it (leaving the game uploads at once)
   state: 'off',            // off (no server) · checking · ok · saving · offline · conflict
   lastSync: null, onState: null, onConflict: null, playing: null,
   timers: {}, lastPush: {}, blocked: {}, inflight: {},
 
-  none: /\.github\.io$/.test(location.hostname || ''),      // the app's web address only hands out files: saves stay on the device
+  none: /\.github\.io$/.test(location.hostname || ''),      // the app's web address only hands out files: saves stay on the device until it's linked to a server
   server() {
-    if (this.none) return null;
     let s = null;
     try { s = localStorage.getItem('skiresort.server'); } catch { /* ignore */ }
     if (s) return s.replace(/\/+$/, '');
+    if (this.none) return null;
     if (/^https?:$/.test(location.protocol)) return location.origin;      // the game was opened from server.js
     return this.found;                                                    // opened as a file: a server found on this computer
   },
@@ -3501,9 +3506,21 @@ const Cloud = {
     Save.setMeta(k, m); delete this.blocked[k];
   },
 
-  // menu: bring this browser and the cloud up to date. Returns { conflicts: { resort: cloudEntry } }
+  // the game comes to the front again: this resort's entry if another device saved it since we last agreed
+  async newer(k) {
+    const agreed = async () => { if (this.inflight[k]) await this.inflight[k].p; return Save.meta(k).syncedAt; };      // (after an upload of our own under way)
+    const have = await agreed();
+    if (!this.server()) return null;
+    try {
+      const r = await fetch(this.url(this.id(), k) + '?have=' + have, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      const c = r.ok && Save.safe(await r.json());
+      return c && c.save && await agreed() === have ? c : null;
+    } catch { return null; }
+  },
+
+  // menu: bring this browser and the cloud up to date. Returns { conflicts: { resort: cloudEntry } }, or null when it no longer matters
   async sync() {
-    const out = { conflicts: {} };
+    const out = { conflicts: {} }, run = this.run = (this.run || 0) + 1;
     if (!this.server()) { this.set('checking'); await this.detect(); }
     if (!this.server()) { this.set('off'); return out; }
     this.set('checking');
@@ -3511,13 +3528,13 @@ const Cloud = {
     try {
       doc = await this.fetchPlayer(this.id());
       if (!doc) await fetch(this.url(this.id()), { method: 'POST' });     // register the ID right away
-    } catch { this.set('offline'); return out; }
-    if (this.playing) return out;            // a game was started meanwhile: don't swap saves under it
+    } catch { if (run !== this.run) return null; this.set('offline'); return out; }
+    if (this.playing || run !== this.run) return null;            // a game was started or another ID chosen meanwhile: don't swap saves under it
     const resorts = (doc && doc.resorts) || {};
     for (const k of Object.keys(window.SKI_MAPS)) {
       const c = resorts[k], m = Save.meta(k), local = Save.read(k), dirty = !!local && m.rev !== m.pushed;
       if (c && c.updatedAt !== m.syncedAt && !m.force) {
-        if (!dirty) this.take(k, c);           // saved on another computer, nothing new here: use it
+        if (!dirty || JSON.stringify(c.save) === JSON.stringify(local)) this.take(k, c);           // saved on another device, nothing new here: use it
         else out.conflicts[k] = c;             // both changed since they last agreed: the player chooses
       } else if (local && (dirty || !c)) {
         if (!c) {                              // the cloud doesn't have it (an older save, or removed there): upload it
@@ -3539,7 +3556,7 @@ const Cloud = {
     if (!this.server() || this.blocked[k]) return;
     if (now) { clearTimeout(this.timers[k]); this.timers[k] = null; this.push(k, true); return; }
     if (this.timers[k]) return;
-    const wait = Math.max(0, this.PUSH_GAP - (Date.now() - (this.lastPush[k] || 0)));
+    const wait = Math.max(0, this.gap - (Date.now() - (this.lastPush[k] || 0)));
     this.timers[k] = setTimeout(() => { this.timers[k] = null; this.push(k); }, wait);
   },
 
@@ -3549,14 +3566,15 @@ const Cloud = {
     const m = Save.meta(k), save = Save.read(k);
     if (!save || (m.rev === m.pushed && !m.force)) return;
     const rev = m.rev;
-    const body = JSON.stringify({ base: m.syncedAt, force: !!m.force, save, best: Save.best(k), savedAt: m.savedAt });
+    const body = JSON.stringify({ base: m.syncedAt, force: !!m.force, save, best: Save.best(k), savedAt: m.savedAt }), url = this.url(this.id(), k);
     let done; const job = this.inflight[k] = { again: false, p: new Promise((r) => { done = r; }) };
     this.lastPush[k] = Date.now();
     if (this.state !== 'conflict') this.set('saving');
     try {
       // POST with a text body is a "simple" request: no preflight, and keepalive lets it finish while the tab closes
-      const r = await fetch(this.url(this.id(), k), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body,
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body,
         keepalive: !!keepalive && body.length < 60000 });
+      if (url !== this.url(this.id(), k)) return;      // linked to another ID or server meanwhile: this answer says nothing about that one
       if (r.status === 409) {
         this.blocked[k] = true; this.set('conflict');
         if (this.onConflict) this.onConflict(k);
@@ -3594,15 +3612,12 @@ const Cloud = {
     } catch { /* offline: the forced next save replaces it */ }
   },
 
-  // switch this computer to another player ID: its saves replace the ones here; resorts it doesn't have are kept and uploaded
-  adopt(id, doc) {
+  // use this player ID (and server) here from now on. Nothing is replaced: sync() uploads what only this device has, loads what only the
+  // server has, and what was played in both places is a conflict, for the player to pick
+  link(id, server) {
+    if (server) this.setServer(server);
     this.setId(id);
     this.blocked = {};
-    const resorts = (doc && doc.resorts) || {};
-    for (const k of Object.keys(window.SKI_MAPS)) {
-      if (resorts[k]) this.take(k, resorts[k]);
-      else if (Save.read(k)) { const m = Save.changed(k); m.syncedAt = null; m.force = true; Save.setMeta(k, m); this.queue(k, true); }
-      else { Save.setMeta(k, { rev: 0, pushed: 0, syncedAt: null, savedAt: null }); }
-    }
+    for (const k of Object.keys(window.SKI_MAPS)) Save.setMeta(k, { rev: Save.read(k) ? 1 : 0, pushed: 0, syncedAt: null, savedAt: Save.meta(k).savedAt });
   },
 };

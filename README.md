@@ -41,16 +41,30 @@ The terrain is real elevation data (AWS Terrain Tiles), sampled every 10 m and b
 Progress saves automatically in your browser every 20 seconds, after every change you build, at the end of each day and when you close the tab. The top bar shows when it last saved. Guests on the mountain are not kept: when you load a save made during the day, they have gone home, as happy as they were.
 
 ### Player ID and the save server
-With the save server running, progress is also stored on the server under your **player ID**, so you can continue on any computer that can reach it.
+With the save server running, progress is also stored on the server under your **player ID**, so you can continue on any phone or computer that can reach it.
 1. Start the server on one computer: `node server.js` (Node 18 or newer, no install needed). It prints the addresses to open, for example `http://localhost:8642/` on that computer and `http://192.168.1.20:8642/` for other computers on the same network. Saves are kept in the `saves/` folder (or wherever `SAVES_DIR` points; `PORT` changes the port).
 2. Open the game from that address. The menu shows your player ID, for example `K7QM4-XPA2B`, with a Copy button.
-3. On the other computer, open the same address, type the ID under **Load progress** and confirm. That computer then uses the same ID and loads your resorts. Resorts that were only played there are kept and added to the ID.
+3. On the other device, open the same address, type the ID under **Load progress** and confirm. It then uses the same ID and loads your resorts. Resorts that were only played there are added to the ID. For a resort played in both places the card shows both versions, and you pick which to keep.
 
-From then on both computers stay in sync on their own: the game uploads while you play (at most every 15 seconds) and downloads the newest progress when the menu opens. If you play the same resort on both computers without them syncing in between (for example while the server was off), the resort's card shows both versions and you pick which to keep. If the server can't be reached, the game keeps saving in the browser and uploads once the server is back.
+From then on the devices stay in step on their own. The game uploads when you leave it and while you play (at most every 15 seconds on the server's own computer, every minute over a network), and loads the newest progress when the menu opens. A resort left open on one device and played on the other goes on from there when you come back to it. If it went on in both places, the game asks. If the server can't be reached, the game keeps saving in the browser and uploads once the server is back.
+
+**The installed app** keeps its saves on the device until you link it to a server: enter the server's address and the player ID in its menu, or open a link that does both, like `https://j4ku6-7.github.io/Ski-resort/#sync=K7QM4XPA2B&server=192.168.1.20:8642`. Chrome asks once whether the game may reach your local network: allow it. Firefox lets the app only reach a server on the same computer (`server=localhost:8642`), because the server has no https.
+
+**Over Tailscale** use the computer's Tailscale address (`100.…`) as the server, and it works from anywhere. `HOST=127.0.0.1,100.x.y.z node server.js` answers only that computer and your tailnet, not every Wi-Fi the computer joins. To have it always running on Linux, save this as `~/.config/systemd/user/ski-resort.service` and run `systemctl --user enable --now ski-resort`:
+```ini
+[Service]
+Environment=HOST=127.0.0.1,100.x.y.z
+ExecStart=/usr/bin/node /path/to/Ski-resort/server.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
 
 If you open `index.html` as a file instead, the game finds a server running on the same computer by itself; for a server on another computer, enter its address in the menu. The browser keeps saves separately for the file and for each server address, so each has its own player ID: progress made in the file version uploads under the ID that the file version's menu shows.
 
-Anyone who knows a player ID can load and overwrite its progress, so share it only with yourself. To reach the server from outside your home network, run `server.js` on any machine that runs Node and is reachable from both computers.
+Anyone who knows a player ID can load and overwrite its progress, so share it only with yourself. To reach the server from outside your home network, run `server.js` on any machine that runs Node and is reachable from both devices.
 
 ### Save files
 To move a save without the server:

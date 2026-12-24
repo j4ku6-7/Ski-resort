@@ -7,6 +7,7 @@ const fingerWords = (s) => s
   .replace(/drag pylons to move them · .*/, 'drag pylons to move them')
   .replace(/\bClick to (lay|move|build)\b/g, (_, w) => w[0].toUpperCase() + w.slice(1))
   .replace(/\b(Click|click|Point at|point at|[Pp]oint(?= near| where))\b/g, (w) => (w[0] < 'a' ? 'Tap' : 'tap'));
+const when = (t) => (t ? ', ' + new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const UI = {
   // ask before doing something that can't be undone: Enter or the red button confirms, Esc cancels
   ask(title, body, ok, then) {
@@ -244,10 +245,10 @@ const App = {
         <span class="card-region">${m.region}</span>
         <span class="card-figures">${figure('Summit', fmt(top.elev) + ' m')}${figure('Vertical', fmt(m.vertical) + ' m')}${g ? figure('Blue terrain', pct(g.blue)) + figure('Cliffs', pct(g.cliff)) : ''}</span>
         <span class="card-meta">${[`▲ ${top.name}`, `${((m.w * m.cell) / 1000).toFixed(1)} × ${((m.h * m.cell) / 1000).toFixed(1)} km`, count('village', 'village'), count('view', 'viewpoint'), best && `best: ${best.days} days`].filter(Boolean).join(' · ')}</span>` +
-        (other ? `<span class="card-note">This resort was also played on another computer. Pick which progress to keep; the other is replaced.</span>` : '') +
+        (other ? `<span class="card-note">This resort was also played on another device. Pick which progress to keep; the other is replaced.</span>` : '') +
         `<span class="card-actions">` +
-        (save ? `<button class="primary" data-act="continue">Continue · Day ${save.day} · ${money(save.money)}${other ? ' (this computer)' : ''}</button>` : '') +
-        (other ? `<button class="primary" data-act="cloud">☁ Day ${other.save.day} · ${money(other.save.money)} (other computer)</button>` : '') +
+        (save ? `<button class="primary" data-act="continue">Continue · Day ${save.day} · ${money(save.money)}${other ? ` (this device${when(Save.meta(key).savedAt)})` : ''}</button>` : '') +
+        (other ? `<button class="primary" data-act="cloud">☁ Day ${other.save.day} · ${money(other.save.money)} (other device${when(other.savedAt)})</button>` : '') +
         `<button class="${save || other ? '' : 'primary'}" data-act="new">New game</button></span>`;
       b.querySelector('[data-act="new"]').onclick = () => {
         if ((save || other) && !b.classList.contains('confirm')) {
@@ -281,13 +282,12 @@ const App = {
 
   async syncCloud() {
     const r = await Cloud.sync();
-    if (!Cloud.playing) this.renderResorts(r.conflicts);
+    if (r && !Cloud.playing) this.renderResorts(r.conflicts);
   },
 
   bindCloud() {
-    const id = Cloud.id();
-    $('#cloud').hidden = $('#rules-cloud').hidden = Cloud.none;
-    $('#cloud-id').textContent = Cloud.pretty(id);
+    const link = (id, server) => { Cloud.link(id, server); $('#cloud-id').textContent = Cloud.pretty(id); this.syncCloud(); };
+    $('#cloud-id').textContent = Cloud.pretty(Cloud.id());
     $('#cloud-copy').onclick = async () => {
       const txt = Cloud.pretty(Cloud.id());
       let ok = false;
@@ -301,15 +301,15 @@ const App = {
       const srv = Cloud.server();
       $('#cloud-server-form').hidden = !!srv && Cloud.state !== 'offline';
       el.innerHTML = {
-        off: 'Saves stay in this browser. To continue on another computer with this ID, start the save server with <code>node server.js</code> and open the address it prints (or enter it below).',
+        off: 'Saves stay in this browser. To continue on another device with this ID, start the save server with <code>node server.js</code> on a computer and open the address it prints (or enter it below).',
         checking: 'Checking the save server…',
         saving: 'Saving to the server…',
         ok: Cloud.count
-          ? `Synced with the save server${Cloud.found ? ' on this computer (' + srv.replace(/^https?:\/\//, '') + ')' : ''}${at ? ' at ' + at : ''}: ${Cloud.count} resort${Cloud.count > 1 ? 's' : ''} saved under this ID. On another computer, open the server's address and enter this ID.`
+          ? `Synced with the save server${Cloud.found ? ' on this computer (' + srv.replace(/^https?:\/\//, '') + ')' : ''}${at ? ' at ' + at : ''}: ${Cloud.count} resort${Cloud.count > 1 ? 's' : ''} saved under this ID. On another device, enter this ID and the server's address.`
           : `Connected to the save server, but nothing is saved under this ID yet. Start a resort, or import a save file.` +
             (/^https?:$/.test(location.protocol) ? ' Played before by opening <code>index.html</code> as a file? Open it that way once while the server runs: it uploads that progress and shows the ID it\'s under, which you can enter here.' : ''),
-        offline: `Can't reach the save server${srv ? ' at ' + srv : ''}. Progress still saves in this browser and is uploaded once the server is back.`,
-        conflict: 'Some resorts were played on two computers. Pick which progress to keep on their cards.',
+        offline: `Can't reach the save server${srv ? ' at ' + srv : ''}. Progress still saves in this browser and is uploaded once the server is back. Is that computer on? And if this browser asked about your local network, it has to be allowed (in the settings of this site).`,
+        conflict: 'Some resorts were played on two devices. Pick which progress to keep on their cards.',
       }[Cloud.state] || '';
       if (srv) $('#cloud-server').placeholder = srv.replace(/^https?:\/\//, '');
     };
@@ -322,39 +322,41 @@ const App = {
       const other = Cloud.parseId($('#cloud-other').value);
       box.hidden = false;
       if (!other) { box.innerHTML = '<p class="danger">A player ID has 10 letters and digits, like <b>K7QM4-XPA2B</b>.</p>'; return; }
-      if (other === Cloud.id()) { box.innerHTML = '<p>That is already the ID of this computer.</p>'; return; }
-      if (!Cloud.server()) { box.innerHTML = '<p class="danger">Connect to the save server first (see above).</p>'; return; }
+      if (other === Cloud.id()) { box.innerHTML = '<p>That is already the ID of this device.</p>'; return; }
+      if (!Cloud.server()) { box.innerHTML = '<p class="danger">Connect to the save server first (below).</p>'; return; }
       box.innerHTML = '<p>Looking up ' + Cloud.pretty(other) + '…</p>';
       let doc;
       try { doc = await Cloud.fetchPlayer(other); } catch { box.innerHTML = `<p class="danger">Can't reach the save server at ${Cloud.server()}.</p>`; return; }
       const list = doc ? Object.entries(doc.resorts).filter(([k]) => window.SKI_MAPS[k]) : [];
-      if (!doc) { box.innerHTML = `<p class="danger">This server doesn't know ${Cloud.pretty(other)}. Check the ID, and that both computers use the same save server (${Cloud.server().replace(/^https?:\/\//, '')}).</p>`; return; }
-      if (!list.length) { box.innerHTML = `<p class="danger">${Cloud.pretty(other)} exists, but nothing is saved under it yet. On the computer that has the progress, open the game's menu while it's connected to this server: that uploads it. Then try again.</p>`; return; }
-      const here = Object.keys(window.SKI_MAPS).filter((k) => Save.read(k));
-      const replaced = here.filter((k) => doc.resorts[k]);
+      if (!doc) { box.innerHTML = `<p class="danger">This server doesn't know ${Cloud.pretty(other)}. Check the ID, and that both devices use the same save server (${Cloud.server().replace(/^https?:\/\//, '')}).</p>`; return; }
+      if (!list.length) { box.innerHTML = `<p class="danger">${Cloud.pretty(other)} exists, but nothing is saved under it yet. On the device that has the progress, open the game's menu while it's connected to this server: that uploads it. Then try again.</p>`; return; }
+      const both = list.filter(([k]) => Save.read(k));
       box.innerHTML = `<p><b>${Cloud.pretty(other)}</b> has:</p>` +
         list.map(([k, c]) => `<div class="row"><span>${window.SKI_MAPS[k].name}</span><b>Day ${c.save.day} · ${money(c.save.money)}</b></div>`).join('') +
-        (replaced.length ? `<p class="danger">This replaces the progress on this computer for ${replaced.map((k) => `${window.SKI_MAPS[k].name} (day ${Save.read(k).day})`).join(', ')}.</p>` : '') +
-        (here.length > replaced.length ? `<p class="dim">Resorts only played here are kept and added to ${Cloud.pretty(other)}.</p>` : '') +
-        `<p class="dim">This computer then uses ${Cloud.pretty(other)}. Write down ${Cloud.pretty(Cloud.id())} first if you want to come back to it.</p>` +
+        (both.length ? `<p>Also played here: ${both.map(([k]) => `${window.SKI_MAPS[k].name} (day ${Save.read(k).day})`).join(', ')}. You then pick on the card which progress to keep.</p>` : '') +
+        `<p class="dim">Resorts only played here are added to ${Cloud.pretty(other)}. Write down ${Cloud.pretty(Cloud.id())} first if you want to come back to it.</p>` +
         `<div class="btns"><button id="cloud-ok">Use ${Cloud.pretty(other)} here</button><button id="cloud-cancel" class="ghost">Cancel</button></div>`;
       $('#cloud-cancel').onclick = () => { box.hidden = true; };
       $('#cloud-ok').onclick = () => {
-        Cloud.adopt(other, doc);
         box.hidden = true; $('#cloud-other').value = '';
-        $('#cloud-id').textContent = Cloud.pretty(other);
-        Cloud.lastSync = Date.now(); Cloud.set('ok');
-        this.renderResorts({});
+        link(other);
       };
     };
     $('#cloud-server-form').onsubmit = async (e) => {
       e.preventDefault();
-      const url = Cloud.normalizeServer($('#cloud-server').value);
-      if (!url && $('#cloud-server').value.trim()) { box.hidden = false; box.innerHTML = '<p class="danger">That is not a server address. Use the one <code>node server.js</code> prints, like 192.168.1.20:8080.</p>'; return; }
-      Cloud.setServer(url);
+      const typed = $('#cloud-server').value.trim(), url = typed && Cloud.normalizeServer(typed);
+      if (typed && !url) { box.hidden = false; box.innerHTML = '<p class="danger">That is not a server address. Use the one <code>node server.js</code> prints, like 192.168.1.20:8642.</p>'; return; }
       box.hidden = true;
-      this.syncCloud();
+      if (url && url !== Cloud.server()) link(Cloud.id(), url); else this.syncCloud();      // (nothing typed: try the same one again)
     };
+
+    // a link that sets up a device: …/#sync=PLAYERID&server=ADDRESS
+    const q = new URLSearchParams(location.hash.slice(1)), id = Cloud.parseId(q.get('sync')), url = Cloud.normalizeServer(q.get('server')) || Cloud.server();
+    if (id && url && (id !== Cloud.id() || url !== Cloud.server())) UI.ask('Link this device?',
+      `<p>Its progress is then kept in step with the save server <b>${url.replace(/^https?:\/\//, '')}</b> under the player ID <b>${Cloud.pretty(id)}</b>. A resort played in both places keeps both versions until you pick one.</p><p>If the browser asks about devices on your local network, allow it.</p>`,
+      'Link', () => { history.replaceState(null, '', location.pathname); link(id, url); });
+    addEventListener('hashchange', () => { if (location.hash.startsWith('#sync=')) location.reload(); });
+    addEventListener('visibilitychange', () => { if (!document.hidden && !Cloud.playing && Cloud.server()) this.syncCloud(); });
   },
 
   // small "saved" note in the top bar
@@ -373,7 +375,7 @@ const App = {
       ok: `Saved in this browser and on the save server under player ID ${Cloud.pretty(Cloud.id())}.`,
       saving: 'Uploading to the save server…',
       offline: "Saved in this browser. The save server can't be reached; it's uploaded once it's back.",
-      conflict: 'Another computer saved this resort meanwhile. It keeps saving in this browser; open the menu to choose which progress to keep.',
+      conflict: 'Another device saved this resort meanwhile. It keeps saving in this browser; open the menu to choose which progress to keep.',
       off: 'Saved in this browser. Start the save server (node server.js) to keep progress under your player ID.',
     }[Cloud.state] || '';
   },
@@ -541,11 +543,25 @@ const App = {
     if (save && Game.raised.length) UI.toast(`The mountain is now mapped every 10 m instead of 20 m. Some hand-placed pylons on ${Game.raised.join(', ')} were raised a few metres, free of charge, so the carriers clear bumps the old map smoothed over.`);
     if (save && Game.gotCats) UI.toast(`Your pistes are now groomed by real groomers: you got ${Game.cats.length} for free, enough for all of them. See 🚜 Grooming.`);
     if (save && Game.gotGuards) UI.toast(`Avalanches now run as far as the new snow makes them, so more slopes can reach what you built. You got ${Game.gotGuards} exploder${Game.gotGuards > 1 ? 's and nets' : ''} for free: place them by hand under ❄ Avalanches${Avalanche.inPath && Avalanche.inPath.length ? `, first above ${Avalanche.names(Avalanche.inPath)}, where a slide would break something` : ''}. After snowy nights you fire them yourself, before the resort opens.`);
-    setInterval(() => Save.write(), 20000);
+    let checking = false;
+    // the resort went on on another device: go on from there. What was played here since the last upload is only given up if the player says so
+    const elsewhere = (c) => {
+      const go = async () => { Cloud.take(key, await Cloud.newer(key) || c); Save.left = true; location.replace('?go=' + key); }, m = Save.meta(key);
+      if (m.rev === m.pushed) return go();
+      if (UI.asking) return;
+      this.setSpeed(0);
+      UI.ask('Played on another device', `<p>There: <b>day ${c.save.day} · ${money(c.save.money)}</b>${when(c.savedAt)}<br>Here: <b>day ${Game.day} · ${money(Game.money)}</b></p><p>Going on from there gives up what was played here since. Cancel stays here; the Menu then shows both, to pick the one to keep.</p>`, 'Go on from there', go);
+    };
+    if (save && Cloud.server()) { Save.changed(key); Cloud.queue(key, true); }      // played here from now on: this resort still open on another device hears of it at its next upload
+    setInterval(() => { if (!checking) Save.write(); }, 20000);
     addEventListener('beforeunload', () => Save.write(true));
     // the tab going to the background (or a phone locking) may be the last chance to upload
-    addEventListener('visibilitychange', () => { if (document.hidden) Save.write(true); });
-    Cloud.onConflict = () => UI.toast('This resort was saved from another computer meanwhile. Your progress keeps saving in this browser; open the Menu to choose which to keep.');
+    addEventListener('visibilitychange', async () => {
+      if (document.hidden) return Save.write(true);
+      checking = true; const c = await Cloud.newer(key); checking = false;
+      if (c) elsewhere(c);
+    });
+    Cloud.onConflict = async () => { const c = await Cloud.newer(key); if (c) elsewhere(c); };
     this.saveState();
     this.last = performance.now(); this.openDawn();
     requestAnimationFrame(() => this.loop());
@@ -3120,6 +3136,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 addEventListener('DOMContentLoaded', () => {
   App.init();
-  const again = new URLSearchParams(location.search).get('new');
-  if (again && window.SKI_MAPS[again]) { history.replaceState(null, '', location.pathname); App.start(again, null); }
+  const q = new URLSearchParams(location.search), key = q.get('new') || q.get('go');      // right into a new game, or on with the save
+  if (window.SKI_MAPS[key]) { history.replaceState(null, '', location.pathname); App.start(key, q.get('new') ? null : Save.read(key)); }
 });
