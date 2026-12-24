@@ -654,13 +654,15 @@ const App = {
 
     for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => this.setTool(b.dataset.tool);
     for (const b of document.querySelectorAll('[data-speed]')) b.onclick = () => this.setSpeed(this.speedOf(b));
-    $('#next-day').onclick = $('#end-night').onclick = () => { $('#summary').hidden = $('#night').hidden = true; this.follow = null; if (Game.night) this.setSpeed(this.daySpeed); Game.nextDay(); Save.write(true); this.openDawn(); };
+    $('#next-day').onclick = $('#end-night').onclick = () => { $('#summary').hidden = $('#night').hidden = true; this.follow = this.sending = null; if (Game.night) this.setSpeed(this.daySpeed); Game.nextDay(); Save.write(true); this.openDawn(); };
     $('#watch-cats').onclick = () => {
       $('#summary').hidden = true; $('#night').hidden = false;
       Game.dayOver = false; Game.night = true; Game.time = DAY_END + CAT_GAP; this.daySpeed = Game.speed; this.setSpeed(5 / TIME_SCALE);
       this.setTool('select'); Game.render(); this.nextCat();
     };
     $('#next-cat').onclick = () => this.nextCat();
+    $('#send-cat').onclick = () => { this.sending = this.sending ? null : this.ownCat(); this.updateHover(); };
+    this.bindDriving();
     this.bindGroomPanel(); this.bindAvaPanel(); this.bindSnowPanel(); this.bindWindPanel();
     $('#rp-dig').onclick = () => { const r = this.panelRun; if (r && r.heap) this.sendCats([r], !r.heap.sent); this.refreshRunPanel(); };
     $('#dawn-btns').onclick = (e) => { const b = e.target.closest('[data-dawn]'); if (b) this.dawnPress(b.dataset.dawn); };
@@ -708,6 +710,7 @@ const App = {
         if (e.key === 'Enter') { this.finishPylons(); return; }
       }
       if (this.dawn) return;
+      if (Groom.mine) { if (e.key === 'Escape') this.leaveCat(); if (e.key === ' ') this.setSpeed(Game.paused ? Game.speed : 0); if (/^(Escape| |Arrow.*)$/.test(e.key)) e.preventDefault(); return; }
       const keys = { '1': 'select', '2': 'lift', '3': 'run', '4': 'cut', '5': 'bulldoze', '6': 'food', '7': 'flatten', '8': 'groom', '9': 'avalanche', '0': 'wind', m: 'snow', M: 'snow' };
       if (keys[e.key]) this.setTool(keys[e.key]);
       else if (e.key === '[' || e.key === ']') {
@@ -806,7 +809,7 @@ const App = {
   },
 
   // a speed button's game speed: "real" runs the clock at real time (1x is TIME_SCALE times faster)
-  speedOf(b) { return b.dataset.speed === 'real' ? 1 / TIME_SCALE : b.dataset.speed === 'slow' ? 5 / TIME_SCALE : +b.dataset.speed; },
+  speedOf(b) { return Groom.mine && +b.dataset.speed === 1 ? Groom.mine.pace / TIME_SCALE : b.dataset.speed === 'real' ? 1 / TIME_SCALE : b.dataset.speed === 'slow' ? 5 / TIME_SCALE : +b.dataset.speed; },
   setSpeed(s) {
     if (s === 0) Game.paused = true; else { Game.paused = false; Game.speed = s; }
     for (const b of document.querySelectorAll('[data-speed]')) {
@@ -920,7 +923,8 @@ const App = {
     let hint = '';
     const at = h ? `<span class="dim">${Math.round(Terrain.elev(h.y))} m · slope ${Math.round(Terrain.slope(h.x, h.z) * 100)}%</span>` : '';
     $('#finish-run').hidden = $('#undo-run').hidden = $('#drop-bend').hidden = true;
-    if (t === 'select' && this.touch) hint = 'One finger moves the map. Two zoom, turn and tilt it. Tap a lift, a run or a restaurant for its options.';
+    if (t === 'select' && Game.night) hint = this.sending ? `<b>Tap the piste</b> that the ${CATS[this.sending.type].name} should groom now` : this.nightHint();
+    else if (t === 'select' && this.touch) hint = 'One finger moves the map. Two zoom, turn and tilt it. Tap a lift, a run or a restaurant for its options.';
     else if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift, a run or a restaurant for its options.';
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
     else if (t === 'flatten' && this.flatMode === 'track') {
@@ -1135,6 +1139,10 @@ const App = {
     } else if (t === 'groom') {
       const e = h && Net.edgeNear(h.x, h.z);
       if (e && e.kind === 'run') { this.setTool('select'); this.openRunPanel(e); }
+    } else if (t === 'select' && Groom.mine) {                    // (the wheel is in the player's hands)
+    } else if (t === 'select' && this.sending) {
+      const p = h && Net.nearestRunPoint(h.x, h.z, 45, null, true);        // (also under a lift)
+      if (p) this.sendCat(this.sending, p.run);
     } else if (t === 'select') {
       const f = h && Net.foodNear(h.x, h.z), o = h && !f && Snow.at(h.x, h.z);
       if (o) { this.setTool('snow'); this.snowAt = o; return this.refreshSnowPanel(); }
@@ -1856,18 +1864,88 @@ const App = {
   showCat(c) {
     const q = c.pose, p = { x: q.x, y: q.y + 5, z: q.z }, turn = [0.8, -0.8, 2.3, -2.3, 1.55, -1.55, 0, 3.14];
     this.flyTo(p, 95, this.clearWay([p], 95, [0.5, 0.9, 1.6].flatMap((up) => turn.map((a) => [Math.sin(q.yaw + a), up, Math.cos(q.yaw + a)]))));
-    this.wasFollow = this.follow = c; this.at = { x: q.x, y: q.y, z: q.z };
+    this.wasFollow = this.follow = c; this.at = { x: q.x, y: q.y, z: q.z, yaw: q.yaw };
   },
-  goAlong() {
+  goAlong(dt) {
     const c = this.follow, q = c && c.pose, cam = this.camera.position;
     if (!c) return;
     if (!q || !Game.night || !this.hold) { this.follow = null; return; }
-    const d = new THREE.Vector3(q.x - this.at.x, q.y - this.at.y, q.z - this.at.z); this.at = { x: q.x, y: q.y, z: q.z };
+    const d = new THREE.Vector3(q.x - this.at.x, q.y - this.at.y, q.z - this.at.z), mine = Groom.mine && Groom.mine.c === c; Object.assign(this.at, { x: q.x, y: q.y, z: q.z });
     if (this.fly) { this.fly.toT.add(d); this.fly.toP.add(d); return; }
     this.controls.target.add(d); cam.add(d); this.hold.add(d);
+    if (mine) {                                                           // the view turns with it, a little later, and stays above the ground
+      const t = this.controls.target, turn = Math.atan2(Math.sin(q.yaw - this.at.yaw), Math.cos(q.yaw - this.at.yaw)) * (1 - Math.exp(-3 * dt)); this.at.yaw += turn;
+      cam.sub(t).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn).add(t);
+      for (let u = 0.2; u < 1; u += 0.1) { const x = q.x + (cam.x - q.x) * u, z = q.z + (cam.z - q.z) * u; if (Terrain.inside(x, z)) cam.y = Math.max(cam.y, q.y + 5 + (Terrain.height(x, z) + 2 - q.y - 5) / u); }
+      return;
+    }
     for (let u = 0.1; u < 1; u += 0.1) {                                  // the ground came between: look from another side
       const x = q.x + (cam.x - q.x) * u, z = q.z + (cam.z - q.z) * u;
       if (Terrain.inside(x, z) && Terrain.height(x, z) > q.y + 5 + (cam.y - q.y - 5) * u) return this.showCat(c);
+    }
+  },
+
+  // ---------- the groomer in the player's hands ----------
+  // the one the player looks at, or the first that is out or in the yard
+  ownCat() { return Game.cats.includes(this.wasFollow) ? this.wasFollow : Game.cats.find((c) => c.busy) || Game.cats[0] || null; },
+  sendCat(c, r) {
+    const no = r.planned ? `${r.name} is only planned.` : r.heap ? `Avalanche snow lies on ${r.name}. Tap it without an order to send groomers there.` : r.natural ? `You left ${r.name} to the bumps. Switch grooming on for it first.` : r.diff === 2 && !CATS[c.type].winch ? `${r.name} is black: it needs a groomer with a winch.` : Groom.ready(Net.chains().find((x) => x.includes(r)) || [r]) >= 1 ? `${r.name} is done already.` : c.late ? 'This one still clears avalanche snow.' : '';
+    if (no) return UI.toast(no);
+    Groom.order(c, r); this.sending = null; this.showCat(c); this.updateHover(); UI.toast(`🚜 ${CATS[c.type].name} drives to ${r.name}.`);
+  },
+  // the night so far, in a line
+  nightHint() {
+    const P = Groom.tonight().pistes, n = P.filter((p) => Groom.ready(p) >= 1).length, all = P.reduce((a, p) => a + p.reduce((b, r) => b + r.len * r.width, 0), 0), part = P.reduce((a, p) => a + Groom.ready(p) * p.reduce((b, r) => b + r.len * r.width, 0), 0) / (all || 1);
+    return P.length ? `<b>${n} of ${P.length} pistes groomed</b> · ${Math.floor(part * 100)}% of the snow · bright stripes are done, dull snow is not yet` : '<b>The groomers are out.</b> ☀ Next day ends the night.';
+  },
+  bindDriving() {
+    const pad = $('#drive-pad'), knob = pad.firstElementChild;
+    const put = (e) => { const b = pad.getBoundingClientRect(), R = b.width / 2, x = (e.clientX - b.left) / R - 1, y = 1 - (e.clientY - b.top) / R, l = Math.max(1, Math.hypot(x, y)); this.stick = [x / l, y / l]; knob.style.transform = `translate(${(x / l) * R * 0.6}px, ${(-y / l) * R * 0.6}px)`; };
+    const off = () => { this.stick = null; knob.style.transform = ''; };
+    pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); put(e); e.preventDefault(); };
+    pad.onpointermove = (e) => { if (this.stick) put(e); };
+    pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = off;
+    $('#drive-cat').onclick = () => this.takeCat(this.ownCat());
+    $('#drive-out').onclick = () => this.leaveCat();
+  },
+  takeCat(c) {
+    if (!c) return UI.toast('You have no groomer. Buy one under 🚜 Grooming.');
+    if (Game.time >= DAY_END + SHIFT - 60) return UI.toast('The shift is over. ☀ Next day ends the night.');
+    this.setTool('select'); this.sending = this.stick = null; Groom.take(c); Game.render();
+    document.body.classList.add('driving'); $('#drive').hidden = false; this.setSpeed(Groom.mine.pace / TIME_SCALE);
+    this.controls.enablePan = false; this.controls.touches.ONE = THREE.TOUCH.ROTATE;
+    const q = c.pose; this.flyTo({ x: q.x, y: q.y + 6, z: q.z }, 74, new THREE.Vector3(-Math.sin(q.yaw), 0.5, -Math.cos(q.yaw)));
+    this.wasFollow = this.follow = c; this.at = { x: q.x, y: q.y, z: q.z, yaw: q.yaw }; this.driveText();
+  },
+  leaveCat(why) {
+    if (!Groom.mine) return;
+    const c = Groom.mine.c; Groom.release(); document.body.classList.remove('driving'); $('#drive').hidden = true;
+    this.controls.enablePan = true; this.controls.touches.ONE = THREE.TOUCH.PAN; this.setTool('select'); this.setSpeed(5 / TIME_SCALE); this.wasFollow = this.follow = c; if (why) UI.toast(why);
+  },
+  // keys or the stick on the screen
+  steer() {
+    const M = Groom.mine, k = this.keys, on = (...a) => a.some((x) => k.has(x)); if (!M) return;
+    if (Game.time >= DAY_END + SHIFT) return this.leaveCat('The shift is over: the groomers drive home. ☀ Next day ends the night.');
+    M.stick = this.stick || [on('d', 'arrowright') - on('a', 'arrowleft'), on('w', 'arrowup') - on('s', 'arrowdown')];
+    if (Math.abs(M.stick[0]) < 0.12) M.stick[0] = 0;                      // (straight on doesn't take a steady hand)
+  },
+  driveText() {
+    const M = Groom.mine; if (!M) return;
+    const runs = M.run && M.job.runs, part = runs ? Groom.ready(runs) : 0, el = $('#drive-top'), dig = M.run && M.run.heap;
+    const html = `<b>${CATS[M.c.type].name}</b> · ${clock(Game.time)}<br>${M.why ? `<span class="neg">${M.why}</span>` : !runs ? 'Drive to a piste.' : dig ? `${M.run.name}: ${fmt(Math.ceil(dig.left / 10) * 10)} m³ of avalanche snow left` : part >= 1 ? `${M.run.name} is done ✓` : `${M.run.name}: ${Math.floor(part * 100)}% groomed`}`;
+    if (el._html !== html) el.innerHTML = el._html = html;
+    $('#drive-bar').style.width = `${(dig ? 1 - dig.left / dig.all : part) * 100}%`;
+    if (runs && !dig && part >= 1 && M.praised !== M.run.piste) { M.praised = M.run.piste; UI.toast(`✓ ${M.run.name} is smooth from edge to edge.`); }
+  },
+  // the numbers of the pistes on the map: at night, and while avalanche snow is cleared, with how much is done
+  pisteLabels() {
+    if (!Game.night && !this._parts && !Net.runs.some((r) => r.heap)) return;
+    this._parts = Game.night || Net.runs.some((r) => r.heap);
+    for (const c of Net.chains()) for (const r of c) {
+      if (r.planned) continue;
+      const part = r.heap ? 1 - r.heap.left / r.heap.all : Game.night && !r.natural && c.every((x) => x.len <= r.len) ? Groom.ready(c) : null, pc = part == null ? null : Math.floor(part * 100), el = r.label.el;
+      r.label.set(pc == null ? String(r.piste) : pc >= 100 ? `${r.piste} ✓` : `${r.piste} · ${pc}%`);
+      el.classList.toggle('part', pc != null); el.classList.toggle('done', pc >= 100); el.style.setProperty('--part', pc == null ? '' : `${pc}%`);
     }
   },
 
@@ -3130,8 +3208,9 @@ const App = {
       this.shiftView(to(this.shift.x), to(this.shift.y));
     }
     // keyboard: WASD / arrows pan, Q/E rotate
-    const k = this.keys || new Set(), dist = this.camDist();
+    let k = this.keys || new Set(); const dist = this.camDist();
     let fx = 0, fz = 0, rot = 0;
+    if (Groom.mine) k = new Set();                                       // (they steer the groomer)
     if (k.has('w') || k.has('arrowup')) fz += 1;
     if (k.has('s') || k.has('arrowdown')) fz -= 1;
     if (k.has('a') || k.has('arrowleft')) fx -= 1;
@@ -3210,7 +3289,7 @@ const App = {
     this.sun.target.position.set(Terrain.W / 2, 0, Terrain.D / 2); this.sun.target.updateMatrixWorld();
     this.sun.intensity = 0.55 + 0.4 * Math.sin(Math.PI * f);
     this.showWeather(dt);
-    this.goAlong(); this.dawnStep(dt);
+    this.steer(); this.goAlong(dt); this.dawnStep(dt);
     this.updateCamera(dt);
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
@@ -3289,6 +3368,7 @@ const App = {
     }
     if (this.panelLift) this.refreshLiftPanel();
     if (this.panelRun) this.refreshRunPanel();
+    this.pisteLabels(); this.driveText(); if (Game.night && this.tool === 'select') this.updateHover();
     this.refreshGroomPanel(); this.refreshAvaPanel(); this.refreshSnowPanel(); this.refreshWindPanel();
     if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();

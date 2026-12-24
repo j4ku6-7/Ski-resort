@@ -65,7 +65,7 @@
         <button data-speed="4">4×</button>
       </span>
       <button id="more" aria-label="More">⋯</button>
-      <span class="tb-group" id="night" hidden><button id="next-cat">🚜 Next groomer</button><button id="end-night">☀ Next day</button></span>
+      <span class="tb-group" id="night" hidden><button id="next-cat">🚜 Next<span class="wide"> groomer</span></button><button id="drive-cat" title="Drive this groomer yourself">🎮 Drive</button><button id="send-cat" title="Send this groomer to a piste">📍 Send</button><button id="end-night">☀ Next day</button></span>
       <button id="update" hidden>⟳ New version</button>
       <span class="tb-group more">
         <button id="earthworks" title="Show all terraforming: red = dug away, blue = filled">⛏ Earthworks</button>
@@ -312,6 +312,14 @@
   <div id="hintbar"><span id="hint"></span><button id="undo-run" hidden>↶ Undo</button><button id="drop-bend" hidden>✕ Remove this bend</button><button id="finish-run" hidden>End it here ⏎</button><button id="do-it" hidden></button></div>
   <div id="tooltip" hidden></div>
   <div id="toasts"></div>
+
+  <div id="drive" hidden>
+    <p id="drive-top" aria-live="polite"></p>
+    <div class="drive-meter"><i id="drive-bar"></i></div>
+    <div id="drive-pad" title="Forward, back, left, right"><i></i></div>
+    <p class="drive-keys">Arrow keys or W A S D drive it · drag to look around · Esc: let it go on by itself</p>
+    <button id="drive-out">Let it go on by itself</button>
+  </div>
 
   <div id="dawn" hidden>
     <p id="dawn-top"></p>

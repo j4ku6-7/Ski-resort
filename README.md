@@ -314,7 +314,8 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 - Each works up to 7 hours a night, up to three side by side, and costs €220 for every hour it is out. New snow means more work: 40 cm doubles it, and what the wind drifts onto a piste counts too. The panel says how many pistes they get done tonight, by when, and what is missing.
 - Black pistes need a groomer with a winch. It hangs on a taut steel cable, up to 1 000 m long, from a post beside the top of the piste. Round a bend, or further down, the next post takes over. Other pistes it grooms without the cable.
 - The panel lists your pistes with their snow (fresh corduroy, smooth, cut up, bumpy, moguls). Take the tick off one to leave it to the bumps. The same switch is in a piste's own panel.
-- When a day is over, **Watch the groomers at work** lets you stay for the night: **Next groomer** goes along with the next team, **Next day** ends the night.
+- When a day is over, **Watch the groomers at work** lets you stay for the night. Snow that is not groomed yet looks dull and cut up, bright corduroy lies behind each machine, and every piste shows on the map how much of it is done. **Next** goes along with the next team, **Send** takes the one you look at to a piste you tap, **Next day** ends the night.
+- **Drive** puts a groomer in your hands: the stick on the screen or the arrow keys steer it, and dragging looks around. Driving forward on a piste grooms it, and on a buried one the blade clears the snow. Trees, buildings and pylons stop it, and without a winch it can't climb steep ground. What you groom counts in the morning, and the others leave it out.
 - Resorts from before there were groomers get as many as their pistes need, free of charge.
 
 **Wind and drifting snow** (🌬️, key `0`): streaks show how the air flows over the ground, blue where chairlifts can run, orange and red where they and then gondolas stop. The longer a streak, the faster the air.

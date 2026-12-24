@@ -2068,7 +2068,7 @@ const Game = {
   update(dtReal) {
     if (this.paused || this.dayOver || this.over) return;
     let dt = dtReal * TIME_SCALE * this.speed;
-    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); if (this.night) Snow.until(this.time); Groom.tell(Groom.dig(dt)); return; }
+    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); if (this.night) { Snow.until(this.time); Groom.drive(dt); } Groom.tell(Groom.dig(dt)); return; }
     while (dt > 0 && !this.dayOver) { const h = Math.min(dt, 2); this.step(h); dt -= h; }
   },
 
@@ -3031,7 +3031,7 @@ const Game = {
 
   nextDay() {
     this.nextWeather = this.nextWeather || this.newWeather(this.weather);
-    Snow.until(DAY_START + 86399); Groom.morning(Groom.tonight()); Snow.spread(Groom.tonight()); Snow.k = 0; Groom.dug = 0; Groom.work(SHIFT - (this.night ? this.time - DAY_END : 0)); for (const c of this.cats) c.late = false;
+    Groom.release(); Snow.until(DAY_START + 86399); Groom.morning(Groom.tonight()); Snow.spread(Groom.tonight()); Snow.k = 0; Groom.dug = 0; Groom.work(SHIFT - (this.night ? this.time - DAY_END : 0)); for (const c of this.cats) c.late = false;
     this.day++; this.time = DAY_START; this.dayOver = this.night = false; this.arrivalAcc = this.later = 0;
     this.weather = this.nextWeather; this.nextWeather = null;
     for (const l of Net.lifts) l.windHold = false;

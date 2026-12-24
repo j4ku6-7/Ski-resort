@@ -1209,6 +1209,76 @@ test('groomers stay on their piste all night, side by side, and park clear of bu
   assert.ok(worked > 100 && CAT_GAP < SHIFT);
 });
 
+// an evening with these groomers, `s` seconds after closing time
+function dusk(cats, s = 300) {
+  boot(sample().save); const { Groom, DAY_END } = vm.runInThisContext('({ Groom, DAY_END })');
+  Game.cats = cats.map((type) => ({ type })); for (const r of Net.runs) r.wear = 0.6;
+  Game.time = DAY_END - 1; Game.endDay(); Game.dayOver = false; Game.night = true; Game.nextWeather.fresh = 0;
+  const to = (t) => { Game.time = DAY_END + t; Groom.draw(5); return Groom.tonight(); }; to(s);
+  return { Groom, to, chain: (r) => Net.chains().find((c) => c.includes(r)) };
+}
+
+test('the groomers\' night goes on from any moment: what is done stays done, and only who is taken or sent leaves', () => {
+  const { Groom, to, chain } = dusk(['pb600', 'pb600', 'leitwolf', 'pb600w', 'p15', 'pb100']), at = (c) => [c.pose.x, c.pose.z], far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const first = to(5400), done = new Map(first.pistes.map((p) => [p[0], Groom.ready(p)])), team = first.teams.find((t) => t.cats.length === 3), [taken, ...rest] = team.cats, was = new Map(Game.cats.map((c) => [c, at(c)])), hours = first.cost;
+  assert.ok([...done.values()].some((d) => d > 0.02) && [...done.values()].some((d) => d === 0), 'some are done, some are not');
+  // the snow they left shows as much as the plan says
+  for (const t of first.teams) for (const j of t.jobs) if (j.to < 5400) assert.ok(done.get(j.runs[0]) === 1, `${j.runs[0].name} ${done.get(j.runs[0])}`);
+  // one is taken out of a team of three: nobody else moves, and what it leaves undone somebody still does
+  Groom.take(taken); let plan = to(5400);
+  assert.notEqual(plan, first); assert.ok(!plan.teams.some((t) => t.cats.includes(taken)) && plan.teams.some((t) => t.cats[0] === rest[0] && t.cats[1] === rest[1]));
+  for (const c of Game.cats) assert.ok(far(at(c), was.get(c)) < 1, `${c.type} jumped ${far(at(c), was.get(c))} m`);
+  let last = new Map(Game.cats.map((c) => [c, at(c)]));
+  for (let t = 5405; t < 9000; t += 5) { to(t); for (const c of rest) { const p = at(c); assert.ok(far(p, last.get(c)) < 60, `${t}: ${far(p, last.get(c))}`); last.set(c, p); } }
+  // given back, it goes on by itself from where it stands
+  Groom.release(); plan = to(9000); const own = plan.teams.find((t) => t.cats[0] === taken); assert.ok(own && own.cats.length === 1 && far(at(taken), last.get(taken) || was.get(taken)) < 60);
+  assert.ok(plan.teams.every((t) => t.at <= 7 * 3600 + 1 && t.jobs.every((j, i) => !i || j.from >= t.jobs[i - 1].to - 1e-6)));
+  // sent to a piste that nobody has begun: its team leaves at once and does that one next, and no strip is planned twice
+  const goal = plan.pistes.find((p) => Groom.ready(p) === 0 && p[0].diff < 2 && !plan.teams.some((t) => t.on && t.on.runs[0] === p[0]));
+  if (goal) { Groom.order(rest[0], goal[0]); plan = to(9000); const t = plan.teams.find((x) => x.cats.includes(rest[0])); assert.equal(t.jobs[0].runs[0], goal[0]); assert.ok(t.jobs[0].from <= 9000 + 301); }
+  for (const p of plan.pistes) { const lanes = plan.teams.flatMap((t) => t.jobs.filter((j) => j !== t.on && j.runs[0] === p[0]).flatMap((j) => j.lanes)); assert.equal(new Set(lanes).size, lanes.length, p[0].name); }
+  // the morning finds the pistes as the plan says
+  for (const [r, d] of done) assert.ok(plan.done.get(r) >= d - 0.05, `${r.name} was ${d}, now ${plan.done.get(r)}`);
+  const end = new Map(plan.done); Game.nextDay(); assert.ok(hours > 0 && !Net.runs.some((r) => r.track) && Game.cats.every((c) => !c.mine && c.sent == null));
+  for (const [r, d] of end) assert.ok(d > 0.999 ? r.wear < 0.01 : r.wear > 0.59 * (1 - d) - 0.01, `${r.name} ${d} ${r.wear}`);
+});
+
+test('a groomer in the player\'s hands grooms where it drives, stops at trees and buildings, and gets a piste done in about the time it takes by itself', () => {
+  const { Groom, to, chain } = dusk(['pb600']), c = Game.cats[0], { DAY_END, SHIFT } = vm.runInThisContext('({ DAY_END, SHIFT })');
+  const r = Net.runs.filter((x) => !x.planned && x.diff < 2 && !x.dense.some((p) => p.deck)).sort((a, b) => a.len - b.len).find((x) => chain(x).length === 1 && x.len > 250), n = Groom.strips(r.width), L = r.path.length; assert.ok(r);
+  for (const x of Net.runs) if (x !== r) x.natural = true;             // (this one is the night's work)
+  const alone = Groom.plan(0).teams[0].jobs[0], took = alone.to - alone.from; Groom.take(c); const M = Groom.mine, lane = (k, d) => { const o = r.path.at(clamp(d, 0, L), {}), l = Math.hypot(o.dx, o.dz), w = ((k + 0.5) / n - 0.5) * r.width; return [o.x - (o.dz / l) * w, o.z + (o.dx / l) * w]; };
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  Object.assign(M, { x: lane(0, 4)[0], z: lane(0, 4)[1], posts: [], fps: [] }); { const [x, z] = lane(0, 30); M.yaw = Math.atan2(x - M.x, z - M.z); }
+  let time = 0; const step = (stick, dt = 0.05) => { M.stick = stick; Groom.drive(dt * M.pace); time += dt * M.pace; };
+  // down one strip and up the next, as somebody would who looks ahead
+  const block = Groom.block; Groom.block = () => [0, ''];
+  for (let k = 0; k < n; k++) for (let d = 0; d < L + 14; d += 0) {
+    const here = Groom.along(r, M.x, M.z), down = k % 2 === 0, on = here ? (down ? here.d : L - here.d) : d + 1; d = Math.max(d + 0.05, on); if (d > L - 3) break;
+    const [x, z] = lane(k, down ? on + 22 : L - on - 22), want = Math.atan2(x - M.x, z - M.z), turn = Math.atan2(Math.sin(want - M.yaw), Math.cos(want - M.yaw)); step([clamp(-turn * 2.5, -1, 1), Math.abs(turn) > 1 ? 0 : 1]);
+    assert.ok(time < 6 * 3600, 'lost its way');
+  }
+  Groom.block = block; const ready = Groom.ready([r]); assert.ok(ready > 0.9, `groomed ${ready}`); assert.ok(time > 0.8 * took && time < 1.8 * took, `${time} s at the wheel, ${took} s alone`);
+  // standing still, turning on the spot or going backwards grooms nothing
+  const sum = Groom.raked(r); for (let i = 0; i < 40; i++) step([1, 0]); for (let i = 0; i < 40; i++) step([0, -1]); assert.ok(Math.abs(Groom.raked(r) - sum) < 0.02);
+  // the plan knows what was done by hand, and so does the morning
+  Groom.release(); assert.ok(to(300 + time).done.get(r) > 0.95); Game.nextDay(); assert.ok(r.wear < 0.05, String(r.wear));
+  // it can't drive into a building or trees, and always gets away again
+  const b = dusk(['pb600', 'pb600w']); Groom.take(Game.cats[0]); const Q = Groom.mine, hut = Net.nodes.find((x) => x.base), go = (stick, s) => { for (let t = 0; t < s; t += 0.05) { Q.stick = stick; Groom.drive(0.05 * Q.pace); } };
+  for (let a = 0; a < 6.28; a += 0.7) {
+    Object.assign(Q, { x: hut.x - Math.sin(a) * 70, z: hut.z - Math.cos(a) * 70, yaw: a, v: 0, why: '' }); if (Groom.block(Q.x, Q.z)[0]) continue; go([0, 1], 12);
+    assert.ok(Groom.block(Q.x, Q.z)[0] <= 0.01, 'inside something'); const x = Q.x, z = Q.z; go([0, -1], 2); assert.ok(Math.hypot(Q.x - x, Q.z - z) > 3 || Groom.block(Q.x - Math.sin(a) * 2, Q.z - Math.cos(a) * 2)[0], 'stuck');
+  }
+  // black pistes need the winch; its cable follows it there
+  const black = b.chain(Net.runs.filter((x) => !x.planned).sort((p, q) => q.len - p.len)[0]); for (const x of black) x.diff = 2; const [px, pz] = [black[0].path.at(60, {}), black[0].path.at(80, {})];
+  const run = (i) => { Groom.release(); Groom.take(Game.cats[i]); const W = Groom.mine; Object.assign(W, { x: px.x, z: px.z, yaw: Math.atan2(pz.x - px.x, pz.z - px.z), posts: [], fps: [] }); for (let t = 0; t < 1.2; t += 0.05) { W.stick = [0, 1]; Groom.drive(0.05 * W.pace); } return [Groom.raked(black[0]), W.why, Game.cats[i].cable]; };
+  const [none, why] = run(0); assert.ok(none === 0 && /winch/.test(why), `${none} ${why}`); const [some, , cable] = run(1); assert.ok(some > 0 && cable, 'groomed on the cable');
+  // avalanche snow: the blade clears it as fast as the machine does by itself
+  Groom.release(); const h = Net.runs.find((x) => !x.planned && x.diff < 2 && x.len > 200), m = h.path.at(h.path.length / 2, {}); h.heap = { all: 5000, left: 5000, sent: false, at: [[m.x, m.z, h.path.length / 2]] }; Groom.take(Game.cats[0]); const D = Groom.mine;
+  Object.assign(D, { x: m.x, z: m.z, yaw: Math.atan2(m.dx, m.dz), posts: [], fps: [] }); D.stick = [0, 1]; Groom.drive(1 * D.pace); Groom.dig(60); assert.ok(Math.abs(5000 - h.heap.left - 60 * Groom.push(D.c)) < 1, String(h.heap.left)); assert.ok(Groom.clear(h) > Game.time);
+  Groom.release(); assert.ok(SHIFT > 0 && DAY_END > 0);
+});
+
 test('a run crosses a gorge on a bridge, also after terraforming, a junction, and saving and loading', () => {
   const spansOf = vm.runInThisContext('bridgeSpans');
   const save = sample().save; save.lifts = []; save.runs = []; save.nodes = [];

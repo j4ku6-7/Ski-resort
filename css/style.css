@@ -348,6 +348,31 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 #dawn-btns .fire { flex: 1 1 100%; height: 52px; background: #d3261c; font-size: 17px; font-weight: 800; }
 #dawn-btns .dig { background: #1f6feb; }
 
+/* ---------- pistes being groomed, and a groomer in the player's hands ---------- */
+.label.run.part { border-radius: 9px; padding: 1px 7px; background-image: linear-gradient(90deg, rgba(255,255,255,.34) var(--part), transparent 0); }
+.label.run.part.done { background: #1f8f52; }
+.driving #hud > :not(#topbar, #drive, #toasts), .driving #night, .driving #more, .driving .speed button:not([data-speed="0"], [data-speed="1"]), .driving .label:not(.run) { display: none !important; }
+#drive { position: fixed; inset: 0; pointer-events: none; color: #fff; }
+#drive-top { position: absolute; left: 12px; right: 12px; bottom: calc(212px + env(safe-area-inset-bottom)); margin: 0 auto; width: fit-content; max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 10px 10px 0 0; background: rgba(14,20,30,.82); text-align: center; font-size: 14px; }
+#drive-top .neg { color: #ffb0a8; }
+.drive-meter { position: absolute; left: 50%; bottom: calc(204px + env(safe-area-inset-bottom)); width: 220px; height: 8px; margin-left: -110px; border-radius: 4px; background: rgba(14,20,30,.82); overflow: hidden; }
+.drive-meter i { display: block; height: 100%; background: #3dcf86; }
+#drive-pad { position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); width: 164px; height: 164px; margin-left: -82px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); background: rgba(14,20,30,.45); pointer-events: auto; touch-action: none; cursor: grab; }
+#drive-pad::before { content: '▲'; position: absolute; left: 0; right: 0; top: 6px; text-align: center; font-size: 12px; opacity: .7; }
+#drive-pad i { position: absolute; left: 50%; top: 50%; width: 66px; height: 66px; margin: -33px; border-radius: 50%; background: #1f6feb; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+#drive-out { position: absolute; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); width: 104px; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 10px; background: rgba(255,255,255,.92); color: #1b2430; font-size: 13px; font-weight: 600; pointer-events: auto; }
+.drive-keys { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .drive-keys { display: block; position: absolute; left: 0; right: 0; bottom: 6px; margin: 0; text-align: center; font-size: 12.5px; opacity: .85; }
+  #drive-pad, #drive-out { bottom: 34px; }
+}
+
+@media (max-height: 520px) {                                  /* a phone lying down: the stick to the left, the groomer in the middle stays free */
+  #drive-pad { left: 28px; bottom: 16px; width: 144px; height: 144px; margin-left: 0; }
+  #drive-top { left: auto; right: 12px; top: 58px; bottom: auto; margin: 0; border-radius: 10px 10px 0 0; }
+  .drive-meter { left: auto; right: 12px; top: 112px; bottom: auto; margin: 0; border-radius: 0 0 4px 4px; }
+}
+
 /* ---------- keyboard focus, narrow windows ---------- */
 :focus-visible { outline: 3px solid #58a6ff; outline-offset: 1px; }
 html, body { overscroll-behavior: none; }
@@ -364,7 +389,7 @@ html, body { overscroll-behavior: none; }
   #topbar:not(.open) :is(.more, #resort-name) { display: none; }
   .tb-stats { gap: 4px min(10px, 2vw); padding: 4px 12px 7px; border: 0; font-size: min(12.5px, 3vw); }
   .stat i { font-size: min(11.5px, 2.6vw); }
-  .stat .wide { display: none; }
+  .stat .wide, #night .wide { display: none; }
   #hintbar { bottom: 10px; padding: 8px 12px; gap: 8px; font-size: 13px; }
   #hintbar button { padding: 10px 16px; font-size: 14px; }
   #toasts { top: calc(var(--top) + 52px); bottom: auto; }

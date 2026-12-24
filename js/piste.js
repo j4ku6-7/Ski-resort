@@ -227,9 +227,9 @@ const Piste = {
   // From far away the whole run takes on some of its colour, so the map stays easy to read. Guests cut the ribs up into bumps.
   //   snow: a finished run · draft: one being drawn, coloured by steepness · plan: a blueprint · path: a trodden footpath
   // How a finished run's snow looks just now (see Groom.paint): a material of its own, but the same program for all.
-  //   uSnow: how cut up, strips across, groomers side by side, new snow · uWork: their pass, how far they are on it, where the run starts in it, up or down · uWide: the run's width
+  //   uSnow: how cut up, strips across, whether it is night, new snow · uTrack: at night, what is groomed and in which tone (see Groom.track) · uWide: the run's width
   look() {
-    const u = { uSnow: { value: new THREE.Vector4(0, 3, 1, 0) }, uWork: { value: new THREE.Vector4(0, -1, 0, 1) }, uWide: { value: RUN_WIDTH }, uCover: { value: Snow.strip() }, uLong: { value: 1 }, uDepths: Snow.depths, uGoal: Snow.goal };
+    const u = { uSnow: { value: new THREE.Vector4(0, 3, 1, 0) }, uTrack: { value: Snow.strip() }, uWide: { value: RUN_WIDTH }, uCover: { value: Snow.strip() }, uLong: { value: 1 }, uDepths: Snow.depths, uGoal: Snow.goal };
     return Object.assign(u, { mat: this.material('snow', u) });
   },
   _mat: {},
@@ -267,7 +267,7 @@ const Piste = {
 
   // the snow of a finished run: the groomers' strips and ribs where it is smooth, heaps with scraped snow between where it is cut up
   SNOW: `uniform vec4 uSnow;
-uniform vec4 uWork;
+uniform sampler2D uTrack;
 uniform float uWide;
 uniform sampler2D uCover;
 uniform float uLong;
@@ -275,20 +275,24 @@ uniform float uDepths;
 uniform float uGoal;
 float heaps(vec2 p) { return tNoise(p) * 0.68 + tNoise(p * 2.2 + 5.3) * 0.32; }
 vec3 groomed(float o, float px) {
-  float u = clamp((o / uWide + 0.5) * uSnow.y, 0.001, uSnow.y - 0.001), n = floor(u), s = fract(u), pass = floor(n / uSnow.z);
-  float done = pass < uWork.x ? 1.0 : pass > uWork.x ? 0.0 : step(uWork.z + uWork.w * vRow, uWork.y - (n - pass * uSnow.z) * 26.0);
-  float rough = uSnow.x * (1.0 - done), deep = uSnow.w * (1.0 - done), ribs = 1.0 - smoothstep(0.03, 0.3, rough + deep);
+  float u = clamp((o / uWide + 0.5) * uSnow.y, 0.001, uSnow.y - 0.001), n = floor(u), s = fract(u), night = uSnow.z;
+  vec2 lies = night > 0.5 ? texture2D(uTrack, vec2(vRow / uLong, o / uWide + 0.5)).rg : vec2(0.0);
+  float done = smoothstep(0.4, 0.6, lies.x), left = night * (1.0 - done), tone = mix(mod(n, 2.0), smoothstep(0.3, 0.7, lies.y), night) - 0.5;
+  float rough = uSnow.x * (1.0 - done), deep = uSnow.w * (1.0 - done), ribs = (1.0 - smoothstep(0.03, 0.3, rough + deep)) * (1.0 - left);
   vec3 c = vec3(1.0);
-  c *= 1.0 + (mod(n, 2.0) - 0.5) * 0.045 * ribs * (1.0 - smoothstep(1.2, 4.0, px));
-  c *= 1.0 - 0.09 * ribs * (1.0 - smoothstep(0.08, 0.3 + px, min(s, 1.0 - s) * uWide / uSnow.y)) * (1.0 - smoothstep(0.3, 1.2, px));
-  c *= 1.0 + 0.05 * ribs * cos(o * 12.6) * (1.0 - smoothstep(0.06, 0.2, px));
-  float bumps = smoothstep(0.1, 0.95, rough) * (1.0 - 0.5 * deep) * (1.0 - smoothstep(1.5, 6.0, px));
+  // smooth: strips that catch the light in turn, a seam between them, and the ribs of the tiller close up
+  c *= 1.0 + tone * mix(0.045, 0.13, night) * ribs * (1.0 - smoothstep(1.2, mix(4.0, 14.0, night), px));
+  float seam = mix(1.0 - smoothstep(0.08, 0.3 + px, min(s, 1.0 - s) * uWide / uSnow.y), 1.0 - smoothstep(0.1, 0.2, abs(lies.y - 0.5)), night);
+  c *= 1.0 - 0.09 * ribs * seam * (1.0 - smoothstep(0.3, 1.2, px));
+  c *= 1.0 + mix(0.05, 0.09, night) * ribs * cos(o * 12.6) * (1.0 - smoothstep(0.06, 0.2, px));
+  // cut up: heaps with scraped snow between them. At night, before the groomers come, more of it and greyer
+  float bumps = max(smoothstep(0.1, 0.95, rough), 0.6 * left) * (1.0 - 0.5 * deep) * (1.0 - smoothstep(1.5, 6.0, px));
   if (bumps > 0.01) {
     vec2 q = vXZ / 6.0; float h = heaps(q), x = heaps(q + vec2(0.18, 0.0)) - h, z = heaps(q + vec2(0.0, 0.18)) - h;
     c *= 1.0 + bumps * clamp((x + z) * 1.9, -0.34, 0.2);
     c *= mix(vec3(1.0), vec3(0.88, 0.92, 0.98), bumps * (1.0 - smoothstep(0.25, 0.55, h)));
   }
-  c *= 1.0 - 0.05 * rough;
+  c *= 1.0 - 0.05 * rough; c *= mix(vec3(1.0), vec3(0.74, 0.78, 0.84), left);
   float cm = texture2D(uCover, vec2(vRow / uLong, 0.5)).r * 63.75;                               // where little snow is left, the ground comes through
   if (cm < 24.0) {
     vec2 q = mat2(0.8, 0.6, -0.6, 0.8) * vXZ; float patchy = 0.5 * tNoise(q / 19.0) + 0.3 * tNoise(q / 6.3 + 3.0) + 0.2 * mix(tNoise(q / 1.9), 0.5, smoothstep(0.5, 2.0, px));
