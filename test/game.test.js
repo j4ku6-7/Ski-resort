@@ -1223,6 +1223,14 @@ test('automatic pylons are clearly pushed or pulled by the rope, and pass the in
   assert.ok(leaning > 5, 'pylons on a slope lean');
 });
 
+test('the wind is known on every kind of lift, also on one without a rope', () => {
+  boot(sample().save);
+  const { Wind, Lifts } = vm.runInThisContext('({ Wind, Lifts })'), n = Net.nodes.find((x) => x.base), y = (p) => Terrain.height(p.x, p.z);
+  for (const [type, T] of Object.entries(TYPES)) {
+    const D = Math.min(T.maxLen, 700) - 5, b = [0, 1, 2, 3, 4, 5, 6].map((a) => ({ x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D })).find((q) => Terrain.inside(q.x, q.z)), P = Lifts.profile(T, n, y(n), b, y(b));
+    for (let d = 0; d < 8; d++) { const { share, s } = Wind.air(P, n, d); assert.ok(share > 0 && share < 4 && s >= 0 && s <= P.hl + 1, `${type} from ${d}: ${share} at ${s}`); }
+  }
+});
 test('the air flows over every mountain, and carries the loose snow from the crests to the lee sides', () => {
   const names = fs.readdirSync(path.join(__dirname, '..', 'data')).filter((f) => f !== 'wind.js');
   for (const f of names) { const head = read('data/' + f).slice(0, 400), key = f.slice(0, -3), W = window.SKI_WIND[key], [w, h] = ['w', 'h'].map((k) => Math.floor((head.match(`"${k}": (\\d+)`)[1] - 1) / 10)); assert.ok(W && W.w === w && W.h === h && W.dirs.length === 8 && W.dirs.every((s) => atob(s).length === 2 * w * h), key); }

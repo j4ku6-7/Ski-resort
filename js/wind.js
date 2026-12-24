@@ -51,7 +51,7 @@ const Wind = {
   // that place in words
   where(l, dir = Game.weather.dir) {
     const { l: x, s } = this.along(l, dir), P = x.profileP, i = P ? P.prof.reduce((b, p, k) => (Math.abs(p.s - s) < Math.abs(P.prof[b].s - s) ? k : b), 0) : 0;
-    return !P || s >= P.hl - 20 ? (l.T.bends && x.b.bend ? 'at a bend' : 'at its top station') : s <= 20 ? (l.T.bends && x.a.bend ? 'at a bend' : 'at its bottom station') : `at pylon ${clamp(i, 1, P.prof.length - 2)}`;
+    return !P || s >= P.hl - 20 ? (l.T.bends && x.b.bend ? 'at a bend' : 'at its top station') : s <= 20 ? (l.T.bends && x.a.bend ? 'at a bend' : 'at its bottom station') : P.prof.length < 3 ? 'on the way up' : `at pylon ${clamp(i, 1, P.prof.length - 2)}`;
   },
   // How much of the opening hours the wind would stop a lift of type T on this profile (from a), over all kinds of weather as often as they come: { part, dir: from where mostly }
   idle(T, all) {
@@ -76,7 +76,7 @@ const Wind = {
   air(P, a, dir) {
     const all = P.air || (P.air = []); if (all[dir]) return all[dir];
     const best = (all[dir] = { share: 0, s: 0 }), look = (s, y) => { const w = this.gust(a.x + P.ux * s, a.z + P.uz * s, y - P.ground(s), dir); if (w > best.share) { best.share = w; best.s = s; } };
-    P.prof.forEach((p, i) => { const q = P.prof[i - 1]; look(p.s, p.y); if (q) for (let n = Math.ceil((p.s - q.s) / 60), k = 1; k < n; k++) { const s = q.s + ((p.s - q.s) * k) / n; look(s, P.cableY(q, p, s)); } });
+    P.prof.forEach((p, i) => { const q = P.prof[i - 1]; look(p.s, p.y); if (q) for (let n = Math.ceil((p.s - q.s) / 60), k = 1; k < n; k++) { const s = q.s + ((p.s - q.s) * k) / n; look(s, P.cableY ? P.cableY(q, p, s) : q.y + ((p.y - q.y) * k) / n); } });      // (a carpet has no rope)
     return best;
   },
 

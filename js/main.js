@@ -3022,6 +3022,7 @@ const App = {
   },
 
   loop() {
+    requestAnimationFrame(() => this.loop());      // first of all: an error in one frame must not freeze the game
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     Game.update(dt);
@@ -3042,7 +3043,6 @@ const App = {
     this.renderer.render(this.scene, this.camera); Terrain.drawn();
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }
-    requestAnimationFrame(() => this.loop());
   },
 
   // viewpoint labels: reachable or not, and the walking range shown while building
