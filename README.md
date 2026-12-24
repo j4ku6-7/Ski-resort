@@ -312,7 +312,7 @@ Speed: **Real** runs the game clock at real time (one second per second), so the
 **Grooming** (🚜, key `8`): every guest cuts a piste up a little, steep and narrow ones soonest, and new snow falls on top. Cut-up snow turns into bumps, which beginners hate, intermediates and experts mind and freeriders like. After closing time your groomers drive out and lay the pistes smooth again.
 - A new resort starts with one old Prinoth P15. Buy more in the panel: seven real types from the 1960s to today, faster ones for more money. Selling brings half the price back. By day they stand by your busiest lodge.
 - Each works up to 7 hours a night, up to three side by side, and costs €220 for every hour it is out. New snow means more work: 40 cm doubles it, and what the wind drifts onto a piste counts too. The panel says how many pistes they get done tonight, by when, and what is missing.
-- Black pistes need a groomer with a winch, which hangs on a cable from the top.
+- Black pistes need a groomer with a winch. It hangs on a taut steel cable, up to 1 000 m long, from a post beside the top of the piste. Round a bend, or further down, the next post takes over. Other pistes it grooms without the cable.
 - The panel lists your pistes with their snow (fresh corduroy, smooth, cut up, bumpy, moguls). Take the tick off one to leave it to the bumps. The same switch is in a piste's own panel.
 - When a day is over, **Watch the groomers at work** lets you stay for the night: **Next groomer** goes along with the next team, **Next day** ends the night.
 - Resorts from before there were groomers get as many as their pistes need, free of charge.

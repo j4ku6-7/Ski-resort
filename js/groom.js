@@ -17,6 +17,7 @@ const CAT_GAP = 5 * 60, CAT_TEAM = 3;        // driving on to the next piste (s)
 const CAT_PASS = 11.5, CAT_LAG = 26, CAT_TAIL = 9;        // the strip one lays smooth, the distance to the one in front, from its middle to its tiller (m)
 const WEAR = 0.00012, WEAR_FAIR = 0.35;      // how much one guest cuts up a red piste of the usual width; snow nobody likes or minds
 const PUSH = 3000, CAT_ROAD = 6;             // m³ of avalanche snow a groomer levels in an hour, for each hectare an hour it grooms (an estimate); how fast it drives (m/s)
+const WINCH = 1000, CABLE_SAG = 9e-5;         // how far a winch's cable reaches (m); its weight over twice its pull (1/m): 11 mm of steel, half a kilo a metre, pulled with 3 t
 const CAT_SCALE = 2.3;                       // drawn larger than life, like people and carriers
 const SNOW_WORK = 40, SNOW_WEAR = 60;        // cm of new snow that take twice the work, and that ruin a piste left alone
 
@@ -206,11 +207,53 @@ const Groom = {
         j.strips = this.strips(j.width); j.abreast = Math.min(t.cats.length, j.strips); j.passes = Math.ceil(j.strips / j.abreast);
         const [top, foot] = [j.path.pts[0], j.path.pts[j.path.pts.length - 1]];
         j.up = Math.hypot(at.x - foot.x, at.z - foot.z) < Math.hypot(at.x - top.x, at.z - top.z);       // start at the nearer end
+        j.hooks = CATS[t.cats[0].type].winch && j.runs[0].diff === 2 ? this.hooks(j) : null;       // other pistes are done without the cable
         j.road = this.road(at, j.up ? foot : top); at = j.up === (j.passes % 2 === 1) ? top : foot;
       }
       t.home = this.road(at, home);
     }
     this._laid = plan;
+  },
+  // Where the winch's cable is hooked in on job j, from the top down: posts beside the piste. A taut cable runs straight, so round a bend, or after
+  // 1 000 m, the next post takes over. The first one stands above the start if there is room. to: how far down the piste (m) each one serves
+  hooks(j) {
+    const P = j.path, half = j.width / 2, fps = [...Net.footprints(), ...Snow.sites()], out = [];
+    const at = (s, off) => { const p = P.at(s, {}), l = Math.hypot(p.dx, p.dz) || 1, nx = -p.dz / l, nz = p.dx / l; return { s, x: p.x + nx * off, y: p.y, z: p.z + nz * off, nx, nz }; };
+    const line = []; for (let s = 0; s < P.length; s += 10) line.push(at(s, 0)); line.push(at(P.length, 0));
+    const free = (q) => !Net.within(fps, q.x, q.z, 2) && !Net.runs.some((r) => !r.planned && r.dense.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < r.width / 2 + 2));
+    // does the straight line from a to q stay over the piste, from its point i to k?
+    const over = (a, q, i, k) => { const x = q.x - a.x, z = q.z - a.z, L = Math.hypot(x, z); if (L > WINCH) return false; for (let n = i + 1; n < k; n++) { const p = line[n], c = p.nx * z - p.nz * x; if (Math.abs(c) < 0.2 * L || Math.abs(((p.x - a.x) * z - (p.z - a.z) * x) / c) > half + 5) return false; } return true; };
+    for (let i = 0; i < line.length;) {
+      const sides = []; let best = null;                     // beside the piste, on the side from which it reaches further
+      if (!i) for (let b = 5, p = line[0]; b < 90; b += 10) sides.push([{ s: 0, x: p.x - p.nz * b, z: p.z + p.nx * b }]);
+      for (let n = i; n < line.length && n < i + 6; n++) sides.push([-1, 1].map((d) => at(line[n].s, d * (half + 3))));
+      for (const two of sides) for (const a of best ? [] : two) {
+        if (!free(a) || (a.nx == null && Terrain.height(a.x, a.z) < line[0].y)) continue;
+        const n = Math.round(a.s / 10); let k = n; while (k + 1 < line.length && [-1, 1].every((e) => { const q = line[k + 1]; return over(a, { x: q.x + q.nx * e * half, z: q.z + q.nz * e * half }, n, k + 1); })) k++;
+        if (!best || k > best.k) best = { ...a, k };
+      }
+      if (!best) { i += 6; continue; }                       // no room between buildings and other pistes
+      const q = line[Math.min(best.k, line.length - 1)]; best.yaw = Math.atan2(q.x - best.x, q.z - best.z); best.to = q.s; best.y = Terrain.height(best.x, best.z); out.push(best);
+      if (best.k >= line.length - 2) break;
+      i = Math.max(i + 3, best.k - 4);
+    }
+    if (out.length) out[out.length - 1].to = Infinity;
+    return out;
+  },
+  // the post that a groomer hangs on at d metres down the piste of job j; above the first one it works without
+  hook(j, d) { return (j.hooks || []).find((h) => d <= h.to && h.s < d + 5) || null; },
+  // The cable from a to b through the points pts: pulled tight over the snow, so between its ends it only touches the crests, and sags a little where it hangs free.
+  // (Without its sag that is the upper hull of the ground.)
+  taut(a, b, pts) {
+    const n = pts.length - 1, L = Math.hypot(b.x - a.x, b.z - a.z), sag = (i) => CABLE_SAG * ((i / n) * L) ** 2, H = [];
+    pts.forEach((p, i) => {
+      p.x = a.x + ((b.x - a.x) * i) / n; p.z = a.z + ((b.z - a.z) * i) / n;
+      const y = (i === 0 ? a.y : i === n ? b.y : Terrain.height(p.x, p.z) + 0.5) - sag(i);
+      for (let k = H.length - 1; k > 0 && (H[k][1] - H[k - 1][1]) * (i - H[k - 1][0]) <= (y - H[k - 1][1]) * (H[k][0] - H[k - 1][0]); k--) H.pop();
+      H.push([i, y]);
+    });
+    pts.forEach((p, i) => { let k = 1; while (H[k][0] < i) k++; const [i0, y0] = H[k - 1], [i1, y1] = H[k]; p.y = y0 + ((y1 - y0) * (i - i0)) / (i1 - i0) + sag(i); });
+    return pts;
   },
   // Job j at time s: which pass (0, 1…), whether it goes up, and how far the first groomer has come on it (m).
   stage(j, s) {
@@ -249,11 +292,11 @@ const Groom = {
 
   // ---------- drawing ----------
   dark: 0,                                       // how dark it is (0 to 1): only for those who stay to watch the groomers
-  reset(scene) { this.scene = scene; this._mesh = {}; this._night = this._yk = this._key = this._laid = this._dv = null; this.dark = this.dug = 0; },
+  reset(scene) { this.scene = scene; this._mesh = {}; this._night = this._ropes = this._yk = this._key = this._laid = this._dv = null; this.dark = this.dug = 0; },
   model(kind) {
     if (this._mesh[kind]) return this._mesh[kind];
-    const make = (g) => { const m = new THREE.InstancedMesh(g.scale(CAT_SCALE, CAT_SCALE, CAT_SCALE), this._mat || (this._mat = Looks.tinted()), 60); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; };
-    return (this._mesh[kind] = { car: make(Looks.groomer(kind)), boom: CATS[kind].winch ? make(Looks.boom(kind)) : null });
+    const T = CATS[kind], make = (g) => { const m = new THREE.InstancedMesh(g.scale(CAT_SCALE, CAT_SCALE, CAT_SCALE), this._mat || (this._mat = Looks.tinted()), T ? 60 : 200); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; };
+    return (this._mesh[kind] = { car: make(T ? Looks.groomer(kind) : Looks.post()), boom: T && T.winch ? make(Looks.boom(kind)) : null });
   },
   draw(gdt) {
     const s = Game.night ? Game.time - DAY_END : null, plan = this.tonight(), yard = this.yard(), lit = [];
@@ -262,18 +305,21 @@ const Groom = {
     for (const k in this._mesh) { const { car, boom } = this._mesh[k]; car.count = 0; if (boom) boom.count = 0; }
     Game.cats.forEach((c, i) => {
       if (s != null && !c.late) return;
-      if (c.trip) { this.digger(c, gdt); if (this.dark) lit.push(c); } else { c.pose = null; if (yard[i]) this.place(c, yard[i], yard[i].yaw, 0); }
+      if (c.trip) { this.digger(c, gdt); if (this.dark) lit.push(c); } else { c.pose = c.cable = null; if (yard[i]) this.place(c, yard[i], yard[i].yaw, 0); }
     });
     if (s != null) for (const t of plan.teams) t.cats.forEach((c, i) => {
       const p = this.spot(t, i, s, this._o || (this._o = {})), home = yard[Game.cats.indexOf(c)];
-      c.busy = !!(p && p.job);
-      if (p) { this.place(c, p, Math.atan2(p.dx, p.dz), gdt, p.deck ? p.y : null); if (p.job && CATS[c.type].winch) c.cable = { job: p.job, d: p.d, off: p.off, up: p.up }; else c.cable = null; lit.push(c); }
+      c.busy = !!(p && p.job); c.cable = c.busy ? this.hook(p.job, p.d) : null;
+      if (p) { this.place(c, p, Math.atan2(p.dx, p.dz), gdt, p.deck ? p.y : null); lit.push(c); }
       else if (p === undefined && home) this.place(c, home, home.yaw, 0);
       else c.pose = null;
     });
+    if (s != null) for (const t of plan.teams) for (const j of t.jobs) for (const h of j.hooks || []) {
+      const { car } = this.model('post'), m = this._pm || (this._pm = new THREE.Matrix4()); if (car.count < 200) car.setMatrixAt(car.count++, m.makeRotationY(h.yaw).setPosition(h.x, h.y, h.z));
+    }
     for (const k in this._mesh) for (const m of Object.values(this._mesh[k])) if (m && m.count) m.instanceMatrix.needsUpdate = true;
     if (this._mat) this._mat.envMapIntensity = 1 + 5 * this.dark;         // (their own lamps show them)
-    this.lights(lit);
+    this.lights(lit); this.cables(lit.filter((c) => c.cable));
   },
   // One that was sent to avalanche snow: on its way there or back, or pushing it down the piste beside the others, backing up and pushing again.
   digger(c, gdt) {
@@ -299,12 +345,26 @@ const Groom = {
     q.y = deck == null ? Math.max((F + B) / 2, (L + R) / 2) + 0.1 : deck + 0.4;
     T.e.set(deck == null ? -Math.atan2(F - B, 12) : 0, q.yaw, deck == null ? Math.atan2(L - R, 8) : 0); T.m.makeRotationFromEuler(T.e).setPosition(q.x, q.y, q.z);
     q.m = (q.m || new THREE.Matrix4()).copy(T.m); car.setMatrixAt(car.count++, T.m);
-    if (boom) {                                              // it points up the hill, where the cable goes
-      const a = c.cable && gdt ? Math.atan2(-c.cable.up[0], -c.cable.up[1]) - q.yaw : 0;
-      T.r.makeRotationY(a).setPosition(0, 2.24 * CAT_SCALE, -1.75 * CAT_SCALE); q.b = (q.b || new THREE.Matrix4()).multiplyMatrices(T.m, T.r); boom.setMatrixAt(boom.count++, q.b);
+    if (boom) {                                              // it points to where the cable is hooked in, and without one over the cab
+      const [u, w] = Looks.WINCH_AT, a = c.cable ? Math.atan2(c.cable.x - q.x - fx * w * CAT_SCALE, c.cable.z - q.z - fz * w * CAT_SCALE) - q.yaw : 0;
+      T.r.makeRotationY(a).setPosition(0, u * CAT_SCALE, w * CAT_SCALE); q.b = (q.b || new THREE.Matrix4()).multiplyMatrices(T.m, T.r); boom.setMatrixAt(boom.count++, q.b);
     }
   },
-  // Lamps that show from across the valley, the snow they light up in front and behind, and the winches' cables.
+  // The winches' cables, each from the hook on its post to the tip of the arm: a rope close up, and a line that still shows from across the valley.
+  cables(cats) {
+    const R = this._ropes || (this._ropes = []), V = this._v || (this._v = new THREE.Vector3()), [u, o] = Looks.HOOK;
+    cats.forEach((c, i) => {
+      if (!R[i]) {
+        Lifts.initAssets(); const pts = Array.from({ length: 121 }, () => ({ x: 0, y: 0, z: 0 })), g = Lifts.ropeTube(pts, 0.07, 5), l = new THREE.BufferGeometry();
+        l.setAttribute('position', g.attributes.position); l.setIndex(pts.slice(1).flatMap((_, k) => [k * 5, k * 5 + 5]));
+        R[i] = { pts, g, on: [new THREE.Mesh(g, Lifts.M.ropeMesh), new THREE.LineSegments(l, Lifts.M.cable)] }; for (const m of R[i].on) { m.frustumCulled = false; this.scene.add(m); }
+      }
+      const h = c.cable; V.set(0, ...Looks.BOOM_TIP).multiplyScalar(CAT_SCALE).applyMatrix4(c.pose.b);
+      Lifts.ropeTubeSet(R[i].g, this.taut({ x: h.x + Math.sin(h.yaw) * o * CAT_SCALE, y: h.y + u * CAT_SCALE, z: h.z + Math.cos(h.yaw) * o * CAT_SCALE }, V, R[i].pts));
+    });
+    R.forEach((r, i) => { for (const m of r.on) m.visible = i < cats.length; });
+  },
+  // Lamps that show from across the valley, and the snow they light up in front and behind.
   lights(lit) {
     if (!this._night) {
       if (!lit.length) return;
@@ -323,13 +383,13 @@ const Groom = {
         idx.push(a, d, c); if (r) idx.push(a, b, d);
       }
       const pool = geo(max * 2 * (3 * S + 1), 'position', 'color'); pool.setIndex(idx);
-      this._night = { S, dots: add(new THREE.Points(geo(max * 7, 'position', 'color'), dot)), pools: add(new THREE.Mesh(pool, beam)), cables: add(new THREE.LineSegments(geo(max * 160, 'position'), new THREE.LineBasicMaterial({ color: 0x14161a }))) };
+      this._night = { S, dots: add(new THREE.Points(geo(max * 7, 'position', 'color'), dot)), pools: add(new THREE.Mesh(pool, beam)) };
       this._night.pools.renderOrder = 3; this._night.dots.renderOrder = 4;
     }
-    const { S, dots, pools, cables } = this._night, on = lit.length > 0, V = this._v || (this._v = new THREE.Vector3()), glow = clamp(this.dark * 3 - 0.5, 0, 1);
-    dots.visible = pools.visible = on && glow > 0; cables.visible = on;
+    const { S, dots, pools } = this._night, on = lit.length > 0, V = this._v || (this._v = new THREE.Vector3()), glow = clamp(this.dark * 3 - 0.5, 0, 1);
+    dots.visible = pools.visible = on && glow > 0;
     if (!on) return;
-    let n = 0, v = 0, c = 0; const D = dots.geometry.attributes, P = pools.geometry.attributes, C = cables.geometry.attributes.position, blink = performance.now() / 1000;
+    let n = 0, v = 0; const D = dots.geometry.attributes, P = pools.geometry.attributes, blink = performance.now() / 1000;
     const lamp = (q, at, r, g, b) => { V.set(...at).multiplyScalar(CAT_SCALE).applyMatrix4(q.m); D.position.setXYZ(n, V.x, V.y, V.z); D.color.setXYZ(n++, r * glow, g * glow, b * glow); };
     for (const cat of lit) {
       const q = cat.pose, L = Looks.GROOMER[cat.type.replace(/w$/, '')], fx = Math.sin(q.yaw), fz = Math.cos(q.yaw);
@@ -339,15 +399,8 @@ const Groom = {
         const put = (u, w, i) => { const x = q.x + fx * (mid + u * along) + fz * w * across, z = q.z + fz * (mid + u * along) - fx * w * across; P.position.setXYZ(v, x, Terrain.facet(x, z).y + 0.25, z); P.color.setXYZ(v++, i * k * glow, 0.94 * i * k * glow, 0.8 * i * k * glow); };
         put(0, 0, 1); for (const [r, i] of [[0.38, 0.8], [0.7, 0.32], [1, 0]]) for (let a = 0; a < S; a++) put(r * Math.cos((a * 6.2832) / S), r * Math.sin((a * 6.2832) / S), i);
       }
-      if (cat.cable) {                                       // from the tip of the boom to the snow, and up the strip to the anchor at the top
-        const { job, d, off } = cat.cable, out = this._w || (this._w = {}), [u, w] = Looks.BOOM_TIP; let last = V.set(0, u, w).multiplyScalar(CAT_SCALE).applyMatrix4(q.b).toArray();
-        for (let s = d - 25, step = Math.max(12, d / 150); s > 0 && c < C.count - 2; s -= step) {
-          const p = job.path.at(s, out), l = Math.hypot(p.dx, p.dz) || 1, x = p.x - (p.dz / l) * off, z = p.z + (p.dx / l) * off, y = p.deck ? p.y + 0.6 : Terrain.facet(x, z).y + 0.6;
-          C.setXYZ(c++, ...last); C.setXYZ(c++, x, y, z); last = [x, y, z];
-        }
-      }
     }
-    dots.geometry.setDrawRange(0, n); cables.geometry.setDrawRange(0, c); pools.geometry.setDrawRange(0, lit.length * 2 * 45 * S);
-    for (const a of [D.position, D.color, P.position, P.color, C]) a.needsUpdate = true;
+    dots.geometry.setDrawRange(0, n); pools.geometry.setDrawRange(0, lit.length * 2 * 45 * S);
+    for (const a of [D.position, D.color, P.position, P.color]) a.needsUpdate = true;
   },
 };

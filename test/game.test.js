@@ -1134,6 +1134,29 @@ test('guests cut the pistes up, and groomers lay them smooth at night as far as 
   assert.ok(Net.runs[0].wear > 0.41 && Net.runs[0].wear < 0.43 && Net.runs[2].natural && FIXED_OP > 0);
 });
 
+test('a winch groomer hangs on a taut cable from posts beside its black pistes, and only there', () => {
+  boot(sample().save);
+  const { Groom, WINCH } = vm.runInThisContext('({ Groom, WINCH })'), long = Net.chains().filter((c) => !c[0].planned).sort((a, b) => b.reduce((s, r) => s + r.len, 0) - a.reduce((s, r) => s + r.len, 0));
+  for (const r of long[0]) r.diff = 2;
+  Game.cats = [{ type: 'pb600w' }]; const plan = Groom.plan(0), fps = Net.footprints(); Groom.lay(plan);
+  const jobs = plan.teams[0].jobs, black = jobs.filter((j) => j.runs[0].diff === 2); assert.ok(black.some((j) => j.runs.includes(long[0][0])));
+  for (const j of jobs) assert.equal(!!j.hooks, j.runs[0].diff === 2);
+  let far = 0, bare = 0, all = 0;
+  for (const j of black) { for (const h of j.hooks) assert.ok(!Net.within(fps, h.x, h.z, 1) && Net.runs.every((r) => r.planned || r.dense.every((q) => Math.hypot(q.x - h.x, q.z - h.z) > r.width / 2 + 1)), 'a post in a building or on a piste');
+    for (let d = 0; d <= j.path.length; d += 25) {
+      const h = Groom.hook(j, d), p = j.path.at(d, {}), L = h && Math.hypot(h.x - p.x, h.z - p.z); all++; if (!h) { bare++; continue; } assert.ok(L <= WINCH + 1);
+      for (let u = 0.05; u < 1; u += 0.05) {                 // (above the start it runs over open ground)
+        let near = 1e9, k = 0; j.path.pts.forEach((q, i) => { const D = Math.hypot(q.x - h.x - (p.x - h.x) * u, q.z - h.z - (p.z - h.z) * u); if (D < near) { near = D; k = i; } }); if (k && near > j.width / 2 + 10) far++;
+      }
+    }
+  }
+  assert.ok(bare < 0.15 * all, `without a cable at ${bare} of ${all} places`); assert.equal(far, 0, 'the cable stays over the piste, it does not cut through the forest at a bend');
+  // pulled tight: from hook to boom, never in the snow, straight or sagging a little where it hangs free, bent only over a crest
+  const j = black[0], h = j.hooks[0], p = j.path.at(Math.min(j.path.length, h.to) - 5, {}), a = { x: h.x, y: h.y + 2, z: h.z }, b = { x: p.x, y: Terrain.height(p.x, p.z) + 6, z: p.z };
+  const pts = Groom.taut(a, b, Array.from({ length: 121 }, () => ({}))), ground = (q) => Terrain.height(q.x, q.z); assert.ok(Math.abs(pts[0].y - a.y) < 1e-6 && Math.abs(pts[120].y - b.y) < 1e-6);
+  for (let i = 1; i < 120; i++) { const q = pts[i], bend = pts[i - 1].y + pts[i + 1].y - 2 * q.y, over = q.y - ground(q); assert.ok(over > 0.49, 'in the snow'); assert.ok(bend < 0.05, 'slack'); if (bend < -0.001) assert.ok(over < 0.51, 'bent in the air'); }
+});
+
 test('groomers stay on their piste all night, side by side, and park clear of buildings and pistes', () => {
   boot(sample().save);
   const { Groom, SHIFT, CAT_GAP } = vm.runInThisContext('({ Groom, SHIFT, CAT_GAP })');

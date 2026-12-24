@@ -260,7 +260,7 @@ float surface(inout vec3 c) {
     p15: { front: [[-0.62, 1.42, 1.02], [0.62, 1.42, 1.02]], back: [[0, 2.1, -0.42]], beacon: [0, 2.72, 0.3] },
     pb170: { front: [[-0.8, 1.22, 2.36], [0.8, 1.22, 2.36], [-0.7, 2.84, 1.9], [0.7, 2.84, 1.9]], back: [[0, 2.75, 0.3]], beacon: [0.5, 2.98, 1.1] },
     pb100: { front: [[-0.8, 1.3, 2.4], [0.8, 1.3, 2.4], [-0.85, 2.92, 1.75], [0.85, 2.92, 1.75]], back: [[-0.8, 2.86, 0.25], [0.8, 2.86, 0.25]], beacon: [0, 3.02, 0.8] },
-    pb600: { front: [[-0.95, 1.36, 2.5], [0.95, 1.36, 2.5], [-0.85, 2.98, 1.8], [0.85, 2.98, 1.8]], back: [[-0.9, 2.92, 0.25], [0.9, 2.92, 0.25]], beacon: [0, 3.1, 0.8] },
+    pb600: { front: [[-0.95, 1.36, 2.5], [0.95, 1.36, 2.5], [-0.85, 2.98, 1.8], [0.85, 2.98, 1.8]], back: [[-0.9, 2.92, 0.25], [0.9, 2.92, 0.25]], beacon: [0.75, 3.06, 0.8] },
     leitwolf: { front: [[-0.95, 1.5, 2.55], [0.95, 1.5, 2.55], [-0.75, 3.02, 1.55], [0.75, 3.02, 1.55]], back: [[-0.7, 2.9, 0.1], [0.7, 2.9, 0.1]], beacon: [0.6, 3.16, 0.6] },
   },
   // Avalanche protection, after photos. Barriers stand in the slope's own frame: x along it, y away from it, z down it. Exploders
@@ -436,7 +436,7 @@ float surface(inout vec3 c) {
         const w = small ? 2.1 : 2.45, k = small ? -0.06 : 0;
         cab([[-0.35, 1.05], [2.2, 1.05], [2.52, 1.28], [2.44, 1.66], [0.1, 1.95], [-0.35, 1.95]], [[0.12, 1.6], [2.43, 1.6], [1.92, 2.72 + k], [0.3, 2.78 + k]], [[-0.02, 2.74 + k], [2.0, 2.7 + k], [1.9, 2.86 + k], [0.1, 2.95 + k]], w, paint, [[[2.42, 1.62], [1.93, 2.72], 0.07], [[0.98, 1.72], [0.96, 2.78], 0.045], [[0.12, 1.9], [0.24, 2.8], 0.14]], 0.09);
         two((d) => hull([[0.3, 1.9], [0.3, 2.72], [-0.12, 2.6], [-0.75, 1.95]], 0.16, paint, 'paint', d * (w / 2 - 0.16)));
-        hull([[0.05, 1.1], [0.05, 2.5], [-0.35, 2.4], [-1.0, 1.86], [-2.55, 1.5], [-2.6, 1.1]], w - 0.5, 0x25282d, 'dark');
+        hull(base === kind ? [[0.05, 1.1], [0.05, 2.5], [-0.35, 2.4], [-1.0, 1.86], [-2.55, 1.5], [-2.6, 1.1]] : [[0.05, 1.1], [0.05, 2.5], [-0.2, 2.4], [-0.38, 1.5], [-2.55, 1.42], [-2.6, 1.1]], w - 0.5, 0x25282d, 'dark');
         two((d) => { hull([[-0.3, 1.08], [-0.3, 1.9], [-1.15, 1.66], [-1.5, 1.08]], 0.2, paint, 'paint', d * (w / 2 - 0.12)); for (let i = 0; i < 5; i++) turned(0.05, 0.05, 0.62 - i * 0.05, 0, 0.42, d * (w / 2 - 0.0), 1.2 + i * 0.11, -0.78 + i * 0.03, DARK, 'dark'); });
         two((d) => hull([[-1.4, 1.12], [-1.5, 1.42], [-2.75, 1.3], [-2.75, 1.12]], small ? 0.7 : 1.0, 0x2b2f34, 'dark', d * (small ? 0.75 : 1.0)));
         T.limb([-w / 2 + 0.3, 1.8, -0.55], [-w / 2 + 0.3, 2.85, -0.45], 0.075, 0.075, 0xc3c8cd, 'metal', 8);                    // exhaust
@@ -447,8 +447,8 @@ float surface(inout vec3 c) {
         cab([[0.2, 1.05], [2.35, 1.05], [2.62, 1.4], [2.45, 1.72], [0.2, 1.8]], [[0.1, 1.7], [2.46, 1.68], [1.62, 2.86], [0.05, 2.9]], [[-0.3, 2.62], [0.0, 2.84], [1.72, 2.82], [1.6, 2.98], [0.05, 3.02], [-0.35, 2.72]], 2.35, 0x2a2e33, [[[2.44, 1.7], [1.63, 2.86], 0.08], [[1.05, 1.76], [0.8, 2.88], 0.05], [[0.15, 1.8], [0.0, 2.9], 0.15]], 0.11);
         two((d) => hull([[2.4, 1.12], [2.5, 1.42], [0.85, 1.78], [0.0, 2.32], [-0.45, 2.2], [-1.6, 1.85], [-2.75, 1.42], [-2.7, 1.2], [-0.5, 1.1]], 0.5, paint, 'paint', d * 1.02, 0.12, 1.3));
         two((d) => { T.box(0.03, 0.12, 0.5, d * 1.28, 1.52, 0.2, DARK, 'dark'); T.box(0.03, 0.05, 1.3, d * 1.285, 1.3, -1.4, 0x7d848b, 'galv'); });
-        hull([[0.1, 1.1], [0.0, 2.3], [-0.5, 2.15], [-1.7, 1.78], [-2.8, 1.36], [-2.8, 1.1]], 1.6, 0x2a2e33, 'dark');
-        for (let k = 0; k < 5; k++) T.box(1.3, 0.04, 0.1, 0, 2.02 - k * 0.09, -0.85 - k * 0.26, 0x43494f, 'dark');
+        hull(base === kind ? [[0.1, 1.1], [0.0, 2.3], [-0.5, 2.15], [-1.7, 1.78], [-2.8, 1.36], [-2.8, 1.1]] : [[0.1, 1.1], [0.0, 2.3], [-0.3, 2.15], [-0.42, 1.5], [-2.8, 1.36], [-2.8, 1.1]], 1.6, 0x2a2e33, 'dark');
+        if (base === kind) for (let k = 0; k < 5; k++) T.box(1.3, 0.04, 0.1, 0, 2.02 - k * 0.09, -0.85 - k * 0.26, 0x43494f, 'dark');
         T.limb([-0.85, 1.7, -0.7], [-0.85, 2.7, -0.62], 0.07, 0.07, 0xc3c8cd, 'metal', 8);
         two((d) => T.box(0.36, 0.13, 0.05, d * 0.9, 1.48, 2.56, 0xe9eef2, 'glass'));
         mirrors(2.35, 2.1, 2.0); lamps(3.02, 1.6, 1.8, 6); lamps(2.95, -0.22, 1.5, 4);
@@ -470,27 +470,43 @@ float surface(inout vec3 c) {
       two((d) => T.box(0.09, 0.5, 1.3, d * (tw / 2 + 0.05), 0.3, z1 - 0.45, fc, 'paint'));
     }
     T.ball(0.1, ...G.beacon, 0xf28a18, 'glass', 1, 1.25, 1); T.limb([G.beacon[0], G.beacon[1] - 0.2, G.beacon[2]], [G.beacon[0], G.beacon[1] - 0.06, G.beacon[2]], 0.05, 0.05, DARK, 'dark', 6);
-    if (base !== kind) {                                     // the winch's drum on the tail; the boom above it turns (boom())
-      wheel(0, 1.78, -1.75, 0.46, 1.0, 0x41474d, 'galv', 14); two((d) => wheel(d * 0.54, 1.78, -1.75, 0.56, 0.07, wolf ? 0xb3231c : 0x8b9299, 'paint', 16));
-      T.box(1.5, 0.16, 1.5, 0, 1.32, -1.75, DARK, 'dark');
-    }
+    if (base !== kind) T.add(new THREE.CylinderGeometry(0.95, 1.02, 0.2, 20), DARK, 'dark', 0, this.WINCH_AT[0] - 0.1, this.WINCH_AT[1]);      // the winch's turntable
     return T.done();
   },
-  // the winch's boom, turning on the drum (its origin): a frame leaning out over +z, the cable leaves the wheel at its tip
+  // The winch, turning on its table (the origin): the housing of the drum behind the cab, and an arm over the roof, so that the cable leaves in front of the
+  // windscreen. After photos of the PistenBully 600 W and the Leitwolf at work. Points are [z, y]
+  WINCH_AT: [1.5, -1.5], BOOM_TIP: [1.5, 3.95],             // [y, z] of the table on the groomer; [up, out] of the tip from the table
   boom(kind) {
-    const T = new Tint(), c = kind === 'leitwolfw' ? 0x9aa1a8 : 0xc4211b, f = kind === 'leitwolfw' ? 'galv' : 'paint', TIP = this.BOOM_TIP;
-    const P = (d, u) => [d * (0.62 - 0.36 * u), 0.1 + (TIP[0] - 0.1) * u, -0.55 + (TIP[1] + 0.55) * u];
-    for (const d of [-1, 1]) {
-      T.limb(P(d, 0), P(d, 0.55), 0.09, 0.08, c, f, 6); T.limb(P(d, 0.5), P(d, 1), 0.08, 0.06, c, f, 6);
-      T.limb([d * 0.62, 0.1, 0.55], P(d, 0.6), 0.055, 0.055, c, f, 6);
+    const T = new Tint(), RED = 0xc4211b, DARK = 0x1d2024, wheel = (y, z, r, c, f = 'paint') => T.add(new THREE.CylinderGeometry(r, r, 0.11, 16).rotateZ(Math.PI / 2), c, f, 0, y, z);
+    const side = (P, w, c, f, x = 0, holes = []) => {
+      const V = (Q) => Q.map(([z, y]) => new THREE.Vector2(z, y)), s = new THREE.Shape(V(P)); s.holes = holes.map((h) => new THREE.Path(V(h)));
+      T.add(new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(w / 2, 0, 0), c, f, x, 0, 0);
+    };
+    if (kind === 'leitwolfw') {                             // black, with a sharp bend above the cab and a red wheel at the bend and at the tip
+      side([[-0.95, 0.02], [-1, 0.7], [-0.75, 1.12], [0.3, 1.16], [0.75, 0.75], [0.85, 0.02]], 1.15, 0x2a2e33, 'dark');
+      for (const d of [-1, 1]) {
+        side([[-0.7, 0.85], [-0.45, 1.36], [1.72, 2.44], [2.1, 2.44], [3.98, 1.7], [3.92, 1.4], [1.95, 2.06], [0.05, 1.0]], 0.07, DARK, 'dark', d * 0.2, [[[0.1, 1.28], [0.25, 1.5], [1.5, 2.12], [1.62, 2.02]], [[2.15, 2.12], [2.2, 2.26], [3.4, 1.8], [3.35, 1.72]]]);
+      }
+      for (const [y, z] of [[1.2, 0], [1.75, 1], [2.3, 1.9], [1.95, 2.85]]) T.box(0.42, 0.09, 0.09, 0, y, z, DARK, 'dark');
+      wheel(2.12, 2.05, 0.27, RED); wheel(1.62, 3.8, 0.23, RED);
+    } else {                                                 // all red, the arm an arch with openings
+      side([[-0.95, 0.02], [-1.04, 0.6], [-0.95, 1.12], [-0.6, 1.48], [0, 1.58], [0.48, 1.4], [0.8, 0.98], [0.9, 0.45], [0.88, 0.02]], 1.3, RED, 'paint');
+      T.box(0.95, 0.85, 0.08, 0, 0.72, -1.03, DARK, 'dark'); T.add(new THREE.CylinderGeometry(0.34, 0.34, 0.6, 14).rotateZ(Math.PI / 2), 0x8b9299, 'galv', 0, 0.72, -0.84);      // the drive, open at the back
+      side([[-0.55, 1.3], [-0.38, 1.76], [0.1, 2.06], [0.75, 2.2], [1.6, 2.17], [2.8, 1.96], [3.6, 1.75], [3.96, 1.62], [3.93, 1.4], [3.3, 1.56], [2.3, 1.7], [1.2, 1.7], [0.85, 1.48], [0.5, 1.1]], 0.36, RED, 'paint', 0,
+        [[[1.1, 1.84], [1.1, 2.05], [1.65, 2.04], [2.65, 1.86], [2.3, 1.81]], [[0.3, 1.62], [0.72, 2.04], [0.95, 2.05], [0.95, 1.78], [0.68, 1.56]]]);
+      wheel(1.5, 3.95, 0.13, DARK, 'dark'); wheel(1.72, 3.9, 0.1, DARK, 'dark'); T.ball(0.09, 0, 1.92, 3.45, 0xe9eef2, 'glass');
     }
-    for (const u of [0.3, 0.62, 0.9]) T.limb(P(-1, u), P(1, u), 0.05, 0.05, c, f, 6);
-    T.limb(P(-1, 0.3), P(1, 0.62), 0.035, 0.035, c, f, 5); T.limb(P(1, 0.62), P(-1, 0.9), 0.035, 0.035, c, f, 5);
-    T.add(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 14).rotateZ(Math.PI / 2), 0xb3231c, 'paint', 0, TIP[0], TIP[1]);
-    T.add(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 16), 0x2a2e33, 'dark', 0, 0.02, 0);
     return T.done();
   },
-  BOOM_TIP: [1.8, 1.7],                                     // [up, out] from the drum
+  // where the cable is hooked in: a steel post in concrete, with a loop round it. HOOK: [up, out] of the hook
+  HOOK: [0.62, 0.3],
+  post() {
+    const T = new Tint(), [u, o] = this.HOOK;
+    T.box(1.2, 0.5, 1.2, 0, -0.08, 0, 0xa3a29c, 'cloth'); T.limb([0, 0, 0], [0, 0.95, 0], 0.13, 0.13, 0x5f666c, 'galv', 10);
+    [0xe8682c, 0xf2f3f4, 0xe8682c].forEach((c, k) => T.limb([0, 0.95 + k * 0.17, 0], [0, 1.12 + k * 0.17, 0], 0.13, 0.13, c, 'paint', 10));
+    T.add(new THREE.TorusGeometry(0.18, 0.045, 6, 16).rotateX(Math.PI / 2), 0x2a2e33, 'dark', 0, u, 0); T.add(new THREE.TorusGeometry(0.09, 0.03, 5, 12).rotateY(Math.PI / 2), 0xb2b8be, 'metal', 0, u, o - 0.04);
+    return T.done();
+  },
 
   // ---------- spruces ----------
   // r of the vertex colour: how dark this part of the crown is; g: how much snow lies on it; b: trunk.
