@@ -50,9 +50,9 @@ function readBody(req) {
 // GET    /api/players/ID              -> { id, resorts: { key: { save, best, savedAt, updatedAt } } }
 // POST   /api/players/ID              -> registers the ID (no saves yet)
 // GET    /api/players/ID/RESORT?have= -> { updatedAt } while `have` is still the newest, else the whole entry
-// PUT    /api/players/ID/RESORT       body { base, force, save, best, savedAt }  -> { updatedAt } or 409 { updatedAt }
+// PUT    /api/players/ID/RESORT       body { base, save, best, savedAt }  -> { updatedAt } or 409 { updatedAt }
 //        (POST works the same, so the game can send it as a simple request that survives closing the tab)
-// DELETE /api/players/ID/RESORT?base=&force=1  -> { updatedAt: null } or 409
+// DELETE /api/players/ID/RESORT?base=  -> { updatedAt: null } or 409
 // `base` is the updatedAt the client last synced; a mismatch means another computer saved in between.
 async function api(req, res, parts, url) {
   const [id, resort] = parts;
@@ -77,7 +77,7 @@ async function api(req, res, parts, url) {
   const at = cur ? cur.updatedAt : null;
   if (req.method === 'GET') return send(res, 200, cur && String(at) !== url.searchParams.get('have') ? cur : { updatedAt: at });
   if (req.method === 'PUT' || req.method === 'POST') {
-    if (!body.force && (body.base || null) !== at) return send(res, 409, { error: 'changed elsewhere', updatedAt: at });
+    if ((body.base || null) !== at) return send(res, 409, { error: 'changed elsewhere', updatedAt: at });
     const d = doc || { id, created: new Date().toISOString(), resorts: {} };
     const updatedAt = Math.max(Date.now(), (at || 0) + 1);
     d.resorts[resort] = { save: body.save, best: body.best || null, savedAt: body.savedAt || null, updatedAt };
@@ -86,7 +86,7 @@ async function api(req, res, parts, url) {
   }
   if (req.method === 'DELETE') {
     const base = url.searchParams.get('base');
-    if (!url.searchParams.get('force') && (base ? +base : null) !== at) return send(res, 409, { error: 'changed elsewhere', updatedAt: at });
+    if ((base ? +base : null) !== at) return send(res, 409, { error: 'changed elsewhere', updatedAt: at });
     if (doc && cur) { delete doc.resorts[resort]; store(id, doc); }
     return send(res, 200, { updatedAt: null });
   }

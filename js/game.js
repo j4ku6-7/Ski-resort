@@ -3355,7 +3355,8 @@ const Save = {
   // names from a save end up in the page's HTML: without '<' they can't add anything to it
   safe(v) { return JSON.parse(JSON.stringify(v).replace(/</g, '‹')); },
   read(k) { return this.safe(this.get(this.key(k))); },
-  // sync bookkeeping per resort: rev counts local writes, pushed = rev the cloud has, syncedAt = cloud version we're based on
+  // sync bookkeeping per resort: rev counts local writes, pushed = rev the cloud has, syncedAt = the cloud version that ours goes on from
+  // or may replace. If the cloud has another one by then, the player is asked: nothing is ever overwritten unseen
   meta(k) { return Object.assign({ rev: 0, pushed: 0, syncedAt: null, savedAt: null }, this.get('skiresort.meta.' + k)); },
   setMeta(k, m) { this.set('skiresort.meta.' + k, m); },
   changed(k) { const m = this.meta(k); m.rev++; m.savedAt = Date.now(); this.setMeta(k, m); return m; },
@@ -3378,9 +3379,9 @@ const Save = {
     }
     if (Cloud.onState) Cloud.onState();
   },
-  clear(k) {
+  clear(k, seen = this.meta(k).syncedAt) {      // seen: the cloud version the player gives up with it
     try { localStorage.removeItem(this.key(k)); } catch { /* ignore */ }
-    const m = this.meta(k); m.rev = m.pushed = 0; m.force = true; this.setMeta(k, m);  // the next save replaces the cloud copy
+    const m = this.meta(k); m.rev = m.pushed = 0; m.syncedAt = seen; this.setMeta(k, m);
     Cloud.remove(k);
   },
   best(k) { return this.get('skiresort.best.' + k); },
@@ -3422,7 +3423,7 @@ const Save = {
   importData(d) {
     if (!this.set(this.key(d.resort), d.save)) return;      // the game's next save reports it
     if (d.best) this.record(d.resort, d.best.days);
-    const m = this.changed(d.resort); m.force = true; this.setMeta(d.resort, m);   // an imported file wins over the cloud copy
+    this.changed(d.resort);
     Cloud.queue(d.resort, true);
   },
 };
@@ -3502,7 +3503,7 @@ const Cloud = {
   take(k, c) {
     if (!Save.set(Save.key(k), c.save)) return;      // not stored: don't call it synced
     if (c.best) Save.record(k, c.best.days);
-    const m = Save.meta(k); m.pushed = m.rev; m.syncedAt = c.updatedAt; m.savedAt = c.savedAt; delete m.force;
+    const m = Save.meta(k); m.pushed = m.rev; m.syncedAt = c.updatedAt; m.savedAt = c.savedAt;
     Save.setMeta(k, m); delete this.blocked[k];
   },
 
@@ -3533,12 +3534,12 @@ const Cloud = {
     const resorts = (doc && doc.resorts) || {};
     for (const k of Object.keys(window.SKI_MAPS)) {
       const c = resorts[k], m = Save.meta(k), local = Save.read(k), dirty = !!local && m.rev !== m.pushed;
-      if (c && c.updatedAt !== m.syncedAt && !m.force) {
+      if (c && c.updatedAt !== m.syncedAt) {
         if (!dirty || JSON.stringify(c.save) === JSON.stringify(local)) this.take(k, c);           // saved on another device, nothing new here: use it
         else out.conflicts[k] = c;             // both changed since they last agreed: the player chooses
       } else if (local && (dirty || !c)) {
         if (!c) {                              // the cloud doesn't have it (an older save, or removed there): upload it
-          const m2 = Save.changed(k); if (m.syncedAt) { m2.syncedAt = null; m2.force = true; } Save.setMeta(k, m2);
+          const m2 = Save.changed(k); m2.syncedAt = null; Save.setMeta(k, m2);
         }
         this.queue(k, true);                   // progress made here (maybe offline) that the cloud lacks
       }
@@ -3550,7 +3551,7 @@ const Cloud = {
   },
 
   // player picked one side of a conflict
-  keepLocal(k) { const m = Save.meta(k); m.force = true; Save.setMeta(k, m); delete this.blocked[k]; this.queue(k, true); },
+  keepLocal(k, seen) { const m = Save.meta(k); m.syncedAt = seen; Save.setMeta(k, m); delete this.blocked[k]; this.queue(k, true); },
 
   queue(k, now) {
     if (!this.server() || this.blocked[k]) return;
@@ -3564,9 +3565,9 @@ const Cloud = {
     if (!this.server() || this.blocked[k]) return;
     if (this.inflight[k]) { this.inflight[k].again = true; return; }
     const m = Save.meta(k), save = Save.read(k);
-    if (!save || (m.rev === m.pushed && !m.force)) return;
+    if (!save || m.rev === m.pushed) return;
     const rev = m.rev;
-    const body = JSON.stringify({ base: m.syncedAt, force: !!m.force, save, best: Save.best(k), savedAt: m.savedAt }), url = this.url(this.id(), k);
+    const body = JSON.stringify({ base: m.syncedAt, save, best: Save.best(k), savedAt: m.savedAt }), url = this.url(this.id(), k);
     let done; const job = this.inflight[k] = { again: false, p: new Promise((r) => { done = r; }) };
     this.lastPush[k] = Date.now();
     if (this.state !== 'conflict') this.set('saving');
@@ -3583,7 +3584,7 @@ const Cloud = {
       if (!r.ok) throw new Error('server error ' + r.status);
       const j = await r.json();
       const m2 = Save.meta(k);
-      m2.syncedAt = j.updatedAt; m2.pushed = rev; delete m2.force;
+      m2.syncedAt = j.updatedAt; m2.pushed = rev;
       Save.setMeta(k, m2);
       this.lastSync = Date.now();
       this.set('ok');
@@ -3606,10 +3607,11 @@ const Cloud = {
   async remove(k) {
     if (!this.server()) return;
     clearTimeout(this.timers[k]); this.timers[k] = null; delete this.blocked[k];
+    const seen = Save.meta(k).syncedAt;
     try {
-      const r = await fetch(this.url(this.id(), k) + '?force=1', { method: 'DELETE' });
-      if (r.ok) { const m = Save.meta(k); if (m.rev === 0) { m.syncedAt = null; delete m.force; Save.setMeta(k, m); } }
-    } catch { /* offline: the forced next save replaces it */ }
+      const r = await fetch(this.url(this.id(), k) + '?base=' + (seen || ''), { method: 'DELETE' }), m = Save.meta(k);
+      if (r.ok && m.syncedAt === seen) { m.syncedAt = null; Save.setMeta(k, m); }
+    } catch { /* offline: the next save replaces it */ }
   },
 
   // use this player ID (and server) here from now on. Nothing is replaced: sync() uploads what only this device has, loads what only the

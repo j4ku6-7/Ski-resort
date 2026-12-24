@@ -256,9 +256,9 @@ const App = {
           b.querySelector('[data-act="new"]').textContent = 'Overwrite save? Click again';
           return;
         }
-        Save.clear(key); this.start(key, null);
+        Save.clear(key, other && other.updatedAt); this.start(key, null);
       };
-      if (save) b.querySelector('[data-act="continue"]').onclick = () => { if (other) Cloud.keepLocal(key); this.start(key, Save.read(key)); };
+      if (save) b.querySelector('[data-act="continue"]').onclick = () => { if (other) Cloud.keepLocal(key, other.updatedAt); this.start(key, Save.read(key)); };
       if (other) b.querySelector('[data-act="cloud"]').onclick = () => { Cloud.take(key, other); this.start(key, Save.read(key)); };
       menu.appendChild(b);
     }

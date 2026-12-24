@@ -27,8 +27,8 @@ const FILES = {
   'js/groom.js': 'sha256-f+WmtMCcoZkPnJmBLp5xg/K7bFQxeiqP6yJjMPEp93M=',
   'js/wind.js': 'sha256-Eckxwj4qihTQybCMIVkLFnO1b1ZaVdIMzvnXo14JkUk=',
   'js/avalanche.js': 'sha256-51GXZQC0CU3dEXJU5Ri3xfqL3OBrmR/FmuQhX8TQOyU=',
-  'js/game.js': 'sha256-gxpRrApdJ6ho+qxc+KCAw0eBL815V/oPHPEdzDiOMkU=',
-  'js/main.js': 'sha256-fVf7mVZK3ZJ459pWmGz0s7HyAKKVn3afkF6JoJd7kSg=',
+  'js/game.js': 'sha256-bJLqLTckiO1GPzcP4S99IR5+5unR3a8Dv4Nihcwq0Us=',
+  'js/main.js': 'sha256-pCv6D5V+uYpFdzAieWLdw91WN5ak378tqGLzAIH3sE8=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');

@@ -38,7 +38,7 @@ test('a damaged save file is never overwritten', async () => {
   const f = path.join(dir, 'ABCDEFGH34.json');
   fs.writeFileSync(f, '{"id":"ABC');
   assert.equal((await fetch(`${URL_}/api/players/ABCDEFGH34`, { method: 'POST' })).status, 500);
-  assert.equal((await put('ABCDEFGH34', 'a', { force: true, save: {} })).status, 500);
+  assert.equal((await put('ABCDEFGH34', 'a', { save: {} })).status, 500);
   assert.equal(fs.readFileSync(f, 'utf8'), '{"id":"ABC');
 });
 
@@ -63,13 +63,13 @@ test('two devices keep in step, and neither replaces what was played on the othe
   const play = (d, day) => { d.Game.day = day; d.Save.write(true); return d.Cloud.flush('a'); };
   pc.Cloud.setServer(URL_); await pc.Cloud.sync();
   pc.Save.set(pc.Save.key('b'), { day: 3 }); pc.Save.changed('b'); await pc.Cloud.push('b'); await play(pc, 5);
-  // the phone was played on its own until now, and once took a save file, which counts as wanted
+  // the phone was played on its own until now, and an older version of the game marked its save to overwrite the server's
   phone.Game.day = 9; phone.Save.write(); phone.Save.setMeta('a', { ...phone.Save.meta('a'), force: true });
   phone.Cloud.link(pc.Cloud.id(), URL_);
   const { conflicts } = await phone.Cloud.sync();
   assert.equal(conflicts.a.save.day, 5); assert.equal(phone.Save.read('a').day, 9); assert.equal(await days(pc), 5);
   assert.equal(phone.Save.read('b').day, 3); assert.equal(conflicts.b, undefined);
-  phone.Cloud.keepLocal('a'); await phone.Cloud.flush('a');
+  phone.Cloud.keepLocal('a', conflicts.a.updatedAt); await phone.Cloud.flush('a');
   assert.equal(await days(pc), 9);
   // the PC comes back to the front: the phone went on, and then the other way round
   const there = await pc.Cloud.newer('a');
@@ -81,4 +81,21 @@ test('two devices keep in step, and neither replaces what was played on the othe
   await play(phone, 11); assert.equal(asked, 1); assert.equal(await days(pc), 10);
   // a game that stands still isn't uploaded again
   const { rev } = pc.Save.meta('a'); pc.Save.write(); pc.Save.write(true); assert.equal(pc.Save.meta('a').rev, rev);
+});
+test('a new game or a loaded file replaces the progress that was given up, not what another device played since', async () => {
+  const pc = device(), phone = device(), there = async () => (await get(pc.Cloud.id())).resorts.a, play = (d, day) => { d.Game.day = day; d.Save.write(true); return d.Cloud.flush('a'); };
+  pc.Cloud.setServer(URL_); await pc.Cloud.sync(); await play(pc, 5);
+  phone.Cloud.link(pc.Cloud.id(), URL_); await phone.Cloud.sync();
+  // in reach of the server: gone there at once, and the new game takes its place
+  pc.Save.clear('a'); while (pc.Save.meta('a').syncedAt) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(await there(), undefined); await play(pc, 1); assert.equal((await there()).save.day, 1);
+  phone.Cloud.take('a', await there()); await play(phone, 2);
+  // out of reach, while the phone plays on: the new game waits for an answer
+  pc.Cloud.take('a', await there()); pc.Cloud.setServer('http://127.0.0.1:1'); pc.Save.clear('a'); await play(pc, 1); await play(phone, 3);
+  pc.Cloud.setServer(URL_); const { conflicts } = await pc.Cloud.sync(); assert.equal(conflicts.a.save.day, 3); assert.equal((await there()).save.day, 3);
+  pc.Cloud.keepLocal('a', conflicts.a.updatedAt); await pc.Cloud.flush('a'); assert.equal((await there()).save.day, 1);
+  // a file loaded on the phone, which doesn't know of that yet
+  let asked = 0; phone.Cloud.onConflict = () => asked++;
+  phone.Save.importData({ resort: 'a', save: { day: 20 } }); await phone.Cloud.flush('a'); assert.equal(asked, 1); assert.equal((await there()).save.day, 1);
+  phone.Cloud.take('a', await there()); phone.Save.importData({ resort: 'a', save: { day: 20 } }); await phone.Cloud.flush('a'); assert.equal((await there()).save.day, 20);
 });
