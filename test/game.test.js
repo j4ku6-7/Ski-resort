@@ -1035,6 +1035,65 @@ test('the wheels of a bent Poma are seen to turn the right way at every game spe
   assert.ok(seen.has('flat'), 'a curve pylon wheel among them');
 });
 
+test('a drag lift with a halfway exit has two ends: riders let go where the pistes they like start, and nobody rides on to closed ones', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.skiers = []; Game.spawn = () => {};
+  const n = Net.nodes.find((x) => x.base), P = (m) => ({ x: m.x, z: m.z, node: m });
+  const l = Net.buildLift(Net.liftPlan('poma', P(n), { x: n.x + Math.cos(6.2) * 800, z: n.z + Math.sin(6.2) * 800 })), beside = (s, o) => ({ x: l.a.x + l.dir.ux * s + l.dir.px * o, z: l.a.z + l.dir.uz * s + l.dir.pz * o });
+  Net.gradeTrack(l);
+  assert.ok(Lifts.running(l));
+  // it takes its place clear of the pylons and the stations, on the side it was put on, and costs money
+  const spots = [-50, 60, 200, 430, 640, 900].flatMap((s) => [-20, 20].map((o) => { const { x, z } = beside(s, o); return Net.exitPlan(l, x, z); }));
+  for (const p of spots) {
+    assert.ok(p.ok && p.s >= 60 && p.s <= l.profileP.hl - 60, p.msg);
+    const next = l.profileP.prof.find((q) => q.s > p.s), last = l.profileP.prof.filter((q) => q.s <= p.s).pop();
+    assert.ok(next.s - p.s > 14 * l.T.speed && p.s - last.s > 3 * l.T.speed, 'time to let go and for the pole to reel in');
+  }
+  assert.deepEqual(spots.map((p) => p.side), [-1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1]);
+  const mid = beside(430, 20), was = Game.money, plan = Net.addExit(Net.exitPlan(l, mid.x, mid.z)), E = l.exit;
+  assert.ok(plan.ok && E && Net.nodes.includes(E) && was - Game.money === plan.cost && plan.cost >= Lifts.EXIT.cost);
+  assert.ok(Math.abs(Lifts.exitAt(l).s - plan.s) < 0.1 && l.exitD > plan.s && l.exitD < l.upPath.length);
+  // who gets off where: one piste from the exit, one from the top
+  const run = (a, o) => { const m = Lifts.exitAt(l, a).s / 2; return Net.buildRun(Net.runPlan([P(a), beside(m, o), P(n)], true), true); };
+  const low = run(E, 60), high = run(l.b, -90); low.diff = high.diff = 0;
+  const ride = (k = 60, o = {}) => {
+    Net.version++; l.carriers = []; l.queue.length = 0; l.offToday = 0; l.launch = []; l.mag = null;
+    const riders = Array.from({ length: k }, () => ({ state: 'queue', skill: 1, happy: 80, edge: l, done: 0, want: 5, meals: [], trips: [], seen: new Set(), pace: 1, wig: 0, ...o }));
+    l.queue.push(...riders);
+    for (let i = 0; i < k * 4 + 500; i++) { Game.time = 10 * 3600 + i; Game.stepLift(l, 1); }
+    assert.ok(riders.every((r) => r.state === 'atNode' && r.edge === null && (r.node === E || r.node === l.b)), 'everybody got off');
+    assert.equal(l.offToday, riders.filter((r) => r.node === E).length);
+    return l.offToday / k;
+  };
+  const both = ride(300);
+  assert.ok(both > 0.25 && both < 0.75, `${both} let go halfway where both pistes are alike`);
+  high.shut = true; assert.equal(ride(), 1, 'the upper piste is closed: all of them');
+  high.shut = false; low.shut = true; assert.equal(ride(), 0, 'the lower one is closed: nobody');
+  low.shut = false; high.diff = 2; assert.equal(ride(), 1, 'too hard up there for them');
+  assert.ok(Game.rides(l, l.a, 0) && Game.liftUseful(l, 0), 'so beginners take it too');
+  high.diff = 0; assert.equal(ride(60, { done: 5 }), 1, 'the shorter way home');
+  Net.setExit(l, null); high.diff = 2; Net.version++; assert.ok(!Game.liftUseful(l, 0), 'which they would not without it');
+  Net.setExit(l, E); high.diff = 0; Net.version++;
+  // saved and loaded
+  const saved = copy(Game.serialize()); assert.ok(Save.fits(saved, window.SKI_MAPS.ankogel)); boot(saved);
+  const k = Net.lifts[0], F = k.exit;
+  assert.ok(F && Math.hypot(F.x - E.x, F.z - E.z) < 0.01 && F.lifts.includes(k) && F.runs.length === 1 && Math.abs(k.exitD - l.exitD) < 0.5);
+  // moved: it goes along, and a path leads back to its piste; taken away: half its price back, its piste stays
+  Game.money = 1e9;
+  const pts = Net.linePoints(k), r = Net.changeLine(k, [pts[0], { x: pts[1].x + k.dir.px * 150, z: pts[1].z + k.dir.pz * 150, node: pts[1].node }]);
+  assert.ok(r.ok && !r.lost, r.msg);
+  const G = k.exit, at = Lifts.exitAt(k); assert.ok(G !== F && F.lifts.length === 0 && Net.hubOf(G).includes(F) && at.off < 0 && Math.abs(-at.off - k.T.gauge - Lifts.EXIT.out) < 0.1, 'beside the track again, on the side of its piste');
+  const had = Game.money, runs = Net.runs.length; assert.equal(Net.removeExit(k), Lifts.EXIT.cost / 2); assert.equal(Game.money - had, Lifts.EXIT.cost / 2);
+  assert.ok(!k.exit && !Net.nodes.includes(G) && Net.runs.length === runs);
+  // and on the other drag lifts, on either side
+  for (const [type, a] of [['tbar', 5.2], ['poma2', 5.9]]) for (const side of [1, -1]) {
+    const m = Net.nodes.find((x) => x.base), q = Net.buildLift(Net.liftPlan(type, P(m), { x: m.x + Math.cos(a) * 600, z: m.z + Math.sin(a) * 600 }), true), e = Net.addExit(Net.exitPlan(q, (q.a.x + q.b.x) / 2 + side * 20 * q.dir.px, (q.a.z + q.b.z) / 2 + side * 20 * q.dir.pz));
+    assert.ok(e.ok && e.side === side && Math.sign(Lifts.exitAt(q).off) === side, e.msg);
+    q.vis.traverse((o) => o.isMesh && assert.ok(o.geometry.attributes.position.array.every(Number.isFinite)));
+    const E2 = q.exit; Net.remove(q); assert.ok(!Net.nodes.includes(E2), 'gone with its lift');
+  }
+});
+
 test('riders stay on a bent Poma round its curve pylon, and the wind stops the line as a whole', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.skiers = []; Game.spawn = () => {};
@@ -1220,6 +1279,7 @@ function dusk(cats, s = 300) {
 
 test('the groomers\' night goes on from any moment: what is done stays done, and only who is taken or sent leaves', () => {
   const { Groom, to, chain } = dusk(['pb600', 'pb600', 'leitwolf', 'pb600w', 'p15', 'pb100']), at = (c) => [c.pose.x, c.pose.z], far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  for (let i = 0; i < 20; i++) to(5400);               // (the leap there is smoothed out over some seconds)
   const first = to(5400), done = new Map(first.pistes.map((p) => [p[0], Groom.ready(p)])), team = first.teams.find((t) => t.cats.length === 3), [taken, ...rest] = team.cats, was = new Map(Game.cats.map((c) => [c, at(c)])), hours = first.cost;
   assert.ok([...done.values()].some((d) => d > 0.02) && [...done.values()].some((d) => d === 0), 'some are done, some are not');
   // the snow they left shows as much as the plan says

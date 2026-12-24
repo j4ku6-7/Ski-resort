@@ -416,6 +416,22 @@ const Lifts = {
   running(l) { return !!(l.opt.open && !l.windHold && !l.shut); },
   capacity(l) { return this.running(l) ? (this.seats(l) / this.interval(l)) * 3600 : 0; },
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
+  // A drag lift may have a halfway exit: a point beside its track (l.exit, a node like any other) where riders can let go. Where along the
+  // lift (s) and on which side (off) follows from where it lies. After the Austrian drag lift guidelines (6.3) the place to get off is as
+  // long as 3 s of riding, and 13 s more pass before the next pylon's wheels, so that the pole has reeled in.
+  EXIT: { out: 10, clear: 60, cost: 9000 },
+  exitAt(l, n = l.exit) { const x = n.x - l.a.x, z = n.z - l.a.z; return { s: x * l.dir.ux + z * l.dir.uz, off: x * l.dir.px + z * l.dir.pz }; },
+  // the nearest place to s that an exit fits in; null: there is none
+  exitSpot(l, s) {
+    const P = l.profileP, v = l.T.speed; let best = null;
+    for (let k = 1; k < P.prof.length; k++) {
+      const lo = Math.max(P.prof[k - 1].s + 4 * v, P.bendA ? 0 : this.EXIT.clear), hi = Math.min(P.prof[k].s - 14.5 * v, P.hl - (P.bendB ? 0 : this.EXIT.clear)), at = clamp(s, lo, hi);
+      if (lo <= hi && (best == null || Math.abs(at - s) < Math.abs(best - s))) best = at;
+    }
+    return best;
+  },
+  // where its riders can get off, with the seconds to get there
+  ends(l) { const t = this.rideTime(l); return l.exit ? [[l.b, t], [l.exit, (t * l.exitD) / l.upPath.length]] : [[l.b, t]]; },
   waitTime(l) { return this.running(l) ? Math.ceil(l.queue.length / this.seats(l)) * this.interval(l) : Infinity; },
   dailyCost(l) {
     const T = l.T, base = T.bends && this.partnerBelow(l) ? 0 : T.opBase;   // a bent Poma is one lift: one crew
@@ -1385,7 +1401,7 @@ const Lifts = {
       tint: lam(0x1a2230, 'plain', { transparent: true, opacity: 0.84, rough: 0.06, metal: 0.35, env: 1.5 }), solar: lam(0x0d1220, 'solar', { rough: 0.25, metal: 0.3, env: 0.9 }), timber: lam(0xc8995c, 'wood'), bronze: lam(0x4b3a33, 'ribbed', { metal: 0.3 }), shell: lam(0xdfe1e1, 'plain', { rough: 0.4, metal: 0.1 }), clad: lam(0x8b939a, 'ribbed', { metal: 0.35 }), block: lam(0xc4c7c6, 'concrete'), slab: lam(0xaaa59c, 'concrete', { snow: 0.8 }),
       cable: new THREE.LineBasicMaterial({ color: 0x15171a }),
       ropeMesh: metal(0x3a3e44, { rough: 0.6 }), trackRope: metal(0x6b5e52, { rough: 0.6 }), haulRope: metal(0x7d838b),
-      pad: lam(0x1f5fbf, 'plain', { rough: 0.8 }), platter: lam(0xc0392b), bank: lam(0xe6ebf0, 'plain', { rough: 0.95, side: THREE.DoubleSide }),
+      exitSign: this.exitSigns(), pad: lam(0x1f5fbf, 'plain', { rough: 0.8 }), platter: lam(0xc0392b), bank: lam(0xe6ebf0, 'plain', { rough: 0.95, side: THREE.DoubleSide }),
       moss: lam(0x26402f, 'plain', { rough: 0.55, metal: 0.2 }), tank: lam(0x0f5c3a, 'plain', { rough: 0.35, metal: 0.2 }),
       dusk: lam(0x75878f, 'plain', { rough: 0.5, metal: 0.15 }), slate: lam(0x424c52, 'plain', { rough: 0.5, metal: 0.15 }), orange: lam(0xd8531d, 'plain', { rough: 0.85 }), exit: lam(0x1d8a54, 'plain', { rough: 0.6 }),
       station: {},
@@ -2046,6 +2062,53 @@ const Lifts = {
     at('pad', [m, 0.76], [m, 0.12], 0.4);
     for (const d of [-1, 1]) { at('pad', [m + d * 0.17, 0.72], [m + d * 0.4, 0.24], 0.13); at('pad', [m + d * 0.11, 0.14], [m + d * 0.13, -0.55], 0.16); at('pad', [m + d * 0.4, 0.26], [m + d * 0.52, -0.5], 0.04); }
     const r = k ? -0.62 : 0.62; at('marker', [r, 0.75], [r, 0.35], 0.1); at('marker', [r - 0.12, 0.42], [r, 0.25], 0.09); at('marker', [r + 0.12, 0.42], [r, 0.25], 0.09);
+  },
+  // The place to get off halfway: a strip of snow beside the track, nearly level, an orange net across its upper end, the blue sign to let
+  // go beside that, and one further down that announces it.
+  _exitSpot(parts, F, l) {
+    const T = l.T, { s, off } = this.exitAt(l), i = -Math.sign(off), xt = T.dual ? i * T.gauge : -T.gauge, x0 = xt + i * 2.4, x1 = -off + i * 2, z0 = s - 10, z1 = s + 8;
+    const G = (x, z) => this._floor(F, x, z) + 0.3, xm = (x0 + x1) / 2, m = (G(xm, z1) - G(xm, z0)) / (z1 - z0), y0 = G(xm, s + 3) + 0.2;
+    const top = (x, z) => Math.max(G(x, z) + 0.15, y0 + (z - s - 3) * m * 0.3 - Math.abs(x - x0) * 0.04), xs = [0, 1, 2, 3].map((k) => x0 + ((x1 - x0) * k) / 3);
+    const bank = (x, z, y, dx, dz) => { const w = 0.6 + (y - G(x, z)) * 2; return [x + dx * w, G(x + dx * w, z + dz * w) - 0.4, z + dz * w]; };       // the foot of its slope
+    const row = (z) => [bank(xs[0], z, top(xs[0], z), -i, 0), ...xs.map((x) => [x, top(x, z), z]), bank(xs[3], z, top(xs[3], z), i, 0)], rows = [];
+    for (let z = z0; z <= z1; z += 3) rows.push(row(z));
+    rows.unshift(rows[0].map(([x, y, z]) => bank(x, z, y, 0, -1))); rows.push(rows[rows.length - 1].map(([x, y, z]) => bank(x, z, y, 0, 1)));
+    const idx = [], geo = new THREE.BufferGeometry();
+    for (let k = 6; k < rows.length * 6; k += 6) for (let b = k - 5; b < k; b++) { const a = b - 1, c = b + 6, d = a + 6; idx.push(...(i > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d])); }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat(2), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(rows.length * 12), 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    parts.add('bank', geo, F);
+    for (let k = 0; k <= 3; k++) this._box(parts, 'marker', F, 0.22, 3.4, 0.22, xs[k], top(xs[k], z1) + 1.5, z1);
+    for (const h of [0.9, 1.7, 2.5]) this._bar(parts, 'orange', F, [xs[0], top(xs[0], z1) + h, z1], [xs[3], top(xs[3], z1) + h, z1], 0.06, 0.5);
+    this._box(parts, 'marker', F, 0.22, 3.4, 0.22, x1, top(x1, z0) + 1.5, z0);
+    // the signs face the riders coming up: to them -x is on the right
+    for (const [far, x, z] of [[0, x0 + i * 1.8, z1 + 0.8], [1, xt + i * 4.4, z0 - 22]]) {
+      const y = Math.max(G(x, z), far ? -Infinity : top(x, z1)), w = 3.4, u = (far + (i > 0 ? 2 : 0)) / 4, face = new THREE.PlaneGeometry(w, w), uv = face.attributes.uv;
+      for (const dx of [-1.1, 1.1]) this._box(parts, 'galv', F, 0.16, 5.6, 0.16, x + dx, y + 2.4, z + 0.12);
+      this._box(parts, 'galv', F, w, w, 0.08, x, y + 3.9, z);
+      for (let k = 0; k < uv.count; k++) uv.setX(k, u + uv.getX(k) / 4);
+      face.rotateY(Math.PI); face.translate(x, y + 3.9, z - 0.06); parts.add('exitSign', face, F);
+    }
+  },
+  // what is on them: let go here / the exit is coming, each with its arrow to the right and to the left
+  exitSigns() {
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1024; c.height = 256;
+    g.textAlign = 'center'; g.lineCap = g.lineJoin = 'round';
+    for (let k = 0; k < 4; k++) {
+      const X = k * 256, d = k < 2 ? 1 : -1, line = (w, ...p) => { g.lineWidth = w; g.beginPath(); p.forEach(([x, y], j) => (j ? g.lineTo(X + 128 + d * x, y) : g.moveTo(X + 128 + d * x, y))); g.stroke(); };
+      g.fillStyle = '#f4f6f8'; g.fillRect(X, 0, 256, 256); g.fillStyle = '#1b58b5'; g.fillRect(X + 9, 9, 238, 238); g.fillStyle = g.strokeStyle = '#ffffff';
+      if (k % 2) {
+        g.font = 'bold 46px sans-serif'; g.fillText('AUSSTIEG', X + 128, 72, 220); g.font = 'bold 62px sans-serif'; g.fillText('EXIT', X + 128, 138);
+        line(20, [-74, 194], [74, 194]); line(20, [36, 162], [74, 194], [36, 226]);
+      } else {                                         // a skier turning off the track, the platter going on up without them
+        g.beginPath(); g.arc(X + 128 - d * 34, 62, 17, 0, 7); g.fill();
+        line(26, [-34, 96], [-28, 138]); line(13, [-30, 100], [6, 118]); line(15, [-28, 140], [-8, 168], [-22, 200]); line(9, [-62, 206], [40, 206]);
+        line(7, [-112, 22], [-78, 104]); line(12, [-94, 110], [-62, 98]);
+        line(18, [22, 72], [96, 72]); line(18, [66, 42], [98, 72], [66, 102]);
+        g.font = 'bold 34px sans-serif'; g.fillText('EXIT', X + 190, 168);
+      }
+    }
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
+    return Looks.surf(0xffffff, 'plain', { map: t, rough: 0.5 });
   },
   // A modern drive for platters that stay on the rope: one round column, a closed housing on it, a guide wheel over each rope
   _pomaColumn(parts, F, o, lines, H, T, rope) {
@@ -5091,6 +5154,7 @@ const Lifts = {
     else if (below) this.junction(parts, l, below, a); else this.station(parts, l, a, 0, true, rotY, P);
     if (!above) this.station(parts, l, b, hl, false, rotY, P);
     const wheels = this._loopWheels; this._loopWheels = null;
+    if (l.exit) this._exitSpot(parts, FL, l);
     if (this.detachable(T)) {                          // its end stations' machinery, and the mid-station's below it
       l._ways = null;
       for (const w of this.ways(l).list) if (w.zf == null) this._works(parts, l, w);
@@ -5178,14 +5242,15 @@ const Lifts = {
     // the big tramway's V riders ("Seilreiter"): fixed on the track ropes along each span, about every 120 m, with
     // where each lies along both tracks' paths (the down path runs from the top)
     l.riders = null;
+    const dOf = (path, s, desc) => {                   // path distance at s along the line
+      let lo = 0, hi = path.length; const p = {};
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; path.at(m, p); const sm = (p.x - a.x) * ux + (p.z - a.z) * uz; if ((sm < s) !== desc) lo = m; else hi = m; }
+      return (lo + hi) / 2;
+    };
+    l.exitD = l.exit ? dOf(l.upPath, this.exitAt(l).s, false) : null;
     if (T.kind === 'tram' && !T.group && !l.planned && l.ropeSpans) {
       const spots = [];
       for (const [A, B] of l.ropeSpans) { const n = Math.floor((B - A) / 120); for (let i = 1; i <= n; i++) spots.push(A + ((B - A) * i) / (n + 1)); }
-      const dOf = (path, s, desc) => {                 // path distance at s along the line
-        let lo = 0, hi = path.length; const p = {};
-        for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; path.at(m, p); const sm = (p.x - a.x) * ux + (p.z - a.z) * uz; if ((sm < s) !== desc) lo = m; else hi = m; }
-        return (lo + hi) / 2;
-      };
       // the down track's riders sit a little apart from the up track's, so the two ropes don't swing in step
       l.riders = [spots.map((s) => ({ s, d: dOf(l.upPath, s, false) })), T.single ? [] : spots.map((s) => s + 12).map((s) => ({ s, d: dOf(l.downPath, s, true) }))];
     }

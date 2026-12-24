@@ -697,7 +697,7 @@ const Net = {
     }));
     if (!atCurve(l)) Game.queueLayout(l);              // and where its queue will stand
   },
-  clearForLift(l) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); this.clearSites(l); },
+  clearForLift(l) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); if (l.exit) Terrain.clearTrees([l.exit], 10); this.clearSites(l); },
   // is (x, z) in one of these oriented rectangles, or within `gap` of it?
   within(fps, x, z, gap) {
     return fps.some((F) => { const dx = x - F.cx, dz = z - F.cz; return Math.abs(dx * F.ux + dz * F.uz) < F.hl + gap && Math.abs(-dx * F.uz + dz * F.ux) < F.hw + gap; });
@@ -964,6 +964,7 @@ const Net = {
     const { src, legs } = plan, secs = this.lineOf(l), head = secs[0], ran = secs.filter((x) => x.opt.open || x.awaitTrack);
     const old = new Map(secs.map((x) => [x, { a: x.a, b: x.b, at: { x: x.a.x, z: x.a.z }, dir: { ...x.dir } }]));
     for (const x of secs) this.evacuate(x);
+    const out = secs.find((x) => x.exit), exit = out && out.exit; if (out) this.setExit(out, null);
     for (const x of secs) for (const m of [x.a, x.b]) m.lifts = m.lifts.filter((y) => y !== x);
     const at = plan.spots.map((p, k) => {
       const q = pts[k].node;
@@ -1002,6 +1003,7 @@ const Net = {
       x.customTowers = null; this.rebuildLift(x);                                 // do automatic pylons fit the new line better?
       if (x.issues.length < had) reset = true; else { x.customTowers = own; this.rebuildLift(x); }
     }
+    const lost = exit && !this.fitExit(head, exit);
     for (const x of built) { this.clearForLift(x); x.cost += (plan.value * x.len) / len; }
     if (plan.cost) Game.spend(plan.cost);
     // it goes on running if it passes the inspection; a drag lift opens by itself once its new track is graded
@@ -1014,7 +1016,61 @@ const Net = {
     }
     this.pruneNodes();
     this.version++;
-    return { ...plan, lift: head, reset, shut };
+    return { ...plan, lift: head, reset, shut, lost };
+  },
+
+  // ---------- halfway exits of drag lifts ----------
+  // One at the place of its track nearest to (x, z), on that side of it. A piste or station close by is joined with a short path.
+  exitPlan(l, x, z, except = null) {
+    const E = Lifts.EXIT, T = l.T, near = 45, out = { ok: false, x, z, cost: 0 }; let q = null, best = Infinity, s = 0, side = 1;
+    for (const y of this.whole(l)) {
+      const p = Lifts.exitAt(y, { x, z }), t = clamp(p.s, 0, y.profileP.hl), d = Math.hypot(p.s - t, p.off);
+      if (d < best) { best = d; q = y; s = t; side = p.off < 0 ? -1 : 1; }
+    }
+    s = Lifts.exitSpot(q, s);
+    if (s == null) return { ...out, msg: `No room for an exit here: it takes ${Math.round(18.5 * T.speed)} m between two pylons, ${E.clear} m from the stations` };
+    const off = side * (T.gauge + (T.dual ? T.ropes[1] : 0) + E.out), { ux, uz, px, pz } = q.dir, p = { x: q.a.x + ux * s + px * off, z: q.a.z + uz * s + pz * off };
+    Object.assign(out, p, { l: q, s, side, up: this.whole(l).slice(0, this.whole(l).indexOf(q)).reduce((a, y) => a + y.profileP.hl, 0) + s });
+    const n = this.nearestNode(p.x, p.z, near, except), r = this.nearestRunPoint(p.x, p.z, near, null, true), far = (o) => (o ? Math.hypot(o.x - p.x, o.z - p.z) : Infinity);
+    if (far(n) < 5) out.node = n;                      // (an earlier exit's place, where pistes still start)
+    out.home = far(r) < far(n) ? { x: r.x, z: r.z, junction: r } : n && { x: n.x, z: n.z, node: n };
+    out.cost = l.planned ? 0 : E.cost + Terrain.treesNear([p], 10).length * TREE_COST;
+    if (!Terrain.inside(p.x, p.z)) return { ...out, msg: 'Outside the map' };
+    if (this.within([...this.footprints(), ...Snow.sites()], p.x, p.z, 6)) return { ...out, msg: 'Something stands in the way there' };
+    if (out.cost > Game.money) return { ...out, msg: `Not enough money (${money(out.cost)})` };
+    return { ...out, ok: true };
+  },
+  addExit(plan) {
+    const l = plan.l;
+    if (!plan.ok) return plan;
+    if (!l.planned) { Terrain.clearTrees([plan], 10); l.cost += Lifts.EXIT.cost; Game.spend(plan.cost); }
+    this.joinExit(l, plan.node || this.addNode(plan.x, plan.z), plan.home); this.version++;
+    return plan;
+  },
+  removeExit(l) {
+    const back = l.planned ? 0 : Lifts.EXIT.cost / 2;
+    this.setExit(l, null); l.cost -= 2 * back; Game.money += back;
+    this.rebuildLift(l); this.pruneNodes(); this.version++;
+    return back;
+  },
+  setExit(l, n) {
+    if (l.exit) l.exit.lifts = l.exit.lifts.filter((x) => x !== l);
+    l.exit = n; if (n) n.lifts.push(l);
+  },
+  joinExit(l, n, to) {
+    this.setExit(l, n);
+    if (to) { this.resolveJunction(to); this.linkNodes(n, to.node); }
+    this.rebuildLift(l);
+  },
+  // A lift that has moved: its exit stays if the track still passes beside it, or else goes along, with a path to the pistes left behind.
+  fitExit(l, n) {
+    const q = this.whole(l).find((x) => { const e = Lifts.exitAt(x, n), d = Math.abs(e.off) - x.T.gauge; return d > 5 && d < 20 && Math.abs(Lifts.exitSpot(x, e.s) - e.s) < 1; });
+    if (q) { this.joinExit(q, n); return true; }
+    const p = this.exitPlan(l, n.x, n.z, n);
+    if (!p.l) return false;
+    if (n.runs.length) this.joinExit(p.l, this.addNode(p.x, p.z), Math.hypot(p.x - n.x, p.z - n.z) <= WALK ? { node: n } : p.home);
+    else { this.setExit(p.l, n); this.moveNode(n, p.x, p.z); this.joinExit(p.l, n, n.links.length ? null : p.home); }
+    return true;
   },
   // a station or curve pylon moves, and its footpaths with it as far as they reach
   moveNode(n, x, z) {
@@ -1190,7 +1246,7 @@ const Net = {
     this.version++;
     return { ok: true, node: J };
   },
-  nameOf(n) { return n.base ? n.name || 'lodge' : n.food ? n.food.name : n.lifts.length ? `${n.lifts[0].name} station` : n.runs.length ? `piste ${n.runs[0].name}` : 'a junction'; },
+  nameOf(n) { return n.base ? n.name || 'lodge' : n.food ? n.food.name : n.lifts.length ? (n.lifts[0].exit === n ? `${n.lifts[0].name}'s halfway exit` : `${n.lifts[0].name} station`) : n.runs.length ? `piste ${n.runs[0].name}` : 'a junction'; },
   // what an end p of a run is joined to, in words; null = nothing
   joinedTo(p, run = null) {
     const n = p.node, r = p.junction ? p.junction.run : n && n.runs.find((x) => x !== run), m = n && n.links.find((x) => Math.hypot(x.x - p.x, x.z - p.z) <= WALK);
@@ -1206,7 +1262,7 @@ const Net = {
     const n = l[end], own = this.whole(l), out = [];
     if (n.base) out.push({ kind: 'base', label: `${n.village ? '🏘' : '🏠'} ${n.name || 'Lodge'}` });
     for (const r of n.runs) out.push({ kind: 'run', r, label: `⛷ ${r.name} · ${DIFF[r.diff].name.toLowerCase()} ${r.a === n ? 'starts' : 'ends'} here` });
-    for (const x of n.lifts) if (!own.includes(x)) out.push({ kind: 'lift', label: `🚡 ${x.name} (${x.a === n ? 'bottom' : 'top'})` });
+    for (const x of n.lifts) if (!own.includes(x)) out.push({ kind: 'lift', label: `🚡 ${x.name} (${x.a === n ? 'bottom' : x.b === n ? 'top' : 'halfway exit'})` });
     return out.concat(this.footpaths(n));
   },
 
@@ -1216,7 +1272,7 @@ const Net = {
     a.links.push(b); b.links.push(a);
     const pts = [], n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 6));
     for (let k = 0; k <= n; k++) { const x = a.x + ((b.x - a.x) * k) / n, z = a.z + ((b.z - a.z) * k) / n; pts.push({ x, y: Terrain.height(x, z), z }); }
-    const vis = Piste.skin(pts, 6, 0xb9ab98, [], 'path');
+    const vis = Piste.skin(pts, 6, [a, b].some((n) => n.lifts.some((l) => l.exit === n)) ? 0xc3cfdd : 0xb9ab98, [], 'path');      // (from a halfway exit: ski tracks)
     this.group.add(vis);
     this.paths.push({ a, b, vis });
   },
@@ -1248,6 +1304,7 @@ const Net = {
     if (plan.manual) l.opt.open = false;           // opens once the pylons pass inspection
     l.name = name || `L${l.id}`;
     if (plan.oldTrack) l.oldTrack = true;          // built before tracks had to be graded
+    if (plan.exit) this.setExit(l, plan.exit);
     if (plan.joinWith) {
       const j = plan.joinWith;
       l.line = j.line = j.line || this.newLine();
@@ -1433,6 +1490,7 @@ const Net = {
   // swap the lift machinery, keeping the stations; half the old lift's value is credited
   upgradePlan(l, type) {
     if (l.line && this.lineOf(l).length > 1) return { ok: false, msg: `Remove the ${l.T.bends ? 'bends' : 'stations'} on this line before changing its type`, cost: 0 };
+    if (l.exit && LIFT_TYPES[type].kind !== 'surface') return { ok: false, msg: 'Remove its halfway exit first: only drag lifts have one', cost: 0 };
     const P = (n) => ({ x: n.x, z: n.z, node: n });
     const plan = this.liftPlan(type, P(l.a), P(l.b), true, false, false);
     plan.cost = l.planned ? 0 : Math.max(0, plan.cost - l.cost * 0.5);
@@ -1654,7 +1712,7 @@ const Net = {
     this.version++;
     if (free) return r;
     Game.spend(plan.cost);
-    const fed = A.base || A.lifts.some((l) => l.b === A) || A.runs.some((x) => x.b === A);
+    const fed = A.base || A.lifts.some((l) => l.a !== A) || A.runs.some((x) => x.b === A);
     if (!fed) UI.toast('Nothing brings skiers to the top of this run yet — end a lift there.');
     return r;
   },
@@ -1781,7 +1839,7 @@ const Net = {
     }
     if (e.kind === 'lift') {
       const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, Lifts.level(e, 'a'), e.b, Lifts.level(e, 'b'), Lifts.wings(e));
-      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e);
+      const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e) + (e.exit ? Lifts.EXIT.cost : 0);
       return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
     }
     let earth = 0;
@@ -1896,6 +1954,7 @@ const Net = {
     if (e.kind === 'run') this.redrawRuns(e.box);
     list.splice(list.indexOf(e), 1);
     for (const n of [e.a, e.b]) n[key] = n[key].filter((x) => x !== e);
+    if (e.exit) this.setExit(e, null);
     this.group.remove(e.vis); (e.kind === 'lift' ? Lifts.dispose(e.vis) : disposeGroup(e.vis)); e.label.remove();
     Game.money += e.cost * 0.5;
     for (const s of Game.skiers) {
@@ -2086,8 +2145,8 @@ const Game = {
     Avalanche.step(dt); Groom.tell(Groom.dig(dt));
     for (const l of Net.lifts) this.stepLift(l, dt);
     for (const l of Net.lifts) for (const up = roundBend(l); up && l.carriers.length && l.carriers[0].d >= l.upPath.length;) {    // nobody gets off at a curve pylon
-      const c = l.carriers.shift(); c.d -= l.upPath.length; up.carriers.push(c); up.ridesToday += c.riders.length;
-      for (const s of c.riders) s.edge = up;
+      const c = l.carriers.shift(), on = c.riders.filter(Boolean); c.d -= l.upPath.length; up.carriers.push(c); up.ridesToday += on.length;
+      for (const s of on) s.edge = up;
     }
     // how busy each piste and restaurant is right now: guests choose the quieter ones
     for (const r of Net.runs) r.load = 0;
@@ -2216,23 +2275,48 @@ const Game = {
       l.dist += v * dt;
       while (l.dist + on >= l.nextD) { const c = load(); if (c) c.d = l.dist - l.nextD - v * dt; l.nextD += sp; }   // (every carrier moves on by v * dt below)
     }
-    for (const c of l.carriers) c.d += v * dt;
+    for (const c of l.carriers) {
+      c.d += v * dt;
+      if (l.exit && c.d >= l.exitD && c.d - v * dt < l.exitD) c.riders = c.riders.map((s) => (s && this.letsGo(s, l) ? this.getOff(s, l, l.exit, l.exitD / v) : s));      // (an empty place goes on up)
+    }
     if (pool) {                                        // a platter is back once it has gone all the way round the loop
       const loop = Lifts.pomaLoop(l);
       while (l.launch.length && l.dist - l.launch[0] >= loop.up + loop.down + 2 * loop.turn) { l.launch.shift(); l.mag = Math.min(l.fleet, l.mag + 1); }
     }
     while (l.carriers.length && l.carriers[0].d >= L + off && !roundBend(l)) {
-      for (const s of l.carriers.shift().riders) {
-        if (s.state !== 'lift') continue;
-        s.state = 'atNode'; s.node = l.b; s.edge = null; s.cameBy = l;
-        // ride comfort: long open rides are cold, cabins are cosy, T-bars are hard for beginners
-        const mins = L / v / 60, cold = T.cold * Math.max(0, mins - 5) * 1.2 * WEATHER[(this.weather && this.weather.kind) || 'sun'].cold, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
-        const h = 1 + (T.comfort || 0) * 0.5 - cold - tb;
-        this.note('ride', 1 + (T.comfort || 0) * 0.5, l.name); this.note('cold', -cold, l.name); this.note('tbar', -tb, l.name);
-        s.happy = clamp(s.happy + h, 0, 100);
-      }
+      for (const s of l.carriers.shift().riders) if (s && s.state === 'lift') this.getOff(s, l, l.b, L / v);
     }
   },
+  // s gets off lift l at n after a ride of t seconds: long open rides are cold, cabins are cosy, T-bars are hard for beginners
+  getOff(s, l, n, t) {
+    const T = l.T, cold = T.cold * Math.max(0, t / 60 - 5) * 1.2 * WEATHER[(this.weather && this.weather.kind) || 'sun'].cold, tb = T.beginnerPenalty && s.skill === 0 ? T.beginnerPenalty : 0;
+    s.state = 'atNode'; s.node = n; s.edge = null; s.cameBy = l;
+    if (n === l.exit) l.offToday = (l.offToday || 0) + 1;
+    this.note('ride', 1 + (T.comfort || 0) * 0.5, l.name); this.note('cold', -cold, l.name); this.note('tbar', -tb, l.name);
+    s.happy = clamp(s.happy + 1 + (T.comfort || 0) * 0.5 - cold - tb, 0, 100);
+    return null;
+  },
+  // Does s let go at the halfway exit of l? Heading somewhere: if they get there sooner that way. Otherwise as strongly as the pistes from
+  // here draw them next to those from the top, so all of them do when nothing up there is open for them.
+  letsGo(s, l) {
+    const n = l.exit, secs = Net.whole(l), top = secs[secs.length - 1].b, goal = this.goalOf(s);
+    if (s.state !== 'lift' || !this.outs(l, s.skill).some(([m]) => m === n)) return false;
+    if (goal) {
+      const dist = this.routeTime(s.skill, goal), far = (m) => (dist.has(m) ? dist.get(m) : Infinity);
+      const here = far(n), there = secs.slice(secs.indexOf(l)).reduce((a, x) => a + Lifts.rideTime(x), 0) - Lifts.ends(l)[1][1] + far(top);
+      if (here < Infinity || there < Infinity) return here <= there;
+    }
+    const pull = (m) => this.choices(s, Net.hubOf(m), s.done >= s.want).reduce((a, [, w]) => a + w, 0), here = pull(n);
+    return Math.random() * (here + (this.trap(n, top, s.skill) ? 0 : pull(top))) < here;
+  },
+  // where a guest is heading, if anywhere: to eat, on a trip, home
+  goalOf(s) {
+    if (s.need) return s.fav && s.fav !== s.leftFull && Net.nodes.includes(s.fav) && this.hasFood(s.fav) ? 'node:' + s.fav.id : 'food';
+    if (s.trip) return s.trip.goal;
+    return s.done < s.want ? null : s.home && s.home.village ? 'node:' + s.home.id : 'home';
+  },
+  // where l can take a guest: to its top, and to its halfway exit if they get home from there
+  outs(l, skill) { this.travelEdges(skill); return Lifts.ends(l).filter(([n]) => n === l.b || this._home[skill].has(n)); },
 
   spawn() {
     // fresh powder brings freeriders: their share grows with the snow still untracked
@@ -2356,7 +2440,7 @@ const Game = {
   crowdAversion(skill) { return 0.5 + (SKILL[skill].crowd || 0); },
   // Can they ski run r from node h, and get on lift l there? Not if it takes them where the only ways home are too hard for them.
   skis(r, h, skill) { return r.a === h && !r.planned && !r.shut && r.diff <= SKILL[skill].maxDiff && !this.trap(h, r.b, skill); },
-  rides(l, h, skill) { return l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && !this.trap(h, l.b, skill); },
+  rides(l, h, skill) { return l.a === h && Lifts.running(l) && !l.planned && !atCurve(l) && this.outs(l, skill).some(([n]) => !this.trap(h, n, skill)); },
   // skiers per 100 m of piste right now, as if it had the usual width
   runCrowd(r) { return (r.load || 0) / Math.max(1, (r.path.length * r.width) / RUN_WIDTH / 100); },
   // what a crowded piste costs, in seconds of queueing it feels like: the ride is that much less fun
@@ -2386,9 +2470,10 @@ const Game = {
   baseHassle(b, skill) {
     let best = 1800;
     for (const h of Net.hubOf(b)) for (const l of h.lifts) if (this.rides(l, h, skill) && this.liftUseful(l, skill))
-      best = Math.min(best, Lifts.waitTime(l) + 0.25 * this.hassleAhead(l.b, skill));
+      best = Math.min(best, Lifts.waitTime(l) + 0.25 * this.hassleAfter(l, skill));
     return best;
   },
+  hassleAfter(l, skill) { return Math.max(...this.outs(l, skill).map(([n]) => this.hassleAhead(n, skill))); },
   // weight multiplier for heading into `cost` seconds of hassle
   dodge(cost, skill) { return Math.exp(-this.crowdAversion(skill) * cost / 600); },
 
@@ -2411,7 +2496,7 @@ const Game = {
     if (this._te[skill]) return this._te[skill];
     const sk = SKILL[skill], out = [];
     for (const r of Net.runs) if (!r.planned && !r.shut && r.diff <= sk.maxDiff) out.push([r.a, r.b, r.path.length / (sk.speed * 0.9)]);
-    for (const l of Net.lifts) if (!l.planned && Lifts.running(l)) out.push([l.a, l.b, Lifts.waitTime(l) + Lifts.rideTime(l)]);
+    for (const l of Net.lifts) if (!l.planned && Lifts.running(l)) for (const [n, t] of Lifts.ends(l)) out.push([l.a, n, Lifts.waitTime(l) + t]);
     for (const l of Net.lifts) if (this.canRideDown(l)) out.push([l.b, l.a, this.downWait(l) + Lifts.rideTime(l)]);
     for (const p of Net.paths) { const t = Math.hypot(p.a.x - p.b.x, p.a.z - p.b.z) / 1.4; out.push([p.a, p.b, t], [p.b, p.a, t]); }
     this._te[skill] = out; this._home[skill] = this.dijkstra(this.goalSeeds('home'), this.arriving(out));
@@ -2435,7 +2520,7 @@ const Game = {
       const out = [], there = (e) => out.push([e.a, e.b, 1]), back = (e) => out.push([e.b, e.a, 1]);
       this._ohv = Net.version;
       for (const r of Net.runs) if (!r.planned) there(r);
-      for (const l of Net.lifts) if (!l.planned && l.opt.open) { there(l); if (l.T.enclosed) back(l); }
+      for (const l of Net.lifts) if (!l.planned && l.opt.open) { there(l); if (l.exit) there({ a: l.a, b: l.exit }); if (l.T.enclosed) back(l); }
       for (const p of Net.paths) { there(p); back(p); }
       this._oh = this.dijkstra(this.goalSeeds('home'), this.arriving(out));
     }
@@ -2546,10 +2631,9 @@ const Game = {
     let best = null, bt = Infinity;
     for (const [e] of opts) {
       if (!e.kind) continue;                         // no freeride lines when they're heading somewhere
-      const rest = dist.get(e.b);
-      if (rest == null) continue;
-      const ride = e.kind === 'lift' ? Lifts.waitTime(e) + Lifts.rideTime(e) : e.kind === 'down' ? this.downWait(e.lift) + Lifts.rideTime(e.lift) : e.path.length / (SKILL[s.skill].speed * 0.9);
-      const t = ride + rest + Math.random() * 30;
+      const rest = (n) => (dist.has(n) ? dist.get(n) : Infinity);
+      const t = Math.random() * 30 + (e.kind === 'lift' ? Lifts.waitTime(e) + Math.min(...this.outs(e, s.skill).map(([n, ride]) => ride + rest(n)))
+        : (e.kind === 'down' ? this.downWait(e.lift) + Lifts.rideTime(e.lift) : e.path.length / (SKILL[s.skill].speed * 0.9)) + rest(e.b));
       if (t < bt) { bt = t; best = e; }
     }
     this.towardTime = bt;
@@ -2563,7 +2647,7 @@ const Game = {
       for (const m of n.links) if (!seen.has(m)) { seen.add(m); q.push(m); }
       if (n.runs.some((r) => this.skis(r, n, skill))) return true;
       if (SKILL[skill].offPiste && this.freeLines(n, skill).length) return true;
-      for (const l of n.lifts) if (l.a === n && Lifts.running(l) && !l.planned && !seen.has(l.b) && !this.trap(n, l.b, skill)) { seen.add(l.b); q.push(l.b); }
+      for (const l of n.lifts) if (l.a === n && Lifts.running(l) && !l.planned) for (const [b] of this.outs(l, skill)) if (!seen.has(b) && !this.trap(n, b, skill)) { seen.add(b); q.push(b); }
     }
     return false;
   },
@@ -2571,7 +2655,7 @@ const Game = {
   liftUseful(l, skill) {
     const key = Net.version + ':' + Math.floor(this.time / 120);          // (the wind stops lifts and lets them go again)
     if (l._uv !== key) { l._uv = key; l._u = SKILL.map(() => null); }
-    if (l._u[skill] === null) l._u[skill] = this.reach(l.b, skill);
+    if (l._u[skill] === null) l._u[skill] = this.outs(l, skill).some(([n]) => this.reach(n, skill));
     return l._u[skill];
   },
 
@@ -2598,6 +2682,37 @@ const Game = {
 
   canStart(n0, skill) {
     return Net.hubOf(n0).some((n) => n.runs.some((r) => this.skis(r, n, skill)) || n.lifts.some((l) => this.rides(l, n, skill) && this.liftUseful(l, skill)));
+  },
+
+  // The pistes, lifts and lines from these points that suit s, each with how much it draws them
+  choices(s, hubs, tired) {
+    const sk = SKILL[s.skill], opts = [];
+    for (const h of hubs) for (const r of h.runs) {
+      if (!this.skis(r, h, s.skill)) continue;
+      let w = Math.max(0.3, 1 + sk.pref[r.diff] + (r !== s.last ? 2 : 0) + Groom.feel(r, s.skill));
+      if (tired && r.b.base) w *= 4;
+      w *= this.dodge(this.runCrowdCost(r, s.skill) + this.hassleAhead(r.b, s.skill), s.skill);   // a quieter piste, a short queue at the bottom
+      opts.push([r, w]);
+    }
+    for (const h of hubs) for (const l of h.lifts) {
+      if (!this.rides(l, h, s.skill) || !this.liftUseful(l, s.skill)) continue;
+      // pick by expected wait + ride time; beginners avoid T-bars, everyone likes a warm cabin
+      let w = 3 / (1 + (Lifts.waitTime(l) + Lifts.rideTime(l) * 0.3) / 300);
+      if (l.T.beginnerPenalty && s.skill === 0) w *= 0.3;
+      // everyone dodges queues and crowded pistes, better skiers most: this queue, and the pistes from the top
+      w *= this.dodge(Lifts.waitTime(l) + 0.25 * this.hassleAfter(l, s.skill), s.skill);
+      if (s.cameBy && s.cameBy.line && s.cameBy.line === l.line && !tired) w *= 4;   // stay seated through the station
+      w *= 1 + (l.T.comfort || 0) * 0.05;
+      opts.push([l, w]);
+    }
+    if (sk.offPiste) for (const h of hubs) for (const line of this.freeLines(h, s.skill)) {
+      const t = line.to, end = Net.hubOf(t);
+      if (!end.some((x) => x.base) && !this.canStart(t, s.skill)) continue;     // must lead somewhere open
+      let w = sk.offPiste * clamp(line.drop / 300, 0.5, 2) * (line !== s.lastLine ? 1 : 0.5);
+      if (tired && end.some((x) => x.base)) w *= 4;
+      opts.push([line, w]);
+    }
+    return opts;
   },
 
   decide(s) {
@@ -2638,32 +2753,7 @@ const Game = {
     const goHome = tired && homeV && this.routeTime(s.skill, 'node:' + homeV.id).has(n);
     if (atBase && tired && !goHome) return this.leave(s);
     if (s.done >= s.want + 4) return this.leave(s);
-    const opts = [];
-    for (const h of hubs) for (const r of h.runs) {
-      if (!this.skis(r, h, s.skill)) continue;
-      let w = Math.max(0.3, 1 + sk.pref[r.diff] + (r !== s.last ? 2 : 0) + Groom.feel(r, s.skill));
-      if (tired && r.b.base) w *= 4;
-      w *= this.dodge(this.runCrowdCost(r, s.skill) + this.hassleAhead(r.b, s.skill), s.skill);   // a quieter piste, a short queue at the bottom
-      opts.push([r, w]);
-    }
-    for (const h of hubs) for (const l of h.lifts) {
-      if (!this.rides(l, h, s.skill) || !this.liftUseful(l, s.skill)) continue;
-      // pick by expected wait + ride time; beginners avoid T-bars, everyone likes a warm cabin
-      let w = 3 / (1 + (Lifts.waitTime(l) + Lifts.rideTime(l) * 0.3) / 300);
-      if (l.T.beginnerPenalty && s.skill === 0) w *= 0.3;
-      // everyone dodges queues and crowded pistes, better skiers most: this queue, and the pistes from the top
-      w *= this.dodge(Lifts.waitTime(l) + 0.25 * this.hassleAhead(l.b, s.skill), s.skill);
-      if (s.cameBy && s.cameBy.line && s.cameBy.line === l.line && !tired) w *= 4;   // stay seated through the station
-      w *= 1 + (l.T.comfort || 0) * 0.05;
-      opts.push([l, w]);
-    }
-    if (sk.offPiste) for (const h of hubs) for (const line of this.freeLines(h, s.skill)) {
-      const t = line.to, end = Net.hubOf(t);
-      if (!end.some((x) => x.base) && !this.canStart(t, s.skill)) continue;     // must lead somewhere open
-      let w = sk.offPiste * clamp(line.drop / 300, 0.5, 2) * (line !== s.lastLine ? 1 : 0.5);
-      if (tired && end.some((x) => x.base)) w *= 4;
-      opts.push([line, w]);
-    }
+    const opts = this.choices(s, hubs, tired);
     // heading somewhere (food, or home when tired): any run they can ski, any open lift, or a ride down
     const downs = this.downRides(hubs);
     const goalOpts = () => {
@@ -2846,7 +2936,7 @@ const Game = {
         const steep = clamp(-p.dy / Math.max(0.2, Math.hypot(p.dx, p.dz)), 0, 1);
         s.d += SKILL[s.skill].speed * s.pace * (0.75 + 0.7 * Math.min(1, steep / 0.4)) * dt;
         if (s.d >= r.path.length) {
-          const hb = Net.hubOf(r.b), junction = !hb.some((h) => h.base || h.lifts.some((x) => !x.planned)) && r.b.runs.some((x) => x.a === r.b && !x.planned);
+          const hb = Net.hubOf(r.b), junction = !hb.some((h) => h.base || h.lifts.some((x) => !x.planned && (x.a === h || x.b === h))) && r.b.runs.some((x) => x.a === r.b && !x.planned);
           const lean = Math.max(0, r.cross - 0.3) * (s.skill === 0 ? 30 : 15);   // tilted side-hill piste
           // enjoyment scales with the vertical skied, so splitting a piste into segments changes nothing
           const share = clamp(r.drop / 300, clamp(r.drop / 100, 0, 0.25), 1.5), snow = Groom.feel(r, s.skill), stones = Snow.stones(r), noise = Snow.noise(r);
@@ -2910,7 +3000,7 @@ const Game = {
   endDay() {
     for (const s of this.skiers) if (s.state !== 'gone') this.leave(s);
     this.skiers = []; for (const c of this.cats) { c.late = !!c.dig; if (!c.dig) c.trip = null; }        // (these go on clearing avalanche snow)
-    for (const l of Net.lifts) { l.queue.length = 0; l.carriers.length = 0; l.downQueue = []; l.downCarriers = []; l.ridesYesterday = l.ridesToday; l.ridesToday = 0; l.downsYesterday = l.downsToday || 0; l.downsToday = 0; }
+    for (const l of Net.lifts) { l.queue.length = 0; l.carriers.length = 0; l.downQueue = []; l.downCarriers = []; l.ridesYesterday = l.ridesToday; l.ridesToday = l.offToday = 0; l.downsYesterday = l.downsToday || 0; l.downsToday = 0; }
     for (const n of Net.nodes) { n.eating = 0; if (n.food) { n.food.yesterday = n.food.today || 0; n.food.today = 0; n.food.visitsYesterday = n.food.visits || 0; n.food.visits = 0; } }
     this.nextWeather = this.newWeather(this.weather);              // (the snow falls while the groomers are out)
     const ops = this.dailyCost();
@@ -2948,7 +3038,7 @@ const Game = {
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
       bases: Net.nodes.filter((n) => n.base).map((n) => ({ id: n.id, name: n.name })),
-      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined, cost: l.cost,
+      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, planned: l.planned || undefined, line: l.line || undefined, exit: l.exit ? l.exit.id : undefined, cost: l.cost,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
       runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, width: r.width === RUN_WIDTH ? undefined : r.width, wear: +r.wear.toFixed(3), cover: +r.cover.toFixed(2) || undefined, skied: r.skied || undefined, natural: r.natural || undefined, cm: r.cm && [...r.cm].map(Math.round), make: r.make || undefined, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
@@ -2964,18 +3054,18 @@ const Game = {
     const byId = new Map();
     for (const b of d.bases) { const n = Net.nodes.find((x) => x.base && x.name === b.name); if (n) byId.set(b.id, n); }
     for (const n of d.nodes) byId.set(n.id, Net.addNode(n.x, n.z, n.food ? { food: { ...n.food } } : {}));
-    for (const n of d.nodes) for (const m of n.links || []) if (byId.get(m)) Net.linkNodes(byId.get(n.id), byId.get(m));
     const P = (n) => ({ x: n.x, z: n.z, node: n });
     for (const l of d.lifts) {
       const plan = Net.liftPlan(l.type, P(byId.get(l.a)), P(byId.get(l.b)), true, false, false);
       if (l.towers) plan.customTowers = l.towers;
       plan.planned = !!l.planned;
-      plan.joinWith = null; plan.line = l.line || null;
+      plan.joinWith = null; plan.line = l.line || null; plan.exit = byId.get(l.exit);
       plan.oldTrack = l.oldTrack || (!d.tracks && LIFT_TYPES[l.type].kind === 'surface');
       const built = Net.buildLift(plan, true, l.opt, l.name);
       if (l.awaitTrack) built.awaitTrack = true;
       if (Number.isFinite(l.cost)) built.cost = l.cost;           // older saves: priced as new
     }
+    for (const n of d.nodes) for (const m of n.links || []) if (byId.get(m)) Net.linkNodes(byId.get(n.id), byId.get(m));
     const was = [];                                 // the colours the runs were saved with
     for (const [i, r] of d.runs.entries()) {
       const pts = r.points.map((p) => ({ ...p }));
@@ -3262,7 +3352,8 @@ const Game = {
           const k = Lr / (L || 1);
           if (Lifts.fixedPlatters(l)) { for (let d = (l.dist % sp); d < (L || 1); d += sp) for (let j = 0; j < T.seats; j++) pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, d * k); }
           else for (const c of l.carriers) c.riders.forEach((s, j) => {
-            pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, c.d * k);
+            const rope = j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp;
+            if (s) pull(rope, c.d * k); else { const p = rope.at(c.d * k, TMP); hang(p, round(p, l.quat), low(p)); }        // (its rider got off halfway)
           });
           for (const r of Lifts.pomaReturning(l)) {
             const second = r.line && l.downPath2, down = second ? l.downPath2 : l.downPath, up = second ? l.ropeUp2 : l.ropeUp, over = r.d - down.length;
@@ -3324,6 +3415,7 @@ const Game = {
         } else p = l.upPath.at(c.d, TMP);
         const th = T.kind === 'aerial' && swingK && sway ? sway * swingK * Lifts.swingAt(l, 0, Math.min(c.d, L), v) : 0, dip = T.kind === 'aerial' ? Lifts.ropeDip(l, 0, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz) : 0;
         c.riders.forEach((s, k) => {
+          if (!s) return;
           if (T.kind === 'aerial') {
             const o = (k - (n - 1) / 2) * 0.62 * CS, sw = th ? -2.75 * CS * Math.sin(th) : 0;     // swinging with the chair
             put('sit', s, p.x + cx * o + ux * sw, p.y + dip - 3.12 * CS * Math.cos(th), p.z + cz * o + uz * sw, face, CS * 0.95);   // to the chair's scale
@@ -3422,7 +3514,7 @@ const Save = {
     const ids = new Set([...s.nodes, ...s.bases.filter((b) => b && names.has(b.name))].map((n) => n && n.id));
     const ends = (e) => e && ids.has(e.a) && ids.has(e.b);
     return s.nodes.every((n) => n && Number.isFinite(n.x) && Number.isFinite(n.z) && (!n.food || Object.hasOwn(FOOD_TYPES, n.food.type))) &&
-      s.lifts.every((l) => ends(l) && Object.hasOwn(LIFT_TYPES, LIFT_ALIASES[l.type] || l.type)) &&
+      s.lifts.every((l) => ends(l) && (l.exit == null || ids.has(l.exit)) && Object.hasOwn(LIFT_TYPES, LIFT_ALIASES[l.type] || l.type)) &&
       s.runs.every((r) => ends(r) && Array.isArray(r.points) && r.points.length > 1 &&
         (r.width == null || (r.width >= RUN_WIDTHS[0] && r.width <= RUN_WIDTHS[1])) &&
         (r.bridges == null || (Array.isArray(r.bridges) && r.bridges.every((b) => Array.isArray(b) && b.length === 2 && b.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))))));

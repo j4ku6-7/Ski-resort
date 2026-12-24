@@ -759,7 +759,7 @@ const App = {
   // can what the tap points at be built?
   aimOk() {
     const t = this.tool, p = t === 'lift' ? this.liftPlanNow : t === 'food' ? this.foodPlanNow : t === 'path' ? this.joining.plan
-      : t === 'flatten' ? this.trackPick && this.trackPlan : t === 'station' && this.stationS != null && Net.midStationPlan(this.stationLift, this.stationS);
+      : t === 'flatten' ? this.trackPick && this.trackPlan : t === 'station' && this.stationPlan;
     return !!(this.aim && p && p.ok);
   },
   // a stroke that turned out to be something else
@@ -876,16 +876,14 @@ const App = {
       r.visible = true; r.position.set(to.x, Terrain.height(to.x, to.z) + 3, to.z);
     }
     if (this.tool === 'station' && this.stationLift) {
-      const l = this.stationLift, hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
-      this.stationS = null;
-      if (hit) {
-        const rx = hit.x - l.a.x, rz = hit.z - l.a.z, s = rx * l.dir.ux + rz * l.dir.uz;
-        if (Math.abs(rx * l.dir.px + rz * l.dir.pz) < 70 && s > 0 && s < hl) {
-          this.stationS = s;
-          const x = l.a.x + l.dir.ux * s, z = l.a.z + l.dir.uz * s, ok = Net.midStationPlan(l, s).ok;
-          this.snapRing.visible = true; this.snapRing.position.set(x, Terrain.height(x, z) + 3, z);
-          this.snapRing.material.color.set(ok ? 0x3dff9a : 0xff4d4d);
-        }
+      const l = this.stationLift, exit = l.T.kind === 'surface';
+      const on = hit && (exit ? Net.whole(l) : [l]).map((x) => ({ ...Lifts.exitAt(x, hit), hl: x.profileP.hl })).find((q) => Math.abs(q.off) < 70 && q.s > 0 && q.s < q.hl);
+      const p = this.stationPlan = on ? (exit ? Net.exitPlan(l, hit.x, hit.z) : Net.midStationPlan(l, on.s)) : null;
+      if (p) {
+        const { x, z } = p.x != null ? p : hit;
+        this.snapRing.visible = true; this.snapRing.position.set(x, Terrain.height(x, z) + 3, z);
+        this.snapRing.material.color.set(p.ok ? 0x3dff9a : 0xff4d4d);
+        if (exit && p.ok && p.home) { this.joinRing.visible = true; this.joinRing.position.set(p.home.x, Terrain.height(p.home.x, p.home.z) + 3, p.home.z); }
       }
     } else if (this.snapRing) this.snapRing.material.color.set(0x3dff9a);
     this.brushRing.visible = !!hit && (this.tool === 'cut' || this.tool === 'flatten');
@@ -972,8 +970,9 @@ const App = {
       $('#finish-run').textContent = !P.ok ? 'Not possible like this' : `${d.l.planned ? 'Change the plan' : 'Move it'} · ${money(P.cost)}`;
     }
     else if (t === 'station' && this.stationLift) {
-      const l = this.stationLift, sp = this.stationS != null ? Net.midStationPlan(l, this.stationS) : null;
-      hint = !sp ? `Point at ${l.name}'s line to place an intermediate station` :
+      const l = this.stationLift, sp = this.stationPlan, to = sp && sp.ok && sp.home && Net.joinedTo(sp.home);
+      hint = !sp ? (l.T.kind === 'surface' ? `Point beside ${l.name}'s track, on the side where riders should let go halfway` : `Point at ${l.name}'s line to place an intermediate station`) :
+        sp.ok && l.T.kind === 'surface' ? `Click to make a halfway exit here, ${fmt(sp.up)} m up, on the ${sp.side > 0 ? 'right' : 'left'} · <b>${money(sp.cost)}</b> · ${to ? `a short path joins it to ${to}` : 'then start a piste there'} · Esc to cancel` :
         sp.ok ? `Click to build a station here, ${Math.round(sp.s)} m up the line · <b>${money(sp.cost)}</b>${sp.raise > 4 ? ` · on this slope it stands ${Math.round(sp.raise)} m high; level the ground first (Terraform) for a lower one` : ''} · Esc to cancel` : `<span class="neg">${sp.msg}</span>`;
     }
     else if (t === 'pylons' && this.edit) {
@@ -1110,10 +1109,13 @@ const App = {
       d.sel = this.isBend(k) ? k : 0;
       this.drawLine();
     } else if (t === 'station' && this.stationLift) {
-      if (this.stationS == null) return;
-      const l = this.stationLift, r = Net.addMidStation(l, this.stationS);
+      const l = this.stationLift, p = this.stationPlan, exit = l.T.kind === 'surface';
+      if (!p) return;
+      const r = exit ? Net.addExit(p) : Net.addMidStation(l, p.s);
       if (!r.ok) return UI.toast(r.msg);
-      UI.toast(`Built a station on ${l.name}${r.cost ? ` for ${money(r.cost)}` : ''}. ` + (l.T.kind === 'tram' ? 'It now runs as two tramways, each with its own pair of cabins. Skiers can get off there or change cabins and carry on.' : 'Skiers can get on and off there, or stay on.'));
+      const paid = r.cost ? ` for ${money(r.cost)}` : '';
+      UI.toast(exit ? `${l.name} has a halfway exit${paid}. ${r.home ? 'Riders let go there if they like the pistes from it better, or when nothing further up is open for them.' : 'Start a piste there, or join it with a footpath: until then nobody gets off.'}`
+        : `Built a station on ${l.name}${paid}. ` + (l.T.kind === 'tram' ? 'It now runs as two tramways, each with its own pair of cabins. Skiers can get off there or change cabins and carry on.' : 'Skiers can get on and off there, or stay on.'));
       this.stationLift = null; Save.write(); this.setTool('select'); this.openLiftPanel(l);
       return;
     } else if (t === 'pylons' && this.edit) {
@@ -2293,7 +2295,7 @@ const App = {
     if (!plan.changed) return;
     const r = Net.changeLine(l, pts);
     if (!r.ok) return UI.toast(r.msg);
-    UI.toast(`${l.planned ? '📐 Changed the plan for' : 'Moved'} ${r.lift.name}${r.cost ? ` for ${money(r.cost)}` : ''}.` + (r.reset ? ' Hand-placed pylons that no longer fitted were replaced by automatic ones.' : '') +
+    UI.toast(`${l.planned ? '📐 Changed the plan for' : 'Moved'} ${r.lift.name}${r.cost ? ` for ${money(r.cost)}` : ''}.` + (r.reset ? ' Hand-placed pylons that no longer fitted were replaced by automatic ones.' : '') + (r.lost ? ' There was no room left for its halfway exit.' : '') +
       (r.shut ? r.lift.T.kind === 'surface' ? ' It opens again once its track is graded: press “Grade the track”.' : ' It stays closed until it passes the safety inspection.' : ''));
     Save.write(); this.refreshPlans(); this.setTool('select'); this.openLiftPanel(r.lift); $('#lift-panel').scrollTop = 0;
   },
@@ -2929,7 +2931,7 @@ const App = {
     this.refreshLiftPanel();
   },
   closeLiftPanel() { this.panelLift = null; $('#lift-panel').hidden = true; },
-  joinEnd(l, end) { this.startPath(l[end], `${l.name}'s ${end === 'a' ? 'bottom' : 'top'} station`, () => this.openLiftPanel(l)); },
+  joinEnd(l, end) { this.startPath(l[end], `${l.name}'s ${end === 'a' ? 'bottom station' : end === 'exit' ? 'halfway exit' : 'top station'}`, () => this.openLiftPanel(l)); },
 
   refreshLiftPanel() {
     const l = this.panelLift;
@@ -2938,7 +2940,11 @@ const App = {
     const line = Net.lineOf(l), sec = line.indexOf(l) + 1, w = Net.lineInfo(l), bent = w.bends > 0;
     $('#lp-type').textContent = `${T.icon} ${T.name}${l.planned ? ' · 📐 planned' : ''}${bent ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : line.length > 1 ? ` · section ${sec} of ${line.length}` : ''}`;
     $('#lp-move').textContent = T.bends ? (bent ? '⇄ Move this lift · change or remove a bend' : '⇄ Move or bend this lift') : '⇄ Move this lift';
-    $('#lp-station').hidden = !Lifts.canHaveStations(T);
+    const out = w.secs.find((x) => x.exit), drag = T.kind === 'surface';
+    $('#lp-station').hidden = drag ? !!out : !Lifts.canHaveStations(T);
+    $('#lp-station').textContent = drag ? '＋ Add a halfway exit' : '＋ Add a station on this line';
+    $('#lp-unexit').hidden = !out;
+    if (out) $('#lp-unexit').textContent = `Remove the halfway exit${l.planned ? '' : ` (refund ${money(Lifts.EXIT.cost / 2)})`}`;
     $('#lp-next').hidden = !!Lifts.partnerAbove(w.tail);
     $('#lp-unstation').hidden = !Lifts.partnerAbove(l);
     if (bent) $('#lp-unstation').textContent = `Straighten the line (${w.bends === 1 ? 'take its bend out' : `take all ${w.bends} bends out`})`;
@@ -2957,6 +2963,7 @@ const App = {
       <div class="row"><span>Queue</span><b>${l.queue.length}${l.queue.length ? ` · ~${Math.round(Lifts.waitTime(l) / 60)} min` : ''}</b></div>` +
       (T.model === 'poma' && l.fleet ? `<div class="row"><span>Platters in the magazine</span><b>${Math.floor(l.mag)} of ${l.fleet}${l.mag < 1 && l.queue.length ? ' <span class="neg">· empty, riders wait</span>' : ''}</b></div>` : '') + `
       <div class="row"><span>Rides today</span><b>${fmt(l.ridesToday)}${l.ridesYesterday != null ? ` <small>(yesterday ${fmt(l.ridesYesterday)})</small>` : ''}</b></div>` +
+      (out ? `<div class="row"><span>Got off halfway</span><b>${fmt(out.offToday || 0)} today <small>(${fmt(w.secs.slice(0, w.secs.indexOf(out)).reduce((a, x) => a + x.profileP.hl, 0) + Lifts.exitAt(out).s)} m up)</small></b></div>` : '') +
       (T.enclosed ? `<div class="row"><span>Riding down</span><b>${fmt(l.downsToday || 0)} today${(l.downQueue || []).length ? ` · ${l.downQueue.length} waiting at the top` : ''}</b></div>` : '') + `
       <div class="row"><span>Running cost</span><b class="neg">${money(-w.daily)}/day${l.planned ? ' <small>(once built)</small>' : ''}</b></div>`;
     const plan = Net.upgradePlan(l, $('#lp-up').value);
@@ -2981,13 +2988,13 @@ const App = {
     $('#lp-pylons').hidden = !l.T.pylons.length;
     // what each station connects to: pistes, lifts, lodges, footpaths (add, remove, unhook)
     if (!$('#lp-conn-box').dataset.init) { $('#lp-conn-box').dataset.init = 1; $('#lp-conn-box').open = true; }
-    const connHtml = [['a', 'Bottom station', l], ['b', 'Top station', w.tail]].map(([end, name, x]) => {
+    const connHtml = [['a', 'Bottom station', l], ...(out ? [['exit', 'Halfway exit', out]] : []), ['b', 'Top station', w.tail]].map(([end, name, x]) => {
       const items = Net.connections(x, end);
       return `<div class="conn-end"><b>${name}</b>` +
         (items.length ? items.map((c, i) => `<div class="conn-row"><span>${c.label}</span>` +
           (c.kind === 'path' ? `<button data-conn="del" data-end="${end}" data-i="${i}" title="Remove this footpath">✕</button>` : '') +
           (c.kind === 'run' ? `<button data-conn="detach" data-end="${end}" data-i="${i}" title="Unhook this piste from the station: it is cut 30 m out">unhook</button>` : '') + '</div>').join('')
-          : '<div class="conn-row neg small">nothing: skiers can\'t ' + (end === 'a' ? 'get to it' : 'leave it') + '</div>') +
+          : '<div class="conn-row neg small">nothing: ' + (end === 'exit' ? 'nobody gets off here yet' : 'skiers can\'t ' + (end === 'a' ? 'get to it' : 'leave it')) + '</div>') +
         `<button class="ghost-btn small" data-conn="add" data-end="${end}">🥾 Add a footpath to a piste, lodge or station</button></div>`;
     }).join('');
     if ($('#lp-conn').innerHTML !== connHtml) $('#lp-conn').innerHTML = connHtml;     // (refreshed often: keep the buttons under the pointer)
@@ -3052,7 +3059,7 @@ const App = {
     $('#lp-conn').onclick = (ev) => {
       const b = ev.target.closest('[data-conn]');
       if (!b) return;
-      const l = L(), end = b.dataset.end, x = end === 'a' ? l : Net.lineInfo(l).tail, c = Net.connections(x, end)[+b.dataset.i];
+      const l = L(), end = b.dataset.end, w = Net.lineInfo(l), x = end === 'a' ? l : end === 'exit' ? w.secs.find((y) => y.exit) : w.tail, c = Net.connections(x, end)[+b.dataset.i];
       if (b.dataset.conn === 'add') return this.joinEnd(x, end);
       if (b.dataset.conn === 'del' && c) { Net.removeFootpath(x[end], c.m); UI.toast('Footpath removed'); }
       if (b.dataset.conn === 'detach' && c) {
@@ -3074,7 +3081,11 @@ const App = {
     $('#lp-next').onclick = () => this.startNextSection(tail());
     $('#lp-path-a').onclick = () => this.joinEnd(L(), 'a');
     $('#lp-path-b').onclick = () => this.joinEnd(tail(), 'b');
-    $('#lp-station').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.setTool('station'); };
+    $('#lp-station').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.stationPlan = null; this.setTool('station'); };
+    $('#lp-unexit').onclick = () => {
+      const l = L(), back = Net.removeExit(Net.whole(l).find((x) => x.exit));
+      UI.toast(`Halfway exit removed${back ? `. Refund ${money(back)}` : ''}`); Save.write(); this.openLiftPanel(l);
+    };
     $('#lp-unstation').onclick = () => {
       const l = L();
       if (Net.lineInfo(l).bends) { const p = Net.linePoints(l); return this.startLine(l, [p[0], p[p.length - 1]]); }       // shown first, like any other move

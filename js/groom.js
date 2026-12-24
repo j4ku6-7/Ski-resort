@@ -317,7 +317,7 @@ const Groom = {
     const road = j ? j.road : t.home, from = j ? j.from - CAT_GAP : last ? last.to : t.since;
     out.job = null;
     if (!road) return j ? null : undefined;
-    const d = (j ? (s - from) / CAT_GAP * (road.length + i * CAT_LAG) : (s - from) * 6) - i * CAT_LAG;
+    const lag = (j ? j.slots[i] : i) * CAT_LAG, d = (j ? (s - from) / CAT_GAP * (road.length + lag) : (s - from) * 6) - lag;      // (each keeps its place in the column when one is taken out)
     if (!j && d >= road.length) return undefined;             // back in the yard
     road.at(Math.max(0, d), out); return out;
   },
