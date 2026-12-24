@@ -1045,10 +1045,12 @@ test('a drag lift with a halfway exit has two ends: riders let go where the pist
   // it takes its place clear of the pylons and the stations, on the side it was put on, and costs money
   const spots = [-50, 60, 200, 430, 640, 900].flatMap((s) => [-20, 20].map((o) => { const { x, z } = beside(s, o); return Net.exitPlan(l, x, z); }));
   for (const p of spots) {
-    assert.ok(p.ok && p.s >= 60 && p.s <= l.profileP.hl - 60, p.msg);
+    const track = beside(p.s, p.side * l.T.gauge), lead = (Terrain.height(p.x, p.z) - Terrain.height(track.x, track.z)) / Lifts.EXIT.out;
+    assert.ok(p.s >= 60 && p.s <= l.profileP.hl - 60, p.msg); assert.equal(p.ok, lead <= 0.2 && lead >= -0.7, `${lead} ${p.msg}`);        // riders must be able to ski off
     const next = l.profileP.prof.find((q) => q.s > p.s), last = l.profileP.prof.filter((q) => q.s <= p.s).pop();
     assert.ok(next.s - p.s > 14 * l.T.speed && p.s - last.s > 3 * l.T.speed, 'time to let go and for the pole to reel in');
   }
+  assert.ok(spots.some((p) => p.ok) && spots.some((p) => !p.ok && /ground (rises|falls)/.test(p.msg)));
   assert.deepEqual(spots.map((p) => p.side), [-1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1]);
   const mid = beside(430, 20), was = Game.money, plan = Net.addExit(Net.exitPlan(l, mid.x, mid.z)), E = l.exit;
   assert.ok(plan.ok && E && Net.nodes.includes(E) && was - Game.money === plan.cost && plan.cost >= Lifts.EXIT.cost);
@@ -1087,7 +1089,9 @@ test('a drag lift with a halfway exit has two ends: riders let go where the pist
   assert.ok(!k.exit && !Net.nodes.includes(G) && Net.runs.length === runs);
   // and on the other drag lifts, on either side
   for (const [type, a] of [['tbar', 5.2], ['poma2', 5.9]]) for (const side of [1, -1]) {
-    const m = Net.nodes.find((x) => x.base), q = Net.buildLift(Net.liftPlan(type, P(m), { x: m.x + Math.cos(a) * 600, z: m.z + Math.sin(a) * 600 }), true), e = Net.addExit(Net.exitPlan(q, (q.a.x + q.b.x) / 2 + side * 20 * q.dir.px, (q.a.z + q.b.z) / 2 + side * 20 * q.dir.pz));
+    const m = Net.nodes.find((x) => x.base), q = Net.buildLift(Net.liftPlan(type, P(m), { x: m.x + Math.cos(a) * 600, z: m.z + Math.sin(a) * 600 }), true);
+    let e; for (let s = 60; s < q.profileP.hl && !(e && e.ok); s += 10) e = Net.exitPlan(q, q.a.x + q.dir.ux * s + side * 20 * q.dir.px, q.a.z + q.dir.uz * s + side * 20 * q.dir.pz);
+    Net.addExit(e);
     assert.ok(e.ok && e.side === side && Math.sign(Lifts.exitAt(q).off) === side, e.msg);
     q.vis.traverse((o) => o.isMesh && assert.ok(o.geometry.attributes.position.array.every(Number.isFinite)));
     const E2 = q.exit; Net.remove(q); assert.ok(!Net.nodes.includes(E2), 'gone with its lift');

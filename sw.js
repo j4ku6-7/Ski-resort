@@ -2,10 +2,10 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-k4jOkX91Sa9Ehp3h5uxK6uwMEJkDxLIVgCXuiy/NA58=',
+  'index.html': 'sha256-wFZw+bKh5TaYi9MnZ9nao67jCSduHriW8fWxe0jFvLg=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
-  'css/style.css': 'sha256-T7/UyqMc2OdpJzuwhF22lsB6UhFr6DoyIFxgYYxjNKQ=',
+  'css/style.css': 'sha256-xYQXGuzc+KIun4bdSx/k+7Dq3s2YCZRPm1iIdrkg+WI=',
   'vendor/three.min.js': 'sha256-80RGv4dbX7Dc2TgZ/+HZ4YLUZjTuhV9dkExsSsfNvJU=',
   'vendor/OrbitControls.js': 'sha256-tMblP5hThTWxH9ZlVifUf7WHezrZclaL/wpwJsS21cQ=',
   'vendor/BufferGeometryUtils.js': 'sha256-QGeBH44pjqucScmB8/O32zIt8hrVI7aywmSIFYzAyyQ=',
@@ -23,14 +23,14 @@ const FILES = {
   'js/looks.js': 'sha256-6ILQtfRdThu7AyR0vrs2vgX3SslSzzT04bUdjRCq1eM=',
   'js/terrain.js': 'sha256-fGKzYgTw41O7XHDm6Yvq6gdz7D02EjvYcs3IhivdsGI=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-3goDau+xOYYRGhz+RKAnBMu1+UnnoeVXDUF2u0eR1t0=',
+  'js/lifts.js': 'sha256-COrjg64A8HlTqxNtTNeFbqAOoW98wEQWGHapy6/Scbg=',
   'js/piste.js': 'sha256-SN5SemUytG+msvNBfBJsaQpDCJK0/GYi+7Tw/5D2/Tk=',
   'js/groom.js': 'sha256-migJqiKkDCxubU+lVC5EFSm6hfMFnf7p2meeHu7T8MY=',
   'js/wind.js': 'sha256-Aa7X8JLQRmq+0QgR1c3ZCpTiSbtA02yFjspA0QOYUYM=',
   'js/snow.js': 'sha256-39ak/P/DVgtdKfKnNHFggLdUGnRMncH/sNV0FK4NjnA=',
   'js/avalanche.js': 'sha256-bO4eKH6Qi72RWeJFrEUwsROYVE1tZr3UNzZcYF1XP08=',
-  'js/game.js': 'sha256-IloY/uk2cNiJDUEn01lmtMoMZQC2tgpkwTlSoZkRK1c=',
-  'js/main.js': 'sha256-kb4UTik7Qttcc7Nto0h//g7xuzvps3OpH4HF4gtmmR8=',
+  'js/game.js': 'sha256-c9zBCsb/mmbejp286yAVpIkY5aR2/I8sg/i3nbjD2/w=',
+  'js/main.js': 'sha256-bo73nJfRWZ0M34q4oHk4fUix9M0VH4uLT7pM+yj1Px4=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');

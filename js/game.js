@@ -1030,6 +1030,7 @@ const Net = {
     s = Lifts.exitSpot(q, s);
     if (s == null) return { ...out, msg: `No room for an exit here: it takes ${Math.round(18.5 * T.speed)} m between two pylons, ${E.clear} m from the stations` };
     const off = side * (T.gauge + (T.dual ? T.ropes[1] : 0) + E.out), { ux, uz, px, pz } = q.dir, p = { x: q.a.x + ux * s + px * off, z: q.a.z + uz * s + pz * off };
+    const rise = (Terrain.height(p.x, p.z) - Terrain.height(p.x - px * side * E.out, p.z - pz * side * E.out)) / E.out;       // from the track to the exit
     Object.assign(out, p, { l: q, s, side, up: this.whole(l).slice(0, this.whole(l).indexOf(q)).reduce((a, y) => a + y.profileP.hl, 0) + s });
     const n = this.nearestNode(p.x, p.z, near, except), r = this.nearestRunPoint(p.x, p.z, near, null, true), far = (o) => (o ? Math.hypot(o.x - p.x, o.z - p.z) : Infinity);
     if (far(n) < 5) out.node = n;                      // (an earlier exit's place, where pistes still start)
@@ -1037,6 +1038,7 @@ const Net = {
     out.cost = l.planned ? 0 : E.cost + Terrain.treesNear([p], 10).length * TREE_COST;
     if (!Terrain.inside(p.x, p.z)) return { ...out, msg: 'Outside the map' };
     if (this.within([...this.footprints(), ...Snow.sites()], p.x, p.z, 6)) return { ...out, msg: 'Something stands in the way there' };
+    if (rise > E.rise || rise < -E.fall) return { ...out, msg: `The ground ${rise > 0 ? 'rises' : 'falls'} too steeply beside the track here (${Math.round(100 * Math.abs(rise))}%), so riders couldn't ski off. Try the other side or another place` };
     if (out.cost > Game.money) return { ...out, msg: `Not enough money (${money(out.cost)})` };
     return { ...out, ok: true };
   },

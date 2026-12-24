@@ -418,8 +418,8 @@ const Lifts = {
   rideTime(l) { return (l.upPath ? l.upPath.length : l.len) / this.speed(l); },
   // A drag lift may have a halfway exit: a point beside its track (l.exit, a node like any other) where riders can let go. Where along the
   // lift (s) and on which side (off) follows from where it lies. After the Austrian drag lift guidelines (6.3) the place to get off is as
-  // long as 3 s of riding, and 13 s more pass before the next pylon's wheels, so that the pole has reeled in.
-  EXIT: { out: 10, clear: 60, cost: 9000 },
+  // long as 3 s of riding, and 13 s more pass before the next pylon's wheels, so that the pole has reeled in. rise, fall: how steeply the ground may lead away.
+  EXIT: { out: 10, clear: 60, rise: 0.2, fall: 0.7, cost: 9000 },
   exitAt(l, n = l.exit) { const x = n.x - l.a.x, z = n.z - l.a.z; return { s: x * l.dir.ux + z * l.dir.uz, off: x * l.dir.px + z * l.dir.pz }; },
   // the nearest place to s that an exit fits in; null: there is none
   exitSpot(l, s) {
@@ -2068,17 +2068,17 @@ const Lifts = {
   _exitSpot(parts, F, l) {
     const T = l.T, { s, off } = this.exitAt(l), i = -Math.sign(off), xt = T.dual ? i * T.gauge : -T.gauge, x0 = xt + i * 2.4, x1 = -off + i * 2, z0 = s - 10, z1 = s + 8;
     const G = (x, z) => this._floor(F, x, z) + 0.3, xm = (x0 + x1) / 2, m = (G(xm, z1) - G(xm, z0)) / (z1 - z0), y0 = G(xm, s + 3) + 0.2;
-    const top = (x, z) => Math.max(G(x, z) + 0.15, y0 + (z - s - 3) * m * 0.3 - Math.abs(x - x0) * 0.04), xs = [0, 1, 2, 3].map((k) => x0 + ((x1 - x0) * k) / 3);
+    const top = (x, z) => Math.max(G(x, z) + 0.15, y0 + (z - s - 3) * m * 0.3 - Math.abs(x - x0) * 0.04), N = 9, xs = Array.from({ length: N + 1 }, (_, k) => x0 + ((x1 - x0) * k) / N);       // (close enough for no ground to show through)
     const bank = (x, z, y, dx, dz) => { const w = 0.6 + (y - G(x, z)) * 2; return [x + dx * w, G(x + dx * w, z + dz * w) - 0.4, z + dz * w]; };       // the foot of its slope
-    const row = (z) => [bank(xs[0], z, top(xs[0], z), -i, 0), ...xs.map((x) => [x, top(x, z), z]), bank(xs[3], z, top(xs[3], z), i, 0)], rows = [];
-    for (let z = z0; z <= z1; z += 3) rows.push(row(z));
+    const row = (z) => [bank(xs[0], z, top(xs[0], z), -i, 0), ...xs.map((x) => [x, top(x, z), z]), bank(x1, z, top(x1, z), i, 0)], rows = [], W = N + 3;
+    for (let z = z0; z <= z1; z += 1.5) rows.push(row(z));
     rows.unshift(rows[0].map(([x, y, z]) => bank(x, z, y, 0, -1))); rows.push(rows[rows.length - 1].map(([x, y, z]) => bank(x, z, y, 0, 1)));
     const idx = [], geo = new THREE.BufferGeometry();
-    for (let k = 6; k < rows.length * 6; k += 6) for (let b = k - 5; b < k; b++) { const a = b - 1, c = b + 6, d = a + 6; idx.push(...(i > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d])); }
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat(2), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(rows.length * 12), 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    for (let k = W; k < rows.length * W; k += W) for (let b = k - W + 1; b < k; b++) { const a = b - 1, c = b + W, d = a + W; idx.push(...(i > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d])); }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat(2), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(rows.length * W * 2), 2)); geo.setIndex(idx); geo.computeVertexNormals();
     parts.add('bank', geo, F);
-    for (let k = 0; k <= 3; k++) this._box(parts, 'marker', F, 0.22, 3.4, 0.22, xs[k], top(xs[k], z1) + 1.5, z1);
-    for (const h of [0.9, 1.7, 2.5]) this._bar(parts, 'orange', F, [xs[0], top(xs[0], z1) + h, z1], [xs[3], top(xs[3], z1) + h, z1], 0.06, 0.5);
+    for (let k = 0; k <= N; k += 3) this._box(parts, 'marker', F, 0.22, 3.4, 0.22, xs[k], top(xs[k], z1) + 1.5, z1);
+    for (const h of [0.9, 1.7, 2.5]) this._bar(parts, 'orange', F, [x0, top(x0, z1) + h, z1], [x1, top(x1, z1) + h, z1], 0.06, 0.5);
     this._box(parts, 'marker', F, 0.22, 3.4, 0.22, x1, top(x1, z0) + 1.5, z0);
     // the signs face the riders coming up: to them -x is on the right
     for (const [far, x, z] of [[0, x0 + i * 1.8, z1 + 0.8], [1, xt + i * 4.4, z0 - 22]]) {

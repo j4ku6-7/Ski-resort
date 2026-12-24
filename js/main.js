@@ -668,7 +668,9 @@ const App = {
     $('#dawn-btns').onclick = (e) => { const b = e.target.closest('[data-dawn]'); if (b) this.dawnPress(b.dataset.dawn); };
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
-    $('#to-menu').onclick = $('#update').onclick = async () => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname); };
+    const leave = async (to) => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname + to); };
+    $('#to-menu').onclick = () => leave('');
+    $('#update').onclick = () => leave(`?go=${Game.map.key}&renewed`);       // (the same resort, in the new version)
     $('#export-save').onclick = () => {
       Save.write();
       const name = Save.exportFile();
@@ -971,7 +973,7 @@ const App = {
     }
     else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, sp = this.stationPlan, to = sp && sp.ok && sp.home && Net.joinedTo(sp.home);
-      hint = !sp ? (l.T.kind === 'surface' ? `Point beside ${l.name}'s track, on the side where riders should let go halfway` : `Point at ${l.name}'s line to place an intermediate station`) :
+      hint = !sp ? (l.T.kind === 'surface' ? `${this.touch ? 'Tap the snow' : 'Point'} beside ${l.name}'s track, on the side where riders should let go halfway` : `${this.touch ? 'Tap' : 'Point at'} ${l.name}'s line to place an intermediate station`) :
         sp.ok && l.T.kind === 'surface' ? `Click to make a halfway exit here, ${fmt(sp.up)} m up, on the ${sp.side > 0 ? 'right' : 'left'} · <b>${money(sp.cost)}</b> · ${to ? `a short path joins it to ${to}` : 'then start a piste there'} · Esc to cancel` :
         sp.ok ? `Click to build a station here, ${Math.round(sp.s)} m up the line · <b>${money(sp.cost)}</b>${sp.raise > 4 ? ` · on this slope it stands ${Math.round(sp.raise)} m high; level the ground first (Terraform) for a lower one` : ''} · Esc to cancel` : `<span class="neg">${sp.msg}</span>`;
     }
@@ -2939,10 +2941,10 @@ const App = {
     const T = l.T;
     const line = Net.lineOf(l), sec = line.indexOf(l) + 1, w = Net.lineInfo(l), bent = w.bends > 0;
     $('#lp-type').textContent = `${T.icon} ${T.name}${l.planned ? ' · 📐 planned' : ''}${bent ? ` · ${w.bends} bend${w.bends > 1 ? 's' : ''}` : line.length > 1 ? ` · section ${sec} of ${line.length}` : ''}`;
-    $('#lp-move').textContent = T.bends ? (bent ? '⇄ Move this lift · change or remove a bend' : '⇄ Move or bend this lift') : '⇄ Move this lift';
+    $('#lp-move').textContent = T.bends ? (bent ? '⇄ Move, change bends' : '⇄ Move or bend') : '⇄ Move';
     const out = w.secs.find((x) => x.exit), drag = T.kind === 'surface';
     $('#lp-station').hidden = drag ? !!out : !Lifts.canHaveStations(T);
-    $('#lp-station').textContent = drag ? '＋ Add a halfway exit' : '＋ Add a station on this line';
+    $('#lp-station').textContent = drag ? '+ Add a halfway exit' : '+ Add a station halfway';
     $('#lp-unexit').hidden = !out;
     if (out) $('#lp-unexit').textContent = `Remove the halfway exit${l.planned ? '' : ` (refund ${money(Lifts.EXIT.cost / 2)})`}`;
     $('#lp-next').hidden = !!Lifts.partnerAbove(w.tail);
@@ -3387,16 +3389,19 @@ const App = {
 };
 
 // The game as an installed app: from its https address the browser keeps it on the device (sw.js), offered by a button in
-// the menu. A new version is fetched while the old one runs; the menu switches to it by itself, a running game on request.
+// the menu. A new version is fetched while the old one runs. The menu switches to it by itself, and so does a running game when
+// the player has just come to it and isn't in the middle of something. Otherwise it waits for them to press the button or come back.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const sw = navigator.serviceWorker;
-  let stored = !!sw.controller;                                    // (the first visit only stores the game)
+  let stored = !!sw.controller, came = 0;                          // (the first visit only stores the game); when the player came (back)
+  const busy = () => App.tool !== 'select' || UI.asking || Game.night || Game.morning || Game.dayOver || Game.over || App.dawn;
   sw.addEventListener('controllerchange', () => {
-    if (!stored) stored = true; else if ($('#hud').hidden) location.reload(); else $('#update').hidden = false;
+    if (!stored) stored = true; else if ($('#hud').hidden) location.reload(); else if (performance.now() - came < 30000 && !busy()) $('#update').click(); else $('#update').hidden = false;
   });
   sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
     const look = () => { if (!document.hidden) reg.update().catch(() => { /* offline */ }); };
-    addEventListener('visibilitychange', look); setInterval(look, 5 * 60000);
+    addEventListener('visibilitychange', () => { came = performance.now(); if (!document.hidden && !$('#update').hidden && !busy()) $('#update').click(); else look(); });
+    setInterval(look, 5 * 60000);
   });
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); $('#install').hidden = false; $('#install').onclick = () => e.prompt(); });
   addEventListener('appinstalled', () => { $('#install').hidden = true; });
@@ -3405,5 +3410,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 addEventListener('DOMContentLoaded', () => {
   App.init();
   const q = new URLSearchParams(location.search), key = q.get('new') || q.get('go');      // right into a new game, or on with the save
-  if (window.SKI_MAPS[key]) { history.replaceState(null, '', location.pathname); App.start(key, q.get('new') ? null : Save.read(key)); }
+  if (window.SKI_MAPS[key]) { history.replaceState(null, '', location.pathname); App.start(key, q.get('new') ? null : Save.read(key)); if (q.has('renewed')) UI.toast(`The game is up to date: v${$('#version').textContent.slice(1)}.`); }
 });
