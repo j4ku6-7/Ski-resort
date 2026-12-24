@@ -499,6 +499,8 @@ const Lifts = {
   },
   wheelPrice(T) { return T.towerCost * 0.025; },
   wedgePrice(T) { return 3000 + 0.8 * T.towerCost; },            // of an avalanche wedge before a pylon
+  // how high it is (m) before a pylon whose rope is h m over its foot: a seventh of that, enough for the snow on the ground, a dense flow and some to spare. Beside a drag lift's mast riders pass: always the small one
+  wedgeH(T, h) { return T.kind === 'surface' ? 3.4 : clamp(h / 7, 3.4, 7); },
   footAt(p) { return p.src ? p.src.s : p.foot != null ? p.foot : p.s; },
   // which of these pylons have a wedge: each wedge (m along the line) stands at the pylon nearest to it, also after the pylons were placed anew
   wedged(wedges, pylons) {
@@ -2501,26 +2503,28 @@ const Lifts = {
   },
   // An avalanche wedge before each foot of a pylon ([its frame, x, z, how wide, how deep]), after the "wreath" of Hofer and others (ISSW 2018, P02.5):
   // two concrete walls meet in a corner that points uphill, steel plates on their outer faces. They stand higher than dense snow flows and split it.
-  _wedges(parts, feet) {
+  // high: how high over the snow, see wedgeH.
+  _wedges(parts, feet, high) {
+    const big = high / 3.4;
     const round = [];                                               // the circles to shield: feet close together share one
     for (const [M, x, z, w, d] of feet) {
-      const c = new THREE.Vector3(x, 0, z).applyMatrix4(M), r = Math.hypot(w, d) / 2, o = round.find((q) => Math.hypot(q.x - c.x, q.z - c.z) < q.r + r + 3);
+      const c = new THREE.Vector3(x, 0, z).applyMatrix4(M), r = Math.hypot(w, d) / 2, o = round.find((q) => Math.hypot(q.x - c.x, q.z - c.z) < q.r + r + 3 * big);
       if (!o) { round.push({ x: c.x, z: c.z, r }); continue; }
       const D = Math.hypot(o.x - c.x, o.z - c.z), R = Math.max(o.r, r, (D + o.r + r) / 2), k = D ? (R - o.r) / D : 0;
       o.x += (c.x - o.x) * k; o.z += (c.z - o.z) * k; o.r = R;
     }
     for (const { x, z, r } of round) {
-      const h = (a, b) => Terrain.height(x + a, z + b), up = Math.atan2(h(8, 0) - h(-8, 0), h(0, 8) - h(0, -8)), za = (r + 0.4) * Math.SQRT2, L = 1.5 * (r + 0.4);
-      const F = new THREE.Matrix4().makeRotationY(up).setPosition(x, h(0, 0), z), top = Math.max(this._floor(F, 0, za) + 3.4, 4.3);        // its +z points uphill
+      const h = (a, b) => Terrain.height(x + a, z + b), up = Math.atan2(h(8, 0) - h(-8, 0), h(0, 8) - h(0, -8)), ra = r + 0.4 * big, za = ra * Math.SQRT2, L = 1.5 * ra + 2.5 * (big - 1);
+      const F = new THREE.Matrix4().makeRotationY(up).setPosition(x, h(0, 0), z), fl = this._floor(F, 0, za), top = Math.max(fl + high, 4.3);        // its +z points uphill
       for (const k of [1, -1]) {
-        const W = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, za)).multiply(new THREE.Matrix4().makeRotationY((k * 3 * Math.PI) / 4)), low = Math.min(this._floor(W, 0, 0), this._floor(W, 0, L)) - 0.8, n = Math.max(2, Math.round(L / 1.6));
-        this._box(parts, 'concrete', W, 0.5, top - low, L, k * 0.27, (top + low) / 2, L / 2);
-        this._box(parts, 'concrete', W, 0.8, 0.25, L + 0.3, k * 0.2, top + 0.1, L / 2);
+        const W = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, za)).multiply(new THREE.Matrix4().makeRotationY((k * 3 * Math.PI) / 4)), low = Math.min(this._floor(W, 0, 0), this._floor(W, 0, L)) - 0.8, n = Math.max(2, Math.round(L / 1.6)), t = 0.5 * big;
+        this._box(parts, 'concrete', W, t, top - low, L, k * (t / 2 + 0.02), (top + low) / 2, L / 2);
+        this._box(parts, 'concrete', W, t + 0.3, 0.25 * big, L + 0.3, k * (t / 2 - 0.05), top + 0.1, L / 2);
         for (let j = 0; j < n; j++) for (let y = top - 0.15; y > low + 0.8; y -= 1.3) { const a = Math.min(1.24, y - low - 0.6); this._box(parts, 'galv', W, 0.1, a, L / n - 0.06, -k * 0.04, y - a / 2, ((j + 0.5) * L) / n); }
-        this._strut(parts, 'concrete', W, [k * 0.4, top - 1.4, L * 0.62], [k * (r * 0.8 + 0.6), this._floor(W, k * (r * 0.8 + 0.6), L * 0.62) - 0.3, L * 0.62], 0.5);           // a buttress behind each
+        for (const z of L > 5 ? [0.4 * L, 0.85 * L] : [0.62 * L]) { const x = k * (r * 0.8 + 0.6 * big); this._strut(parts, 'concrete', W, [k * 0.8 * t, top - 1.4 * big, z], [x, this._floor(W, x, z) - 0.3, z], t); }           // buttresses behind each
       }
-      const N = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, za)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4)), low = this._floor(F, 0, za) - 0.8;
-      this._box(parts, 'steel', N, 0.34, top + 0.1 - low, 0.34, 0, (top + 0.1 + low) / 2, 0);                                    // the nose
+      const N = F.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, za)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4)), low = fl - 0.8, w = 0.24 + 0.1 * big;
+      this._box(parts, 'steel', N, w, top + 0.1 - low, w, 0, (top + 0.1 + low) / 2, 0);                                    // the nose
     }
   },
 
@@ -2705,6 +2709,7 @@ const Lifts = {
       const wt = 1.3, wide = Math.max(2.4, HL * 0.13), wb = surface ? wide : clamp(wt + ((room - wt) * HL) / (ce.depth + 3), wt, wide), segs = Math.max(2, Math.ceil(HL / 7)), r0 = 0.45;
       const g0 = {}; for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) g0[sx + ',' + sz] = Math.min(0, this._floor(FS, sx * wb, sz * wb));
       const corner = (u, sx, sz) => { const w = wb + (wt - wb) * u, b = g0[sx + ',' + sz]; return [sx * w, b + (HL - b) * u, sz * w]; };
+      if (this._feet) this._feet = [[FS, 0, 0, 2 * wb + 0.7, 2 * wb + 0.7]];      // (a wedge shields all four legs)
       const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
       for (const [sx, sz] of C) this._strut(parts, 'steel', FS, corner(0, sx, sz), corner(1, sx, sz), r0 * 1.5);
       for (let k = 0; k < segs; k++) {
@@ -5183,7 +5188,7 @@ const Lifts = {
     for (let i = 1; i < prof.length - 1; i++) {
       const p = prof[i], s = p.foot != null ? p.foot : p.s; this._feet = p.wedge ? [] : null;
       this.pylon(parts, l, P, i, rotY, FL);
-      if (this._feet) { const feet = this._feet; this._feet = null; this._wedges(parts, feet.length ? feet : [[new THREE.Matrix4().makeTranslation(a.x + P.ux * s, 0, a.z + P.uz * s), 0, 0, 2.2, 2.2]]); }
+      if (this._feet) { const feet = this._feet; this._feet = null; this._wedges(parts, feet.length ? feet : [[new THREE.Matrix4().makeTranslation(a.x + P.ux * s, 0, a.z + P.uz * s), 0, 0, 2.2, 2.2]], this.wedgeH(T, p.y - P.ground(s))); }
     }
     this._loopWheels = [];
     for (const e of [P.bendA ? 1 : 0, P.bendB ? -1 : 0]) if (e) for (const sgn of [1, -1]) this.bendGuide(parts, l, P, a, sgn, e, rotY);

@@ -1504,6 +1504,7 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
       for (const g of [...at().guards]) Avalanche.remove(g); assert.equal(at().guards.length, 0); assert.ok(Math.abs(Game.money - (had - p.cost / 2)) < 1, type);
     }
     // placed by hand: only where you put it
+    Game.free = {};                                              // (the older sample save came with some)
     const top3 = [...at().squares].sort((p, q) => q.y - p.y).slice(0, 3), net = Avalanche.pick(top3, 'net'); assert.equal(net.n, 3); assert.equal(net.cost, 3 * GUARDS.net.cost);
     Game.free = { net: 2 }; assert.equal(Avalanche.pick(top3, 'net').cost, GUARDS.net.cost, 'free pieces first'); assert.ok(Avalanche.build(Avalanche.pick(top3, 'net'), 'net')); assert.equal(Game.free.net, 0);
     assert.equal(at().squares.filter((q) => q.hold).length, 3); assert.equal(Avalanche.pick(top3, 'net').n, 0, 'nothing twice'); { const cash = Game.money; Avalanche.remove(at().guards[0]); assert.equal(Game.money, cash + GUARDS.net.cost / 2); assert.equal(Game.free.net, 2, 'free ones come back'); Game.free = {}; }
@@ -1560,6 +1561,9 @@ test('a wedge before a pylon splits the avalanche, stays with its pylon and is k
     const above = () => Avalanche.slopes().filter((q) => Avalanche.bare([q]).get(l)), hit = () => Avalanche.slopes().flatMap((q) => [...q.most.hits].filter(([on]) => on.e === l && on.s === s)), harm = () => hit().reduce((a, [on, kPa]) => a + Avalanche.broken(on, kPa) * on.cost, 0);
     assert.ok(above().length && Avalanche.bare(above()).get(l).includes(s), 'the pylon is in danger'); const kPa = Avalanche.press(x0, z0), was = harm(); assert.ok(kPa > 50 && Math.abs(kPa - Math.max(...hit().map((h) => h[1]))) < 1); assert.ok(was > 0);
     Game.money = 1e6; const hand = l.customTowers, at = Avalanche.bare(above()).get(l); Net.wedge(l, at); assert.equal(Game.money, 1e6 - at.length * Lifts.wedgePrice(l.T)); assert.equal(above().length, 0, 'none left in danger'); assert.ok(harm() < was * 0.2 && SPLIT < 1); assert.equal(l.customTowers, hand, 'its pylons stay as they are');
+    // a big pylon has a bigger one, at most 7 m high, and beside a drag lift's mast the riders have room
+    const size = (T, h) => { const P = new Parts(); Lifts._wedges(P, [[new THREE.Matrix4().makeTranslation(x0, y0, z0), 0, 0, 2.2, 2.2]], Lifts.wedgeH(T, h)); const b = new THREE.Box3(); for (const g of Object.values(P.by).flat()) { g.computeBoundingBox(); b.union(g.boundingBox); } return [b.max.y - y0, b.max.x - b.min.x]; };
+    const { gondola, tbar } = LIFT_TYPES, low = size(gondola, 14), tall = size(gondola, 50); assert.ok(tall[0] > low[0] + 2 && tall[1] > 1.6 * low[1], `${low} ${tall}`); assert.equal(Lifts.wedgeH(gondola, 90), 7); assert.deepEqual(size(tbar, 18), size(tbar, 12));
     // the wedge goes with its pylon, and comes back out of the save
     const wedged = () => l.profileP.prof.filter((q) => q.wedge).map(Lifts.footAt); assert.deepEqual(wedged(), at); const T = (hand || Lifts.autoTowers(l.T, l.a, Lifts.level(l, 'a'), l.b, Lifts.level(l, 'b'), Lifts.wings(l))).map((t) => ({ ...t })); for (const t of Lifts.wedged(l.wedges, T)) t.wedge = true;
     const own = T.find((t) => t.wedge && Math.abs(t.s - s) < 1), other = Lifts.towersValue(l.T, T); own.s += 9; Net.setTowers(l, T); assert.ok(wedged().some((q) => Math.abs(q - s - 9) < 0.2)); delete own.wedge; assert.ok(Math.abs(other - Lifts.towersValue(l.T, T) - Lifts.wedgePrice(l.T)) < 1);

@@ -2,7 +2,7 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-E9dXY5ojFdZZh4xoAvpS+Tps05yFXxAnxD34jxaqvoY=',
+  'index.html': 'sha256-QmwwZkj1QZBZRMnRk8CfGcJ0VTCUn4axxaPQyLmoJos=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
   'css/style.css': 'sha256-Y9DApnnSNHtg8vbk8GK6Yxqa6jMa8ABEmGcboXmedpA=',
@@ -23,7 +23,7 @@ const FILES = {
   'js/looks.js': 'sha256-6ILQtfRdThu7AyR0vrs2vgX3SslSzzT04bUdjRCq1eM=',
   'js/terrain.js': 'sha256-fGKzYgTw41O7XHDm6Yvq6gdz7D02EjvYcs3IhivdsGI=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-Nvm3aVlmCXZJTjvvWJyZsmxOP9CV4cvzM89D/3aKv2g=',
+  'js/lifts.js': 'sha256-Ot7DRPzEEHxGa8PbbNB0kbe4u4YgJ9jYkBC5Te8MvXY=',
   'js/piste.js': 'sha256-SN5SemUytG+msvNBfBJsaQpDCJK0/GYi+7Tw/5D2/Tk=',
   'js/groom.js': 'sha256-migJqiKkDCxubU+lVC5EFSm6hfMFnf7p2meeHu7T8MY=',
   'js/wind.js': 'sha256-Aa7X8JLQRmq+0QgR1c3ZCpTiSbtA02yFjspA0QOYUYM=',
