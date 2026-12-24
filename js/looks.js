@@ -472,12 +472,14 @@ float surface(inout vec3 c) {
     for (let i = 0; i < N.count; i++) { const x = P.getX(i), z = P.getZ(i), l = Math.hypot(x, z) || 1, n = new THREE.Vector3(N.getX(i) + (x / l) * 0.6, N.getY(i) + 0.35, N.getZ(i) + (z / l) * 0.6).normalize(); N.setXYZ(i, n.x, n.y, n.z); }
     return g;
   },
+  laden: { value: 1 },                                                                          // how much snow the trees carry
   treeMat() {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     m.onBeforeCompile = (sh) => {
-      sh.vertexShader = 'varying vec3 vTP;\nvarying vec2 vTS;\n' + sh.vertexShader.replace('#include <color_vertex>', `vTP = position; vTS = vec2(0.0);
+      sh.uniforms.uLaden = this.laden;
+      sh.vertexShader = 'uniform float uLaden;\nvarying vec3 vTP;\nvarying vec2 vTS;\n' + sh.vertexShader.replace('#include <color_vertex>', `vTP = position; vTS = vec2(0.0);
 #ifdef USE_INSTANCING_COLOR
-  vTS = vec2(color.g * (0.35 + 0.65 * fract(instanceMatrix[3].x * 0.173 + instanceMatrix[3].z * 0.311)), color.b);
+  vTS = vec2(min(1.0, color.g * uLaden * (0.35 + 0.65 * fract(instanceMatrix[3].x * 0.173 + instanceMatrix[3].z * 0.311))), color.b);
   vTP += instanceMatrix[3].xyz * 0.37;
   vColor = mix(instanceColor * color.r, vec3(0.26, 0.19, 0.14), color.b);
 #else

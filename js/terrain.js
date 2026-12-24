@@ -18,6 +18,8 @@ function mulberry32(seed) {
 
 const grit = (i, j) => ((Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1) * 0.05;        // how much lighter or darker rock is at a point of the grid
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
+// How much snow falls in each resort, 1 being usual in the Alps: St. Anton lies where the storms from the north-west run into the mountains (estimates after yearly sums)
+const SNOWFALL = { stanton: 1.4, titlis: 1.2, grandsmontets: 1.2, lagrave: 0.9, jasna: 0.9, lomnica: 0.8 };
 const SQUARE = 80;                              // the ground is drawn in squares of this many cells
 // The 10 m grid is too coarse for dug ground: a bank crossing it at an angle bends at the grid's corners only, and gets teeth.
 // So where digging leaves a shape the grid misses by more than FINE_TOL metres, a cell keeps heights of its own, FINER times
@@ -36,7 +38,7 @@ const INKED = { blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, 
 
 const Terrain = {
   load(map) {
-    this.map = map;
+    this.map = map; this.snowfall = SNOWFALL[map.key] || 1; this.deepSnow.value = clamp01((this.snowfall - 0.8) / 0.6);
     this.nx = map.w; this.nz = map.h; this.cell = map.cell;
     const bin = atob(map.heights), n = this.nx * this.nz;
     const H = new Float32Array(n);
@@ -265,7 +267,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     float hs = clamp(dot(n, normalize(vec3(-0.55, 0.65, -0.52))), 0.0, 1.0);
     float steep = clamp(1.0 - n.y, 0.0, 1.0);
     float grain = (tNoise(vXZ / 2.5) - 0.5) * 0.06 + (tNoise(vXZ / 11.0) - 0.5) * 0.07 + (tNoise(vXZ / 40.0) - 0.5) * 0.05;
-    gl_FragColor.rgb *= 0.80 + 0.24 * hs + ${grain.toFixed(2)} * grain * (0.6 + steep);
+    gl_FragColor.rgb *= 0.87 + 0.24 * hs + ${grain.toFixed(2)} * grain * (0.6 + steep);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.86, 0.92, 1.06), clamp(0.62 - hs, 0.0, 0.6));
   }
   if (uContours > 0.5) {
@@ -280,10 +282,11 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   },
 
   // Where the wind has blown the loose snow away lies old hard snow with some bare ground, and where it dropped it a smooth drift (see Wind.paint). With driftView in strong colours.
+  deepSnow: { value: 0 },                        // how snowy a resort this is, 0 to 1
   drift: { value: null }, driftSize: { value: new THREE.Vector2(1, 1) }, driftView: { value: 0 },
   driftLook(sh) {
-    Object.assign(sh.uniforms, { uDrift: this.drift, uDriftSize: this.driftSize, uDriftView: this.driftView });
-    sh.fragmentShader = 'uniform sampler2D uDrift;\nuniform vec2 uDriftSize;\nuniform float uDriftView;\n' + sh.fragmentShader.replace('  if (uContours > 0.5) {', `  float lies = texture2D(uDrift, vXZ / uDriftSize).r * 3.98;
+    Object.assign(sh.uniforms, { uDrift: this.drift, uDriftSize: this.driftSize, uDriftView: this.driftView, uDeep: this.deepSnow });
+    sh.fragmentShader = 'uniform sampler2D uDrift;\nuniform vec2 uDriftSize;\nuniform float uDriftView;\nuniform float uDeep;\n' + sh.fragmentShader.replace('  if (uContours > 0.5) {', `  float lies = texture2D(uDrift, vXZ / uDriftSize).r * 3.98;
   if (uDriftView > 0.5) {
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.52, 0.33, 0.16), 0.75 * smoothstep(0.92, 0.25, lies));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.26, 0.80), 0.70 * smoothstep(1.10, 2.60, lies));
@@ -292,7 +295,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
     float up = clamp(vWN.y / length(vWN), 0.0, 1.0), white = dot(vColor.rgb, vec3(0.33)), light = min(0.86, dot(gl_FragColor.rgb, vec3(0.33)) / max(0.2, white)), far = smoothstep(1.0, 4.0, fwidth(vXZ.x) + fwidth(vXZ.y));
     float rough = 0.5 * tNoise(p / 31.0) + 0.3 * tNoise(p / 11.0 + 7.0) + 0.2 * mix(tNoise(p / 3.3), 0.5, far), thin = smoothstep(0.85, 0.10, lies + (rough - 0.5) * 0.9) * smoothstep(0.55, 0.8, white);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.76, 0.78, 0.81) * light, 0.75 * thin);                                      // the old hard snow under it
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.44, 0.41, 0.39) * light, 0.8 * thin * smoothstep(0.44, 0.32, rough));       // and here and there the ground
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.44, 0.41, 0.39) * light, 0.8 * (1.0 - 0.8 * uDeep) * thin * smoothstep(0.44, 0.32, rough));       // and here and there the ground
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.94, 0.96, 1.0) * light, 0.9 * smoothstep(1.2, 2.2, lies + (rough - 0.5) * 0.5) * smoothstep(0.45, 0.65, up));
   }
   if (uContours > 0.5) {`);
@@ -313,7 +316,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
   // the colour of ground y high and g steep, its rock a little lighter or darker (noise), into out from o on
   tone(y, g, noise, out, o) {
     const tl = this.map.treeline || 1550, gl = this.map.glacier, e = this.elev(y);
-    const rock = smoothstep(0.72, 1.05, g);
+    const deep = this.deepSnow.value, rock = smoothstep(0.85 + 0.2 * deep, 1.2 + 0.3 * deep, g);      // snow holds up to 40 or 45 degrees, only cliffs stay bare
     const forest = 1 - smoothstep(tl - 250, tl + 100, e);
     // glaciers: flatter ground above the glacier line gets a cold blue-white tint
     const ice = gl ? smoothstep(gl - 80, gl + 120, e) * (1 - smoothstep(0.45, 0.75, g)) : 0;

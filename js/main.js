@@ -3008,6 +3008,7 @@ const App = {
       M.emissive.set(0xffb45e); M.emissiveIntensity = 0.75 * clamp(n * 2 - 1, 0, 1);                                // lights in the windows
       this.scene.fog.far = W.fog + 12000; this.scene.fog.near = Math.min(12000, W.fog * 0.4);
     }
+    Looks.laden.value = Terrain.snowfall * (0.8 + 0.05 * Math.min(20, (w && w.fresh) || 0));      // fresh snow weighs the trees down
     this.sun.intensity *= 1 - 0.55 * n;
     if (Game.morning) this.sun.intensity = 1.15;                                      // the first sun on the snow
     if (W !== WEATHER.sun) this.sun.intensity *= W === WEATHER.cloud ? 0.7 : W === WEATHER.snow ? 0.55 : 0.4;

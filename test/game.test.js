@@ -1223,6 +1223,13 @@ test('automatic pylons are clearly pushed or pulled by the rope, and pass the in
   assert.ok(leaning > 5, 'pylons on a slope lean');
 });
 
+test('more snow falls and stays in a snowy resort, and only cliffs are bare rock', () => {
+  boot(sample().save);
+  const usual = Terrain.snowfall, tone = (deg) => { const c = [0, 0, 0]; Terrain.tone(100, Math.tan((deg * Math.PI) / 180), 0, c, 0); return c[0]; };
+  assert.equal(usual, 1); assert.ok(tone(38) > 0.85 && tone(55) < 0.5, 'snow holds on 38 degrees and not on 55');
+  const real = Math.random; Math.random = () => 0.5; const w = { kind: 'snow', tomorrow: 'snow', dir: 7 };
+  try { const some = Game.newWeather(w).fresh; Terrain.snowfall = 1.4; assert.ok(Math.abs(Game.newWeather(w).fresh - 1.4 * some) <= 1); } finally { Terrain.snowfall = usual; Math.random = real; }
+});
 test('the wind is known on every kind of lift, also on one without a rope', () => {
   boot(sample().save);
   const { Wind, Lifts } = vm.runInThisContext('({ Wind, Lifts })'), n = Net.nodes.find((x) => x.base), y = (p) => Terrain.height(p.x, p.z);

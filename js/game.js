@@ -1957,7 +1957,7 @@ const Game = {
   newWeather(prev = null) {
     const kind = prev && prev.tomorrow ? prev.tomorrow : pickWeather(WEATHER[(prev && prev.kind) || 'sun'].next);
     const W = WEATHER[kind], fellWith = WEATHER[(prev && prev.kind) || kind], rnd = (a, b) => a + Math.random() * (b - a);
-    const fresh = Math.round(rnd(...fellWith.night) * (prev ? 1 : 0.5) + (kind === 'snow' || kind === 'storm' ? rnd(3, 10) : 0));
+    const fresh = Math.round((rnd(...fellWith.night) * (prev ? 1 : 0.5) + (kind === 'snow' || kind === 'storm' ? rnd(3, 10) : 0)) * Terrain.snowfall);
     return { kind, fresh, wind: Math.round(rnd(...W.wind)), phase: Math.random() * 6.28, tomorrow: pickWeather(W.next), dir: Wind.turn(prev) };
   },
   // the free wind above the peaks right now (km/h): it builds towards midday and eases again
