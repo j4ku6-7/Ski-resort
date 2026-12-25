@@ -423,7 +423,12 @@ const App = {
   start(key, save) {
     // a save from a newer version of the game holds lift types this page doesn't know: get the new page, don't open it half-way
     if (save && (save.lifts || []).some((l) => !Object.hasOwn(LIFT_TYPES, LIFT_ALIASES[l.type] || l.type)))
-      return UI.ask('A newer game is needed', 'This resort was saved by a newer version of the game. Reload the page to get it, then open the resort again.', 'Reload', () => location.reload());
+      return UI.ask('A newer game is needed', 'This resort was saved by a newer version of the game. Reload the page to get it, then open the resort again.', 'Reload', async () => {
+        // the installed app gives its own copy first: fetch the new one before reloading (it then reloads the menu by itself)
+        const reg = location.protocol === 'https:' && navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+        if (reg) { await reg.update().catch(() => { /* offline */ }); if (reg.installing || reg.waiting) return; }
+        location.reload();
+      });
     try { this.renderer = new THREE.WebGLRenderer({ antialias: true }); }
     catch { $('#resorts').innerHTML = '<p class="danger">This browser has 3D graphics (WebGL) switched off or blocked, and the game needs them. In Firefox, open <b>about:config</b>, set <b>webgl.disabled</b> to false and load this page again. Or try another browser.</p>'; return; }
     const map = window.SKI_MAPS[key];

@@ -3434,7 +3434,7 @@ const Game = {
         // itself lying along the ropes)
         const car = (p, y, q, th) => {
           putCar(body, p.x, y, p.z, th ? this._qs.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, th)) : q);
-          if (T.model === 'funitel' || T.model === 'cabin3s') putCar(T.model + 'Car', p.x, y, p.z, this.tiltAlong(q, p, this._qt));
+          if (T.big) putCar(T.model + 'Car', p.x, y, p.z, this.tiltAlong(q, p, this._qt));
         };
         for (const side of [0, 1]) each(side === 1, (d) => { const p = (side ? l.downPath : l.upPath).at(d, TMP); car(p, p.y + Lifts.ropeDip(l, side, sOf(p)), side ? l.quatDown : l.quat, swingK ? swingK * Lifts.swingAt(l, side, d, v) : 0); });
         for (const w of W.list) {                        // and those crawling through the stations; the rails there stop their swinging

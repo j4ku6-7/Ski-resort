@@ -136,15 +136,26 @@ const LIFT_TYPES = {
     desc: 'Big panoramic cabins with lots of glass. High capacity on long lines.',
   },
   funitel: {
-    name: 'Funitel', windMax: 110, icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelQuad', 'funitelLattice', 'funitelBox'],
+    name: 'Funitel', windMax: 110, icon: '⧈', kind: 'aerial', model: 'funitel', enclosed: true, big: true, ropes: [-3.1, 3.1], pylons: ['funitelJasna', 'funitel', 'funitelQuad', 'funitelLattice', 'funitelBox'],
     maxSpan: 900, maxTowerH: 80,
     speed: 7, interval: 18, seats: 24, maxLen: 4500,
     baseCost: 900000, perM: 260, towerCost: 60000, opBase: 12000, opPerM: 4, cold: 0,
     gauge: 9, towerGap: 380, towerH: 30, stationH: 13.5, hang: 4.0, maxClear: 120, sag: 0.02, comfort: 5, station: 0x5b2d82, color: 0xffc81e,
     desc: 'Each cabin hangs between its two ropes, its arms reaching out to grip both: very stable in wind, fast, and 24 people per cabin.',
   },
+  // A two-rope (2S) gondola, after the Nebelhornbahn (Leitner, 2021) and the Kreuzeckbahn (Doppelmayr, 2002): each cabin's
+  // carriage rolls on one track rope with the haul rope under it. Stations and grips work as a 3S's.
+  gondola2s: {
+    name: '2S gondola', windMax: 95, icon: '∥', kind: 'aerial', model: 'cabin2s', enclosed: true, big: true, pylons: ['lattice', 'portal'],
+    ropes: [0, 0], ropeY: [0, -1.3], haulRope: 1, saddles: true,
+    maxSpan: 1500, maxTowerH: 100,
+    speed: 7, interval: 27, seats: 15, maxLen: 6000,
+    baseCost: 800000, perM: 230, towerCost: 120000, opBase: 10000, opPerM: 3.5, cold: 0,
+    gauge: 8, towerGap: 600, towerH: 36, stationH: 22, hang: 5.9, maxClear: Infinity, sag: 0.02, comfort: 4, station: 0x5a636e, color: 0xf2c316,
+    desc: 'One track rope per direction carries the cabins and a haul rope pulls them: long spans and steady in wind, 15 people per cabin.',
+  },
   gondola3s: {
-    name: '3S tricable gondola', windMax: 120, icon: '⫴', kind: 'aerial', model: 'cabin3s', enclosed: true, pylons: ['lattice', 'y', 'portal'],
+    name: '3S tricable gondola', windMax: 120, icon: '⫴', kind: 'aerial', model: 'cabin3s', enclosed: true, big: true, pylons: ['lattice', 'y', 'portal'],
     // per track: two track ropes the carriage rolls on, the haul rope centred between them and lower,
     // clamped by the grip. On the pylons the track ropes lie in saddles, the haul rope runs on sheaves.
     ropes: [-1.2, 0, 1.2], ropeY: [0, -1.3, 0], haulRope: 1, saddles: true,
@@ -626,6 +637,7 @@ const Lifts = {
     station: { hood: 'Modern canopy', building: 'Station building', wedge: 'Glass wedge', classic: 'Classic hall',
       dline: 'Doppelmayr D-Line', unig: 'Doppelmayr UNI-G', leitner: 'Leitner / Poma', tatra: 'Tatrapoma (Jasná)' },
     cabin3s: { austria: 'Austrian glacier 3S (Stubai, Kitzbühel)', zermatt: 'Zermatt 3S (Matterhorn glacier)' },
+    cabin2s: { nebelhorn: 'Nebelhorn 2S (Leitner cabins)', kreuzeck: 'Kreuzeckbahn 2S (round cabins)' },
     tram: { classic: 'Classic tramway', austria: 'Large Austrian tramway', zermatt: 'Klein Matterhorn tramway' },
   },
   stylesOf(T) {
@@ -633,23 +645,24 @@ const Lifts = {
     if (T.kind === 'belt') return S.carpet;
     if (T.model === 'poma' || T.model === 'tbar' || T.model === 'tram') return S[T.model];
     if (T.kind !== 'aerial' || T.station3d === 'fixed') return {};
+    if (T.model === 'cabin2s') return { ...S.cabin2s, ...S.station };
     return T.model === 'cabin3s' ? { ...S.station, ...S.cabin3s } : S.station;
   },
   stationStyle(l) {
     const T = l.T, of = this.stylesOf(T);
     if (Object.hasOwn(of, l.opt.station || '')) return l.opt.station;
     if (T.kind !== 'aerial') return Object.keys(of)[0] || 'classic';
-    return T.station3d === 'fixed' ? 'classic' : T.model === 'funitel' ? 'building' : T.enclosed ? 'hood' : 'classic';
+    return T.station3d === 'fixed' ? 'classic' : T.model === 'funitel' ? 'building' : T.model === 'cabin2s' ? 'nebelhorn' : T.enclosed ? 'hood' : 'classic';
   },
   setStyle(l, style) {
     for (const x of Net.lineOf(l)) { x.opt.station = style; Net.rebuildLift(x); }   // one look for the whole line
   },
   // the station cover that goes with a style, and the carrier model
-  coverOf(l) { const s = this.stationStyle(l); return { austria: 'building', zermatt: 'solar' }[s] || s; },
+  coverOf(l) { const s = this.stationStyle(l); return { austria: 'building', zermatt: 'solar', nebelhorn: 'classic', kreuzeck: 'classic' }[s] || s; },
   carModel(l) {
     const m = l.T.model;
     if (l.T.rotates) return 'tramR';                  // its hanger; the round cabin ('tramRCabin') turns under it
-    return m === 'cabin3s' || m === 'tram' ? m + ({ austria: 'A', zermatt: 'Z' }[this.stationStyle(l)] || '')
+    return m === 'cabin3s' || m === 'cabin2s' || m === 'tram' ? m + ({ austria: 'A', zermatt: 'Z', kreuzeck: 'K' }[this.stationStyle(l)] || '')
       : m === 'tbar' && ['lattice', 'beam', 'diesel'].includes(this.stationStyle(l)) ? 'tbarO' : m;
   },
   // platters that stay on the rope all the way round, instead of coming out of a magazine
@@ -1837,7 +1850,38 @@ const Lifts = {
       shell(w, h, d, roof - 0.08);
       for (const z of [-0.9, 0, 0.9]) box(0.12, 0.12, 0.12, 0, roof - h - 0.24, z, DARK);    // the little feet under the floor
     }
-    else if (model === 'cabin3s') {
+    else if (model === 'cabin2s' || model === 'cabin2sK') {
+      // hangs plumb from its carriage's pivot (cabin2sCar), one hanger curving out round the haul rope to the roof
+      const top = -3.22, h = 2.4;
+      const hang = new THREE.CatmullRomCurve3([[-0.4, 0], [-0.62, -0.28], [-0.72, -1.9], [-0.55, -2.65], [-0.2, -2.9], [0, -3.02], [0, top]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+      part(new THREE.TubeGeometry(hang, 24, 0.075, 7, false), GALV, 0, 0, 0);
+      box(0.5, 0.12, 0.9, 0, top + 0.05, 0, DARK);                                     // the roof mount
+      const tube = (pts, r, c, closed = false) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(...q)), closed), pts.length * 5, r, 6, closed), c, 0, 0, 0);
+      if (model === 'cabin2s') {
+        // after the Nebelhornbahn: dark glass all round, black below, and a frame in the lift's colour round each end that bulges out half way up
+        const w = 2.2, d = 2.7, bot = top - h, y = (f) => bot + f * h, x = w / 2;
+        body({ w, h, d, top, r: 0.16, lo: 0.3, hi: 0.9, sides: [], ends: [0], door: 0.6, low: 0x1c1e22, post: 0x1c1e22, roofC: 0x3a4048, belt: 0x0c0d0f, waist: 0.32, foot: 0.92, head: 0.92 });
+        for (const z of [-d / 2, d / 2]) {
+          tube([[-x + 0.25, y(0.98), z], [x - 0.25, y(0.98), z], [x, y(0.86), z], [x + 0.07, y(0.5), z], [x, y(0.14), z], [x - 0.25, y(0.02), z], [-x + 0.25, y(0.02), z], [-x, y(0.14), z], [-x - 0.07, y(0.5), z], [-x, y(0.86), z]], 0.075, PAINT, true);
+          box(1.5, 0.09, 0.05, 0, y(0.33), z + Math.sign(z) * 0.03, 0x0c0d0f);          // the grab rail
+        }
+      } else {
+        // after the Kreuzeckbahn: a silver egg with big windows between slim posts
+        const SILVER = 0xc9ced4, yc = top - h / 2, wide = 0.95, long = 1.08;
+        const band = (pts, c) => part(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 32).scale(wide, 1, long), c, 0, yc, 0);
+        const glass = [[1.27, -0.35], [1.27, 0.05], [1.19, 0.5], [1.04, 0.8]];
+        band([[0.01, -1.2], [0.75, -1.18], [1.05, -1.05], [1.21, -0.72], [1.27, -0.35]], SILVER);
+        band(glass, GLASS);
+        band([[1.04, 0.8], [0.8, 1.05], [0.45, 1.17], [0.01, 1.2]], SILVER);
+        for (let k = 0; k < 8; k++) {
+          const a = ((k + 0.5) / 8) * 2 * Math.PI;
+          tube(glass.map(([r, y]) => [(r + 0.01) * Math.sin(a) * wide, yc + y, (r + 0.01) * Math.cos(a) * long]), 0.04, SILVER);
+        }
+        for (const [r, y, t, c] of [[1.27, -0.35, 0.035, METAL], [1.04, 0.8, 0.03, METAL], [1.17, -0.8, 0.035, 0x1d4e9e], [0.8, -1.17, 0.045, DARK]])
+          part(new THREE.TorusGeometry(r, t, 6, 32).rotateX(Math.PI / 2).scale(wide, 1, long), c, 0, yc + y, 0);
+        for (const s of [-1, 1]) box(0.05, 0.11, 0.9, s * (1.27 * wide + 0.02), yc - 0.45, 0, 0x15171b);   // the door handles
+      }
+    } else if (model === 'cabin3s') {
       // hangs plumb from its carriage (cabin3sCar), the hanger on the outer side (-x) so it passes outside
       // the pylon's saddles and crossarm
       arm3s(-3.18);
@@ -2045,7 +2089,7 @@ const Lifts = {
       box(tx * 1.2, 0.04, 0.05, 0, hy * 0.45, 0, CAR);                                          // its tie
       const sh = new THREE.CylinderGeometry(0.07, 0.07, 0.05, 10); sh.rotateZ(Math.PI / 2); part(sh, DARK, 0, hy - 0.07, 0);   // the sheave
       box(0.16, 0.06, 0.2, 0, hy - 0.15, 0, CAR);
-    } else if (model === 'tramGroupCar') {
+    } else if (model === 'tramGroupCar' || model === 'cabin2sCar') {
       // a group tramway's carriage (2S): four rollers in a row on the one track rope (y = 0), side plates
       // either side of it under a top beam, and at each end a clamp reaching down on the outer side (-x)
       // to the haul rope below. The hanger's pivot sits beside the rope at rope height, on the axis the
@@ -2134,7 +2178,7 @@ const Lifts = {
     this.initAssets();
     const mat = Looks.tinted();                         // the lift's colour goes on the white parts only: steel, rubber and glass keep theirs
     const meshes = {};
-    for (const m of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramR', 'tramRCabin', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
+    for (const m of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'cabin2s', 'cabin2sK', 'cabin2sCar', 'tramA', 'tramZ', 'tramR', 'tramRCabin', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
       const make = (geo) => {
         const im = new THREE.InstancedMesh(geo, mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
         im.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -4050,14 +4094,14 @@ const Lifts = {
 
   // How far a carrier reaches ahead of its grip along the line (metres, as drawn): it hangs level, so on a
   // steep line its leading end is that much nearer to whatever it is coming up to.
-  carrierLead(T) { return { cabin3s: 4.7, funitel: 4.2, tram: 9.7, tramGroup: 3.7, tramL: 5 }[T.model] || 2.2; },
+  carrierLead(T) { return { cabin3s: 4.7, cabin2s: 3.7, funitel: 4.2, tram: 9.7, tramGroup: 3.7, tramL: 5 }[T.model] || 2.2; },
 
   // Half width and depth below the rope of a lift's carriers (metres, as drawn), for clearances.
   carrierExtent(T) {
     const m = T.model || '';
     if (T.kind === 'surface') return { hw: m === 'poma' ? 1.7 : 3.2, depth: 0 };   // riders on the snow, as drawn
     const w = m.startsWith('chair') ? parseInt(m.slice(5), 10) * 0.62 + 0.2
-      : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, tram: 4.2, tramGroup: 2.3, tramL: 2.3 }[m] || 1.2;
+      : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, cabin2s: 2.45, tram: 4.2, tramGroup: 2.3, tramL: 2.3 }[m] || 1.2;
     return { hw: (w / 2) * carScale(m), depth: this.hangOf(T) };
   },
   // Detachable carriers spend the night in the bottom station, are launched one by one in the morning
@@ -4075,10 +4119,10 @@ const Lifts = {
     this._carBox = this._carBox || {};
     if (this._carBox[model]) return this._carBox[model];
     const b = new THREE.Box3();
-    for (const g of [this.carrierGeometry(model), ...(model === 'chair6' || model === 'chair8' ? [this.bubbleGeometry(parseInt(model.slice(5), 10))] : ['funitel', 'cabin3s'].includes(model) ? [this.carrierGeometry(model + 'Car')] : [])]) { g.computeBoundingBox(); b.union(g.boundingBox); g.dispose(); }
+    for (const g of [this.carrierGeometry(model), ...(model === 'chair6' || model === 'chair8' ? [this.bubbleGeometry(parseInt(model.slice(5), 10))] : ['funitel', 'cabin3s', 'cabin2s'].includes(model) ? [this.carrierGeometry(model + 'Car')] : [])]) { g.computeBoundingBox(); b.union(g.boundingBox); g.dispose(); }
     return (this._carBox[model] = { hw: Math.max(-b.min.x, b.max.x), hd: Math.max(-b.min.z, b.max.z), y0: b.min.y, y1: b.max.y });
   },
-  hallL(T) { return T.model === 'cabin3s' || T.model === 'funitel' ? 62 : T.enclosed ? 50 : 42; },     // a terminal's length
+  hallL(T) { return T.big ? 62 : T.enclosed ? 50 : 42; },     // a terminal's length
   // how far behind the end of the line the carriers' half circle has its centre: the widest one still clears the back wall
   turnAt(T) { const b = this.carBox(T.model); return this.hallL(T) - 9 - Math.hypot(T.gauge + b.hw, b.hd); },
 
@@ -4458,7 +4502,7 @@ const Lifts = {
       return;
     }
     // detachable / gondola terminal: concrete plinth, columns, glass walls, gabled roof, bullwheel inside
-    const big = T.model === 'cabin3s' || T.model === 'funitel';
+    const big = T.big;
     const W = (g + ext) * 2 + 12, L = this.hallL(T), zc = o * (L / 2 - 8), c = this.turnAt(T);
     const style = this.coverOf(l);
     if (T.saddles) this._mouthPier(parts, F, T, o, this._dy);
@@ -5346,7 +5390,7 @@ const Lifts = {
   },
 
   _hall(parts, F, T, W, L, zc, endWall = 0, gap = null) {
-    const H = this.stationH(T), big = T.model === 'cabin3s' || T.model === 'funitel';
+    const H = this.stationH(T), big = T.big;
     const floor = 1.2, eave = H + 5 + (T.saddles && endWall && this._dy ? clamp(this._dy(-11), 0, 8) : 0), pitch = big ? 0.22 : 0.3, half = W / 2 + 1.5;
     const oh = endWall || 1, wc = zc * oh;
     this._floorSlab(parts, 'concrete', F, T, oh, -W / 2 - 1, W / 2 + 1, -1, floor, wc - L / 2 - 1, wc + L / 2 + 1);
@@ -5373,7 +5417,7 @@ const Lifts = {
     else if (T.single) { back = 7; ahead = 27; hw = 25; }
     else if (T.kind === 'tram') { back = 7 + Math.max(0, this.tramDock(T) - 11); ahead = 44; hw = g + 14; }
     else if (T.station3d === 'fixed') { back = 10; ahead = 9; hw = g + 12; }
-    else { const L = T.model === 'cabin3s' || T.model === 'funitel' ? 62 : T.enclosed ? 50 : 42; back = 9; ahead = L - 8 + (bottom ? 13 : 0); hw = (g + ext) + 7; }
+    else { const L = this.hallL(T); back = 9; ahead = L - 8 + (bottom ? 13 : 0); hw = (g + ext) + 7; }
     const mid = o * (ahead - back) / 2;                       // centre offset along the line
     return { cx: at.x + ux * mid, cz: at.z + uz * mid, ux, uz, hl: (ahead + back) / 2, hw };
   },
@@ -5433,7 +5477,7 @@ const Lifts = {
   junctionReach(T) {
     const g = T.gauge;
     if (T.kind === 'tram') return { out: Math.round(this.tramInner(T) + 2 * this.tramHalf(T) + 4), past: 16, hw: g + 14 };
-    const ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), big = T.model === 'cabin3s' || T.model === 'funitel';
+    const ext = Math.max(0, ...(T.ropes || [0]).map(Math.abs)), big = T.big;
     return { out: big ? 34 : 28, past: 10 + g + 5, hw: g + ext + 7 };
   },
   // footprint of one wing: `lower` = the wing of the section that ends here

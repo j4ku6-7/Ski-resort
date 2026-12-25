@@ -350,13 +350,19 @@ test('hangers and cabins pass every pylon without touching it', () => {
   const n = Net.nodes.find((x) => x.base), ray = new THREE.Ray(), hits = new Set();
   // side: half the carrier's width; tube and top: how far below the rope the hanger's outer part ends and the carrier begins
   const cars = { chair1: [0.45, 1.4, 2.6], chair2: [0.8, 1.4, 2.6], chair3: [1.05, 1.4, 2.6], chair4: [1.3, 1.4, 2.6], chair6: [1.95, 1.4, 2.3], chair8: [2.55, 1.4, 2.3], cabin6: [0.85, 0.8, 1.75], gondola: [0.95, 0.85, 1.85], gondola10: [1.1, 1, 2.15] };
-  for (const [type, [side, tube, top]] of Object.entries({ chair1: cars.chair1, chair2: cars.chair2, chair3: cars.chair3, chair4f: cars.chair4, chair4: cars.chair4, chair6: cars.chair6, chair8: cars.chair8, gondola6: cars.cabin6, gondola: cars.gondola, gondola10: cars.gondola10 })) {
+  // where to look for steel: [what, metres out from the rope (towards the outer side), metres under it]
+  const mono = ([side, tube, top]) => [['hanger', 0.76, 1.1], ['hanger', 0.9, tube * 2.5], ['hanger', 1.04, tube * 2.5],
+    ['carrier', -side * 2.5, top * 2.5], ['carrier', 0, top * 2.5], ['carrier', side * 2.5, top * 2.5]];
+  // a 2S: the hanger out beside the track rope, its carriage's clamps down to the haul rope, and the cabin
+  const twin = [['hanger', 1.0, 0.1], ['hanger', 1.55, 0.7], ['hanger', 1.75, 2.5], ['hanger', 1.8, 4.75], ['hanger', 1.4, 6.6], ['clamp', 0.5, 0.2], ['clamp', 0.5, 0.75], ['clamp', 0.5, 1.2],
+    ...[8.2, 11, 14].flatMap((down) => [-3.1, 0, 3.1].map((out) => ['carrier', out, down]))];
+  for (const [type, probes] of Object.entries({ chair1: mono(cars.chair1), chair2: mono(cars.chair2), chair3: mono(cars.chair3), chair4f: mono(cars.chair4), chair4: mono(cars.chair4), chair6: mono(cars.chair6), chair8: mono(cars.chair8), gondola6: mono(cars.cabin6), gondola: mono(cars.gondola), gondola10: mono(cars.gondola10), gondola2s: twin })) {
     let plan = null;
     for (let a = 0; a < 6.28; a += 0.2) {
-      const x = n.x + Math.cos(a) * 1100, z = n.z + Math.sin(a) * 1100;
+      const D = type === 'gondola2s' ? 1900 : 1100, x = n.x + Math.cos(a) * D, z = n.z + Math.sin(a) * D;     // (a 2S spans a short line without a pylon)
       if (!Terrain.inside(x, z)) continue;
       const p = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x, z });
-      if (p.ok && (!plan || p.vert > plan.vert)) plan = p;
+      if (p.ok && p.towers && (!plan || p.vert > plan.vert)) plan = p;
     }
     assert.ok(plan, `no line for a ${type}`);
     const l = Net.buildLift(plan);
@@ -376,9 +382,7 @@ test('hangers and cabins pass every pylon without touching it', () => {
         }
       }
       assert.ok(tris.length > 100, `${type}/${style}: no pylon found`);
-      for (const sgn of [-1, 1]) for (const [what, out, down] of [
-        ['hanger', 0.76, 1.1], ['hanger', 0.9, tube * 2.5], ['hanger', 1.04, tube * 2.5],
-        ['carrier', -side * 2.5, top * 2.5], ['carrier', 0, top * 2.5], ['carrier', side * 2.5, top * 2.5]])
+      for (const sgn of [-1, 1]) for (const [what, out, down] of probes)
         for (let s = t.s0 - 2; s < t.s1 + 2; s += 2) {
           const p = at(t, s, sgn * (l.T.gauge + out), down), q = at(t, s + 2, sgn * (l.T.gauge + out), down), len = p.distanceTo(q), hit = new THREE.Vector3();
           ray.set(p, q.sub(p).normalize());
@@ -463,9 +467,9 @@ test('carriers slow down and go round inside the stations, keep apart and never 
     }
     return null;
   };
-  for (const type of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s', 'mid-station']) {
+  for (const type of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola2s', 'gondola3s', 'mid-station']) {
     for (const l of [...Net.lifts]) Net.remove(l);
-    const mid = type === 'mid-station', T = LIFT_TYPES[mid ? 'chair4' : type], lifts = [line(mid ? 'chair4' : type, base, type === 'gondola3s' ? 1300 : 700, 0, 6.2)];
+    const mid = type === 'mid-station', T = LIFT_TYPES[mid ? 'chair4' : type], lifts = [line(mid ? 'chair4' : type, base, type === 'gondola3s' || type === 'gondola2s' ? 1300 : 700, 0, 6.2)];
     if (mid) lifts.push(line('chair4', lifts[0].b, 600, Math.atan2(lifts[0].dir.uz, lifts[0].dir.ux) + 0.3, 1.2));
     assert.ok(lifts.every(Boolean), type + ': no line found');
     if (mid) assert.equal(Lifts.partnerAbove(lifts[0]), lifts[1], 'the two sections share a mid-station');
@@ -525,12 +529,12 @@ test('the tyres in a station turn just as fast as the carriers under them move',
     assert.ok(seen > 20);
   }
 });
-test("in the stations the rope drops away from the open grips: to a lower bullwheel, a funitel's into the floor, a 3S's sideways", () => {
+test("in the stations the rope drops away from the open grips: to a lower bullwheel, a funitel's into the floor, a 3S's and 2S's sideways", () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   const { Lifts } = vm.runInThisContext('({ Lifts })');
-  for (const type of ['chair4', 'chair6', 'chair8', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s']) {
+  for (const type of ['chair4', 'chair6', 'chair8', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola2s', 'gondola3s']) {
     boot(save); Game.money = 1e9;
-    const n = Net.nodes.find((x) => x.base), D = type === 'gondola3s' ? 1300 : 800;
+    const n = Net.nodes.find((x) => x.base), D = type === 'gondola3s' || type === 'gondola2s' ? 1300 : 800;
     let l = null;
     for (let a = 0; a < 6.28 && !l; a += 0.1) {
       const to = { x: n.x + Math.cos(a) * D, z: n.z + Math.sin(a) * D }, plan = Terrain.inside(to.x, to.z) && Net.liftPlan(type, { x: n.x, z: n.z, node: n }, to);
@@ -574,7 +578,7 @@ const midOnSlope = (types) => {
   }
   assert.ok(high > 10, `one of them was on a slope: ${high}`);
 };
-test('a mid-station on a slope keeps chairs and gondolas out of the snow', () => midOnSlope(['gondola', 'chair6', 'gondola3s']));
+test('a mid-station on a slope keeps chairs and gondolas out of the snow', () => midOnSlope(['gondola', 'chair6', 'gondola2s', 'gondola3s']));
 test('a mid-station on a slope keeps funitel and tramway cabins out of the snow', () => midOnSlope(['funitel', 'tram', 'tramRound', 'tramGroup']));
 
 test('pylons from older saves are fitted to the hall of a mid-station', () => {
@@ -682,7 +686,7 @@ test('wheels per sheave: a surface lift gets as many as the player sets, and its
 
 test('every type of every lift can be built, chosen for a whole line, saved and loaded', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
-  for (const [type, D] of [['tbar', 400], ['poma', 400], ['poma2', 400], ['chair4', 600], ['funitel', 1300], ['gondola3s', 1300], ['tram', 1300]]) {
+  for (const [type, D] of [['tbar', 400], ['poma', 400], ['poma2', 400], ['chair4', 600], ['funitel', 1300], ['gondola2s', 1300], ['gondola3s', 1300], ['tram', 1300]]) {
     boot(copy(save));
     Game.money = 1e9; Game.time = 10 * 3600;
     const n = Net.nodes.find((x) => x.base);
@@ -1518,7 +1522,7 @@ const clampLen = (T) => Math.min(T.maxLen, 1300);
 test('automatic pylons are clearly pushed or pulled by the rope, and pass the inspection', () => {
   boot(sample().save);
   const n = Net.nodes.find((x) => x.base); let leaning = 0;
-  for (const type of ['chair4', 'gondola', 'funitel', 'gondola3s', 'tram']) {
+  for (const type of ['chair4', 'gondola', 'funitel', 'gondola2s', 'gondola3s', 'tram']) {
     const T = TYPES[type], len = clampLen(T); let lines = 0;
     for (let a = 0; a < 6.28 && lines < 4; a += 0.35) {
       const to = { x: n.x + Math.cos(a) * len, z: n.z + Math.sin(a) * len };
