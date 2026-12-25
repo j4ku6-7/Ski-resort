@@ -1020,7 +1020,9 @@ const Net = {
   },
 
   // ---------- middle drop-offs (halfway exits) of drag lifts ----------
+  exitOf(l) { return this.whole(l).map((x) => x.exit).find(Boolean) || null; },
   // One at the place of its track nearest to (x, z), on that side of it. A piste or station close by is joined with a short path.
+  // except: the drop-off being moved there; only the trees cost then.
   exitPlan(l, x, z, except = null) {
     const E = Lifts.EXIT, T = l.T, near = 45, out = { ok: false, x, z, cost: 0 }; let q = null, best = Infinity, s = 0, side = 1;
     for (const y of this.whole(l)) {
@@ -1035,11 +1037,11 @@ const Net = {
     const n = this.nearestNode(p.x, p.z, near, except), r = this.nearestRunPoint(p.x, p.z, near, null, true), far = (o) => (o ? Math.hypot(o.x - p.x, o.z - p.z) : Infinity);
     if (far(n) < 5) out.node = n;                      // (an earlier exit's place, where pistes still start)
     out.home = far(r) < far(n) ? { x: r.x, z: r.z, junction: r } : n && { x: n.x, z: n.z, node: n };
-    out.cost = l.planned ? 0 : E.cost + Terrain.treesNear([p], 10).length * TREE_COST;
+    out.cost = l.planned ? 0 : (except ? 0 : E.cost) + Terrain.treesNear([p], 10).length * TREE_COST;
     if (!Terrain.inside(p.x, p.z)) return { ...out, msg: 'Outside the map' };
     if (this.within([...this.footprints(), ...Snow.sites()], p.x, p.z, 6)) return { ...out, msg: 'Something stands in the way there' };
     if (rise > E.rise || rise < -E.fall) return { ...out, msg: `The ground ${rise > 0 ? 'rises' : 'falls'} too steeply beside the track here (${Math.round(100 * Math.abs(rise))}%), so riders couldn't ski off. Try the other side or another place` };
-    if (out.cost > Game.money) return { ...out, msg: `Not enough money (${money(out.cost)})` };
+    if (out.cost && out.cost > Game.money) return { ...out, msg: `Not enough money (${money(out.cost)})` };       // (a free move works in debt too)
     return { ...out, ok: true };
   },
   // the drag lift without one whose track runs nearest to p
@@ -1056,6 +1058,21 @@ const Net = {
     if (!plan.ok) return plan;
     if (!l.planned) { Terrain.clearTrees([plan], 10); l.cost += Lifts.EXIT.cost; Game.spend(plan.cost); }
     this.joinExit(l, plan.node || this.addNode(plan.x, plan.z), plan.home); this.version++;
+    return plan;
+  },
+  // By hand: the drop-off gets the path the preview showed. Pistes that start at its old place stay there, walked to if near.
+  moveExit(plan) {
+    if (!plan.ok) return plan;
+    const from = this.whole(plan.l).find((x) => x.exit), n = from.exit;
+    if (!from.planned) { Terrain.clearTrees([plan], 10); Game.spend(plan.cost); from.cost -= Lifts.EXIT.cost; plan.l.cost += Lifts.EXIT.cost; }
+    this.setExit(from, null); this.rebuildLift(from);
+    let m = plan.node || (Math.hypot(n.x - plan.x, n.z - plan.z) < 5 ? n : null);
+    if (!m && n.runs.length) m = this.addNode(plan.x, plan.z);
+    else if (!m) { m = n; this.moveNode(n, plan.x, plan.z); }
+    this.joinExit(plan.l, m, plan.node ? null : plan.home);
+    if (m !== n && n.runs.length && Math.hypot(m.x - n.x, m.z - n.z) <= WALK) this.linkNodes(m, n);
+    this.pruneNodes(); this.version++;
+    if (!this.nodes.includes(n)) for (const s of Game.skiers) if (s.node === n) s.node = m;      // (who stood there)
     return plan;
   },
   removeExit(l) {

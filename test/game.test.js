@@ -1161,6 +1161,14 @@ test('a drag lift with a halfway exit has two ends: riders let go where the pist
   high.diff = 0; assert.equal(ride(60, { done: 5 }), 1, 'the shorter way home');
   Net.setExit(l, null); high.diff = 2; Net.version++; assert.ok(!Game.liftUseful(l, 0), 'which they would not without it');
   Net.setExit(l, E); high.diff = 0; Net.version++;
+  // moved by hand: only trees to pay; the piste that started there stays, and moving back finds it again
+  const to = [150, 250, 640, 750].flatMap((s) => [-20, 20].map((o) => beside(s, o))).map((p) => Net.exitPlan(l, p.x, p.z, E)).find((p) => p.ok && Math.abs(p.s - plan.s) > 100);
+  assert.ok(to && to.cost < Lifts.EXIT.cost && Net.exitOf(l) === E, to && to.msg);
+  let cash = Game.money; const worth = l.cost; Net.moveExit(to);
+  const M = l.exit; assert.ok(M !== E && Math.abs(Lifts.exitAt(l).s - to.s) < 0.1 && cash - Game.money === to.cost && l.cost === worth && !E.lifts.length && Net.nodes.includes(E) && E.runs.includes(low));
+  Game.skiers = [{ state: 'atNode', node: M }]; Game.money = -5; cash = Game.money; const back = Net.moveExit(Net.exitPlan(l, E.x, E.z, M));
+  assert.ok(back.ok && l.exit === E && !Net.nodes.includes(M) && cash - Game.money === back.cost && Game.skiers[0].node === E, back.msg || 'back where it was, with who stood there');
+  Game.skiers = []; Game.money = 1e9;
   // saved and loaded
   const saved = copy(Game.serialize()); assert.ok(Save.fits(saved, window.SKI_MAPS.ankogel)); boot(saved);
   const k = Net.lifts[0], F = k.exit;
@@ -1179,7 +1187,15 @@ test('a drag lift with a halfway exit has two ends: riders let go where the pist
     Net.addExit(e);
     assert.ok(e.ok && e.side === side && Math.sign(Lifts.exitAt(q).off) === side, e.msg);
     q.vis.traverse((o) => o.isMesh && assert.ok(o.geometry.attributes.position.array.every(Number.isFinite)));
-    const E2 = q.exit; Net.remove(q); assert.ok(!Net.nodes.includes(E2), 'gone with its lift');
+    if (type === 'tbar') {
+      // moved a little way, beside a piste: the path goes where the preview showed, not back the way the old one did
+      const at = (s, o) => ({ x: q.a.x + q.dir.ux * s + q.dir.px * o, z: q.a.z + q.dir.uz * s + q.dir.pz * o });
+      const H = Net.addNode(q.exit.x + q.dir.px * side * 30, q.exit.z + q.dir.pz * side * 30); Net.linkNodes(q.exit, H); Net.linkNodes(H, m); const near = [80, -80, 100, -100].map((d) => e.s + d).filter((s) => s > 60 && s < q.profileP.hl - 60);
+      let go; for (const s of near) { const r = Net.runPlan([P(q.b), at(s, side * 50), P(m)], true); if (!r.ok) continue; const built = Net.buildRun(r, true), p = Net.exitPlan(q, at(s, side * 20).x, at(s, side * 20).z, q.exit); if (p.ok && p.home && p.home.junction) { go = p; break; } Net.remove(built); }
+      assert.ok(go, 'a place beside a piste'); Net.moveExit(go);
+      assert.ok(Math.abs(Lifts.exitAt(q).s - go.s) < 0.1 && go.home.node && go.home.node.runs.length && q.exit.links.includes(go.home.node), `${q.exit.links.length} paths, none to the piste the preview showed`);
+    }
+    const E2 = q.exit; Net.remove(q); assert.ok(!Net.nodes.includes(E2) || E2.links.length > 1, 'gone with its lift');
   }
 });
 

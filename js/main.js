@@ -783,7 +783,7 @@ const App = {
     if (t !== 'lift' && this.liftLine) this.liftLine.visible = false;   // the station tool draws its own preview
     this.clearRun();
     this.tool = t;
-    this.trackPick = null;
+    this.trackPick = null; this.exitMove = false;
     this.draft = t === 'lift' ? { a: null } : t === 'run' ? this.newDraft() : draft;
     if (t !== 'select') { this.closeRunPanel(); this.closeLiftPanel(); this.closeFoodPanel(); }     // (they'd lie over the tool's own panel)
     $('#lift-types').hidden = t !== 'lift';
@@ -882,7 +882,7 @@ const App = {
     if (this.tool === 'station' && this.stationLift) {
       const l = this.stationLift, exit = l.T.kind === 'surface';
       const on = hit && (exit ? Net.whole(l) : [l]).map((x) => ({ ...Lifts.exitAt(x, hit), hl: x.profileP.hl })).find((q) => Math.abs(q.off) < 70 && q.s > 0 && q.s < q.hl);
-      const p = this.stationPlan = on ? (exit ? Net.exitPlan(l, hit.x, hit.z) : Net.midStationPlan(l, on.s)) : null;
+      const p = this.stationPlan = on ? (exit ? Net.exitPlan(l, hit.x, hit.z, this.exitMove ? Net.exitOf(l) : null) : Net.midStationPlan(l, on.s)) : null;
       if (p) {
         const { x, z } = p.x != null ? p : hit;
         this.snapRing.visible = true; this.snapRing.position.set(x, Terrain.height(x, z) + 3, z);
@@ -977,7 +977,7 @@ const App = {
     else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, sp = this.stationPlan, to = sp && sp.ok && sp.home && Net.joinedTo(sp.home);
       hint = !sp ? (l.T.kind === 'surface' ? `${this.touch ? 'Tap the snow' : 'Point'} beside ${l.name}'s track, on the side where riders should let go halfway` : `${this.touch ? 'Tap' : 'Point at'} ${l.name}'s line to place an intermediate station`) :
-        sp.ok && l.T.kind === 'surface' ? `Click to put a middle drop-off here, ${fmt(sp.up)} m up, on the ${sp.side > 0 ? 'right' : 'left'} · <b>${money(sp.cost)}</b> · ${to ? `a short path joins it to ${to}` : 'then start a piste there'} · Esc to cancel` :
+        sp.ok && l.T.kind === 'surface' ? `Click to ${this.exitMove ? 'move the' : 'put a middle'} drop-off here, ${fmt(sp.up)} m up, on the ${sp.side > 0 ? 'right' : 'left'} · <b>${money(sp.cost)}</b> · ${to ? `a short path joins it to ${to}` : 'then start a piste there'} · Esc to cancel` :
         sp.ok ? `Click to build a station here, ${Math.round(sp.s)} m up the line · <b>${money(sp.cost)}</b>${sp.raise > 4 ? ` · on this slope it stands ${Math.round(sp.raise)} m high; level the ground first (Terraform) for a lower one` : ''} · Esc to cancel` : `<span class="neg">${sp.msg}</span>`;
     }
     else if (t === 'station') hint = `<b>Middle drop-off</b>: ${this.touch ? 'tap the snow' : 'point'} beside the track of a T-bar or Poma, on the side where riders should let go`;
@@ -1046,7 +1046,7 @@ const App = {
     }
     if (this.touch) hint = fingerWords(hint) + (t === 'run' || t === 'cut' || (t === 'flatten' && this.draws()) ? '<br><span class="dim">Two fingers move the map.</span>' : '');
     $('#do-it').hidden = !this.aimOk();
-    if (this.aim) $('#do-it').textContent = t === 'path' ? 'Join here' : t === 'flatten' ? 'Grade it' : t === 'lift' && this.planMode ? 'Save the plan' : 'Build it here';
+    if (this.aim) $('#do-it').textContent = t === 'path' ? 'Join here' : t === 'flatten' ? 'Grade it' : t === 'lift' && this.planMode ? 'Save the plan' : t === 'station' && this.exitMove ? 'Move it here' : 'Build it here';
     if (t !== 'run' && t !== 'flatten' && t !== 'snow') this.showGround(null);
     if (this.planMode && (t === 'lift' || t === 'run') || t === 'snow' && this.onPaper()) hint = '<b class="plan-tag">📐 PLANNING</b> nothing is paid until you build it from the Plans panel · ' + hint;
     $('#hint').innerHTML = hint + (at ? ' ' + at : '');
@@ -1117,10 +1117,10 @@ const App = {
     } else if (t === 'station' && this.stationLift) {
       const l = this.stationLift, p = this.stationPlan, exit = l.T.kind === 'surface';
       if (!p) return;
-      const r = exit ? Net.addExit(p) : Net.addMidStation(l, p.s);
+      const moved = this.exitMove, r = moved ? Net.moveExit(p) : exit ? Net.addExit(p) : Net.addMidStation(l, p.s);
       if (!r.ok) return UI.toast(r.msg);
       const paid = r.cost ? ` for ${money(r.cost)}` : '';
-      UI.toast(exit ? `${l.name} has a middle drop-off${paid}. ${r.home ? 'Riders let go there if they like the pistes from it better, or when nothing further up is open for them.' : 'Start a piste there, or join it with a footpath: until then nobody gets off.'}`
+      UI.toast(moved ? `Moved the drop-off of ${l.name}${paid}` : exit ? `${l.name} has a middle drop-off${paid}. ${r.home ? 'Riders let go there if they like the pistes from it better, or when nothing further up is open for them.' : 'Start a piste there, or join it with a footpath: until then nobody gets off.'}`
         : `Built a station on ${l.name}${paid}. ` + (l.T.kind === 'tram' ? 'It now runs as two tramways, each with its own pair of cabins. Skiers can get off there or change cabins and carry on.' : 'Skiers can get on and off there, or stay on.'));
       this.stationLift = null; Save.write(); this.setTool('select'); this.openLiftPanel(l);
       return;
@@ -2991,8 +2991,8 @@ const App = {
     const out = w.secs.find((x) => x.exit), drag = T.kind === 'surface';
     $('#lp-station').hidden = drag ? !!out : !Lifts.canHaveStations(T);
     $('#lp-station').textContent = drag ? '+ Add a middle drop-off' : '+ Add a station halfway';
-    $('#lp-unexit').hidden = !out;
-    if (out) $('#lp-unexit').textContent = `Remove the middle drop-off${l.planned ? '' : ` (refund ${money(Lifts.EXIT.cost / 2)})`}`;
+    $('#lp-unexit').hidden = $('#lp-exit-move').hidden = !out;
+    if (out) $('#lp-unexit').textContent = `✕ Remove the drop-off${l.planned ? '' : ` (refund ${money(Lifts.EXIT.cost / 2)})`}`;
     $('#lp-next').hidden = !!Lifts.partnerAbove(w.tail);
     $('#lp-unstation').hidden = !Lifts.partnerAbove(l);
     if (bent) $('#lp-unstation').textContent = `Straighten the line (${w.bends === 1 ? 'take its bend out' : `take all ${w.bends} bends out`})`;
@@ -3131,6 +3131,7 @@ const App = {
     $('#lp-path-a').onclick = () => this.joinEnd(L(), 'a');
     $('#lp-path-b').onclick = () => this.joinEnd(tail(), 'b');
     $('#lp-station').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.stationAny = false; this.stationPlan = null; this.setTool('station'); };
+    $('#lp-exit-move').onclick = () => { const l = L(); this.closeLiftPanel(); this.stationLift = l; this.stationAny = false; this.stationPlan = null; this.setTool('station'); this.exitMove = true; };
     $('#lp-unexit').onclick = () => {
       const l = L(), back = Net.removeExit(Net.whole(l).find((x) => x.exit));
       UI.toast(`Middle drop-off removed${back ? `. Refund ${money(back)}` : ''}`); Save.write(); this.openLiftPanel(l);
