@@ -73,7 +73,7 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
   background: rgba(20,28,40,.85); color: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.2); }
 #hintbar button { border: 0; border-radius: 8px; padding: 6px 12px; background: #3dff9a; font-weight: 700; white-space: nowrap; }
 #hintbar button:disabled { background: #aab6c4; }
-#hintbar #undo-run { background: rgba(255,255,255,.85); }
+#hintbar #undo-run, #hintbar #dam-low, #hintbar #dam-high { background: rgba(255,255,255,.85); }
 #hintbar #drop-bend { background: #ff8a8a; }
 #more { display: none; }
 #ver { color: #66727f; font-size: 12px; }

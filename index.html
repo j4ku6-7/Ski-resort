@@ -18,7 +18,7 @@
     <header class="menu-head">
     <div><h1>Ski Resort</h1>
     <p class="sub">Build lifts and runs on real mountains. Terrain from real elevation data.</p>
-    <small id="version">Version 183 · 25 December 2026 at 12:49</small>
+    <small id="version">Version 184 · 25 December 2026 at 15:09</small>
     <button id="install" class="cloud-btn" hidden>⬇ Install the app</button></div>
     <p class="rules">Keep your guests happy and your books in the black. You lose if you're in debt for 3 days in a row, owe more than €100 000, or your reputation falls below 15%. Progress saves automatically, and with the save server also under your player ID, so you can continue on another device.</p>
     </header>
@@ -66,7 +66,7 @@
         <button data-speed="4">4×</button>
       </span>
       <button id="more" aria-label="More">⋯</button>
-      <small id="ver" title="The version of the game you are playing">v183</small>
+      <small id="ver" title="The version of the game you are playing">v184</small>
       <span class="tb-group" id="night" hidden><button id="next-cat">🚜 Next<span class="wide"> groomer</span></button><button id="drive-cat" title="Drive this groomer yourself">🎮 Drive</button><button id="send-cat" title="Send this groomer to a piste">📍 Send</button><button id="end-night">☀ Next day</button></span>
       <span class="tb-group" id="morning" hidden><button id="to-slopes"></button><button id="open-day">☀ Open the resort</button></span>
       <button id="update" hidden>⟳ New version</button>
@@ -104,7 +104,7 @@
     <button data-tool="flatten" title="7 · raise, lower, level or smooth the ground, €0.50/m³"><span>⛰</span>Terraform</button>
     <button data-tool="food" title="6 · huts, restaurants and viewing platforms"><span>🍽</span>Food &amp; views</button>
     <button data-tool="groom" title="8 · your groomers, tonight's work and the snow on your pistes"><span>🚜</span>Grooming</button>
-    <button data-tool="avalanche" title="9 · slopes that can slide, barriers, exploders and the ski patrol"><span>❄</span>Avalanches</button>
+    <button data-tool="avalanche" title="9 · slopes that can slide, barriers, dams, exploders and the ski patrol"><span>❄</span>Avalanches</button>
     <button data-tool="snow" title="M · how much snow lies on your pistes, snow guns, and the water for them"><span>🌨️</span>Snowmaking</button>
     <button data-tool="wind" title="0 · how the wind flows over the mountain, which lifts it stops, and where it drifts the snow"><span>🌬️</span>Wind</button>
     <button data-tool="bulldoze" title="5 · 50% refund"><span>✕</span>Remove</button>
@@ -182,7 +182,9 @@
     <div id="av-today"></div>
     <div id="av-slope"></div>
     <div id="av-rest">
+      <div id="av-draw"></div>
       <div id="av-dig"></div>
+      <div id="av-dams"></div>
       <b class="pk-group">Exploders</b>
       <div id="av-guns"></div>
       <b class="pk-group">Ski patrol</b>
@@ -320,7 +322,7 @@
   </div>
 
   <div id="danger" hidden></div>
-  <div id="hintbar"><span id="hint"></span><button id="undo-run" hidden>↶ Undo</button><button id="drop-bend" hidden>✕ Remove this bend</button><button id="finish-run" hidden>End it here ⏎</button><button id="do-it" hidden></button></div>
+  <div id="hintbar"><span id="hint"></span><button id="undo-run" hidden>↶ Undo</button><button id="drop-bend" hidden>✕ Remove this bend</button><button id="dam-low" title="− key" hidden>▼ Lower</button><button id="dam-high" title="+ key" hidden>▲ Higher</button><button id="finish-run" hidden>End it here ⏎</button><button id="do-it" hidden></button></div>
   <div id="tooltip" hidden></div>
   <div id="toasts"></div>
 

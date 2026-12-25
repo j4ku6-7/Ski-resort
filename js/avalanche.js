@@ -3,7 +3,7 @@
 // follow from how deep the new snow lies. What it would reach stays closed until an exploder or the ski patrol has brought it down. Barriers hold it where it lies.
 
 // holds: cm of loose snow it keeps in place; reach: how far round it brings the snow down (m); keeps: it catches snow that the wind carries by (see wind.js).
-// cost: of each exploder, of barriers or a fence for one square; shot: of firing it once
+// dam: drawn as a line by hand. cost: of each exploder, of barriers or a fence for one square, of a dam per metre of length and m² of height; shot: of firing it once
 const GUARDS = {
   bridge: { name: 'Steel snow bridges', holds: 170, cost: 55000, desc: 'Rows of steel beams across the slope hold the snow where it lies: nothing comes down, nothing has to close.' },
   net: { name: 'Snow nets', holds: 150, cost: 45000, desc: 'Steel nets on leaning posts do the same for less, and are hard to see from afar.' },
@@ -11,6 +11,7 @@ const GUARDS = {
   gazex: { name: 'Gazex exploder', reach: 90, cost: 110000, shot: 150, desc: 'A steel pipe that fires a gas mixture down at the snow, by remote control.' },
   obellx: { name: "O'Bellx exploder", reach: 65, cost: 70000, shot: 120, desc: 'A gas-filled bell on a post, set down by helicopter. For small slopes.' },
   tower: { name: 'Wyssen blasting tower', reach: 130, cost: 190000, shot: 300, desc: 'A leaning mast that lowers charges over the snow. Reaches furthest.' },
+  dam: { name: 'Avalanche dam', dam: true, cost: 20, desc: 'A wall of earth and stones, drawn by hand on the ground below. At an angle it leads the snow past what lies behind it; straight across it stops small slides.' },
   fence: { name: 'Drift fence', keeps: true, cost: 35000, desc: 'Boards that catch the snow the wind carries along. Put it on the side the wind comes from, on the crest or before it: what lies behind gets less.' },
 };
 // the European danger scale, in plain words
@@ -32,10 +33,12 @@ const DAWN = 6 * 3600;                       // when the slopes are shot, before
 const TRACE = 50;                            // m³ that stay on 10 m of a piste which a slide only crosses, for 50 m of its width
 const RESCUE = 25000;                        // € for each guest dug out
 const SPLIT = 0.2;                           // what is left of the pressure on a pylon behind a wedge: the dense snow goes round it, the powder doesn't (an estimate)
+// dams: heights to choose (m), how long one can be and the steepest ground it stands on. Its steep bare side faces the snow.
+const DAM = { low: 4, high: 20, step: 2, usual: 8, longest: 1500, ground: 0.84 };
 const SHAKE = 400;                           // how far a slide of 100 000 m³ at 30 m/s sets off snow that is about to go (m). Skiers have done so from tens to hundreds of metres away
 
 const Avalanche = {
-  reset(scene) { this.scene = scene; this.jobs = []; this.loaded = new Set(); this.flows = []; this.shots = this.went = 0; this._mesh = {}; this._labels = []; this._puffs = this._covers = this._map = this._shown = this._placed = this._shut = this._bits = this._sig = this._v = this._ground = this._job = null; this._slopes = []; this.squares = new Map(); },
+  reset(scene) { this.scene = scene; this._dams = []; this._drawn = this._tried = null; this.jobs = []; this.loaded = new Set(); this.flows = []; this.shots = this.went = 0; this._mesh = {}; this._labels = []; this._puffs = this._covers = this._map = this._shown = this._placed = this._shut = this._bits = this._sig = this._v = this._ground = this._job = null; this._slopes = []; this.squares = new Map(); },
   key(x, z) { return Math.floor(x / SIDE) + Math.floor(z / SIDE) * this.wide; },
   // the square with this number, also where no avalanche starts
   square(k) { const x = ((k % this.wide) + 0.5) * SIDE, z = (Math.floor(k / this.wide) + 0.5) * SIDE; return this.squares.get(k) || { k, x, z, y: Terrain.height(x, z) }; },
@@ -109,14 +112,21 @@ const Avalanche = {
     const T = Terrain.trees, trees = new Uint16Array(this.wide * (Math.ceil((nz * c) / SIDE) + 1)), at = (x, z) => Math.round(z / c) * nx + Math.round(x / c);
     if (T) for (let i = 0; i < T.alive.length; i++) if (T.alive[i]) trees[this.key(T.pts[3 * i], T.pts[3 * i + 1])]++;
     const bad = new Map();
-    for (const q of this.squares.values()) {
-      if (trees[q.k] > 2) continue;                                                // forest holds the snow
-      const w = q.way, n = w.length / 3, meets = []; let r = -1, o = -1;             // what lies on its way, and after how many steps
+    this.thick = (x, z) => trees[this.key(x, z)] > 2;
+    this.meetsOn = (w) => {                                                         // what lies on way w, and after how many steps
+      const n = w.length / 3, meets = []; let r = -1, o = -1;
       for (let k = 0; k < n; k++) {
         const p = at(w[3 * k], w[3 * k + 1]), a = onRun[p], b = onPart[p];
         if (a !== r && (r = a) >= 0 && !meets.some((m) => m.on === runs[a])) meets.push({ k, on: runs[a] });
         if (b !== o && (o = b) >= 0 && !meets.some((m) => m.on === parts[b])) meets.push({ k, on: parts[b] });
       }
+      return meets;
+    };
+    for (const q of this.squares.values()) {
+      q.dam = false;                                                               // (see fit())
+      if (trees[q.k] > 2) continue;                                                // forest holds the snow
+      // shortcut: a square whose snow reaches nothing is not looked at again when a dam could turn it onto something
+      const w = q.way, n = w.length / 3, meets = this.meetsOn(w);
       if (!meets.length || [-15, 0, 15].reduce((a, u) => a + [-15, 0, 15].filter((v) => onRun[at(q.x + u, q.z + v)] >= 0).length, 0) > 4) continue;       // (groomed snow holds too)
       q.meets = meets; q.wood = new Uint8Array(n); for (let k = 0; k < n; k++) q.wood[k] = trees[this.key(w[3 * k], w[3 * k + 1])] > 2;
       bad.set(q.k, q);
@@ -144,13 +154,20 @@ const Avalanche = {
     return out;
   },
   slope(squares) {
-    const n = squares.length, mean = (f) => squares.reduce((a, q) => a + f(q), 0) / n, x = mean((q) => q.x), z = mean((q) => q.z), hits = new Map();
+    const n = squares.length, mean = (f) => squares.reduce((a, q) => a + f(q), 0) / n, x = mean((q) => q.x), z = mean((q) => q.z);
     const s = { id: Math.min(...squares.map((q) => q.k)), squares, x, z, y: Terrain.height(x, z), top: squares.reduce((a, q) => (q.y > a.y ? q : a)), ha: (n * SIDE * SIDE) / 1e4, deg: mean((q) => q.deg), guards: [] };
     s.most = this.slide(s, () => MOST);
     if (!s.most || !s.most.hits.size) return null;                                   // even then it reaches nothing
-    for (const q of squares) for (const { on } of q.meets) if (s.most.hits.has(on)) { const e = on.e || on; hits.set(e, (hits.get(e) || 0) + (e.kind === 'run' ? 1 : 0.1)); }
+    const all = this.reaches(s);
+    return Object.assign(s, { name: `above ${this.called(all[0])}` });
+  },
+  // the pistes, lifts and buildings the most snow of slope s would run into, most squares first
+  reaches(s) {
+    const hits = new Map();
+    for (const l of s.most ? s.most.lines : []) for (const { on } of l.meets) if (s.most.hits.has(on)) { const e = on.e || on; hits.set(e, (hits.get(e) || 0) + (e.kind === 'run' ? 1 : 0.1)); }
     const all = [...hits].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
-    return Object.assign(s, { runs: new Set(all.filter((e) => e.kind === 'run')), things: all.filter((e) => e.kind !== 'run'), name: `above ${this.called(all[0])}` });
+    s.runs = new Set(all.filter((e) => e.kind === 'run')); s.things = all.filter((e) => e.kind !== 'run');
+    return all;
   },
   called(e) { return e.food ? e.food.name : e.name || 'the lodge'; },
   at(x, z) { const k = this.key(x, z); return this.slopes().find((s) => s.squares.some((q) => q.k === k)); },
@@ -172,23 +189,190 @@ const Avalanche = {
   deep(q, pack, gone, share) { return Math.max(0, this.on(q, pack, gone, share) - (q.hold || 0)); },
   // What would come down slope s now, or with `deep` cm on each square: how much (m³) and how deep, how far (m) and fast (m/s), what it hits with how many kPa,
   // and pull: its weight against what holds it. Null if nothing can: that takes half the snow that goes by itself, on three squares.
-  slide(s, deep) {
+  // more: a dam that is only being drawn, tried as well.
+  slide(s, deep, more) {
     const key = [Game.pack, Game.swept.size, this.look, this.went].join();
-    if (!deep && s.key === key) return s.now;
+    if (!deep && !more && s.key === key) return s.now;
     const free = [], cm = deep || ((q) => this.deep(q)); let sum = 0, pull = 0, f = null;
     for (const q of s.squares) { const d = cm(q); if (d >= q.crit / 2) { free.push(q); sum += d; pull += d / q.crit; } }
     if (free.length > 2) {
       const d = sum / free.length / 100, m3 = SIDE * SIDE * d * free.length, big = clamp((Math.log10(m3) - 3.5) / 1.5, 0, 1), h = d * Math.cos((s.deg * Math.PI) / 180);
       f = { cm: d * 100, m3, size: clamp(Math.round(Math.log10(m3)) - 1, 1, 5), pull: pull / free.length, far: 0, fast: 0, hits: new Map(), lines: [] };
+      const walls = more ? this.walls([...this.dams(), more]) : free.some((q) => q.dam) ? this.walls() : null;
       for (const q of free) {
-        const w = q.way, last = w.length / 3 - 1, v = new Float32Array(last + 1); let v2 = 4, n = 0;
-        for (; ; n++) { v[n] = Math.sqrt(v2); f.fast = Math.max(f.fast, v[n]); v2 = this.glide(v2, w[3 * n + 2], h, big, q.wood[n]); if (v2 <= 0 || n >= last) break; }
-        for (const m of q.meets) if (m.k <= n) f.hits.set(m.on, Math.max(f.hits.get(m.on) || 0, (FLOW * v[m.k] ** 2) / 1000));
-        f.far = Math.max(f.far, n * 10); f.lines.push({ q, way: w, v, n, d: 0 });
+        let way = q.way, meets = q.meets, v, n = 0;
+        if (q.dam || (more && this.near(q.way, more))) { const run = this.steer(q, h, big, walls); ({ way, meets, v, n } = run); f.need = Math.max(f.need || 0, run.need); }
+        else {
+          const last = way.length / 3 - 1; v = new Float32Array(last + 1); let v2 = 4;
+          for (; ; n++) { v[n] = Math.sqrt(v2); v2 = this.glide(v2, way[3 * n + 2], h, big, q.wood[n]); if (v2 <= 0 || n >= last) break; }
+        }
+        for (let k = 0; k <= n; k++) f.fast = Math.max(f.fast, v[k]);
+        for (const m of meets) if (m.k <= n) f.hits.set(m.on, Math.max(f.hits.get(m.on) || 0, (FLOW * v[m.k] ** 2) / 1000));
+        f.far = Math.max(f.far, n * 10); f.lines.push({ q, way, v, n, d: 0, meets });
       }
     }
-    if (!deep) { s.key = key; s.now = f; }
+    if (!deep && !more) { s.key = key; s.now = f; }
     return f;
+  },
+  // the dams that stand, and their straight pieces
+  dams() { return Game.guards.filter((g) => GUARDS[g.type].dam); },
+  walls(dams = this.dams()) {
+    return dams.flatMap((g) => g.pts.slice(1).map(([bx, bz], i) => { const [x, z] = g.pts[i], L = Math.hypot(bx - x, bz - z) || 1; return { g, x, z, tx: (bx - x) / L, tz: (bz - z) / L, L, H: g.high }; }));
+  },
+  // The way the snow of square q takes when dams stand about: down its usual way until it meets one, then along it, if the dam is high enough for its speed and
+  // angle (it runs up v² sin² φ / 2g, on top of its own depth and 1 m of old snow), else over it, slower. Every square's snow keeps its own distance from the
+  // wall (6 to 34 m), so it runs along it as a stream. way, v and n as slide() has them, what it meets, and the height a dam needs to turn all of it (need).
+  steer(q, h, big, walls = this.walls()) {
+    const G = 9.81, e = 15, keep = 6 + ((q.k * 7) % 5) * 7, usual = q.way, end = usual.length / 3 - 1, out = [], v = [], over = new Set();
+    let x = usual[0], z = usual[1], dx = 0, dz = 0, v2 = 4, i = 0, on = null, need = 0;      // i: how far along its usual way, -1 once it has left it
+    for (let k = 0; k < 250; k++) {
+      const gx = (Terrain.height(x + e, z) - Terrain.height(x - e, z)) / (2 * e), gz = (Terrain.height(x, z + e) - Terrain.height(x, z - e)) / (2 * e), g = Math.hypot(gx, gz) || 1e-6;
+      if (on) { dx = walls[on.w].tx * on.to; dz = walls[on.w].tz * on.to; }
+      else if (i >= 0 && i < end) { const l = Math.hypot(usual[3 * i + 3] - x, usual[3 * i + 4] - z) || 1; dx = (usual[3 * i + 3] - x) / l; dz = (usual[3 * i + 4] - z) / l; }
+      else { const m = Math.min(0.85, Math.sqrt(v2) / 45); dx = dx * m - (gx / g) * (1 - m); dz = dz * m - (gz / g) * (1 - m); const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; i = -1; }
+      const s = -(gx * dx + gz * dz);
+      out.push(x, z, s); v.push(Math.sqrt(v2));
+      v2 = this.glide(v2, s, h, big, this.thick(x, z));
+      if (v2 <= 0) break;
+      let nx = x + dx * 10, nz = z + dz * 10;
+      if (on) {                                                  // along the wall, until it ends or turns away, or the ground leads away from it
+        const w = walls[on.w], u = (nx - w.x) * w.tx + (nz - w.z) * w.tz, ax = -w.tz * on.side, az = w.tx * on.side;      // (ax, az: from the wall to the snow)
+        if (-(gx * ax + gz * az) / g > 0.35) on = null;
+        else if (u < 0 || u > w.L) {
+          const j = on.w + on.to, W = walls[j];
+          if (!W || W.g !== w.g) on = null;
+          else {
+            const tx = W.tx * on.to, tz = W.tz * on.to, cos = dx * tx + dz * tz, sin = Math.abs(dx * tz - dz * tx), into = tx * ax + tz * az > 0;
+            const asks = into ? (v2 * sin * sin) / (2 * G) + h + 1 : 0;
+            if (into && W.H < asks) { on = null; over.add(W.g); v2 = Math.max(1, v2 - 2 * G * Math.max(0, W.H - h - 1)); }
+            else if (!into && cos < 0.82) on = null;
+            else {
+              if (into) { v2 *= Math.max(0, cos) ** 2; need = Math.max(need, asks); }
+              const past = u < 0 ? -u : u - w.L, from = on.to > 0 ? past : W.L - past;
+              on.w = j; nx = W.x + W.tx * from - W.tz * on.side * on.off; nz = W.z + W.tz * from + W.tx * on.side * on.off;
+            }
+          }
+        }
+      } else {
+        let hit = null;
+        for (let j = 0; j < walls.length; j++) {
+          const w = walls[j];
+          if (over.has(w.g)) continue;
+          const d0 = (x - w.x) * -w.tz + (z - w.z) * w.tx, side = d0 >= 0 ? 1 : -1;
+          for (const off of [Math.min(keep, Math.max(0, Math.abs(d0) - 0.5)), 0]) {     // its own line before the wall, and the wall itself
+            const sx = w.tx * w.L, sz = w.tz * w.L, rx = nx - x, rz = nz - z, den = rx * sz - rz * sx;
+            if (Math.abs(den) < 1e-9 || (rx * -w.tz + rz * w.tx) * side >= 0) continue;       // (only on the way towards the wall)
+            const qx = w.x - w.tz * side * off - x, qz = w.z + w.tx * side * off - z, a = (qx * sz - qz * sx) / den, b = (qx * rz - qz * rx) / den;
+            if (a >= 0 && a <= 1 && b >= 0 && b <= 1 && (!hit || a < hit.a)) hit = { a, j, off, side };
+          }
+        }
+        if (hit) {
+          const w = walls[hit.j], cos = dx * w.tx + dz * w.tz, sin = Math.abs(dx * w.tz - dz * w.tx), asks = (v2 * sin * sin) / (2 * G) + h + 1;
+          need = Math.max(need, asks);
+          if (w.H >= asks) {                                      // turned: along the wall the way it was going, or downhill if it came straight on
+            on = { w: hit.j, to: Math.abs(cos) > 0.25 ? Math.sign(cos) : -(gx * w.tx + gz * w.tz) >= 0 ? 1 : -1, off: hit.off, side: hit.side };
+            v2 *= cos * cos; nx = x + (nx - x) * hit.a; nz = z + (nz - z) * hit.a; i = -1;
+          } else { over.add(w.g); v2 = Math.max(1, v2 - 2 * G * Math.max(0, w.H - h - 1)); }
+        }
+      }
+      if (!Terrain.inside(nx, nz)) break;
+      x = nx; z = nz; if (i >= 0) i++;
+    }
+    const way = new Float32Array(out);
+    return { way, v: new Float32Array(v), n: v.length - 1, meets: this.meetsOn(way), need };
+  },
+  // does way w pass near dam g?
+  near(w, g) {
+    for (let i = 1; i < g.pts.length; i++) { const [ax, az] = g.pts[i - 1], [bx, bz] = g.pts[i]; for (let k = 0; k < w.length; k += 3) if (segDist(w[k], w[k + 1], ax, az, bx, bz) < 45) return true; }
+    return false;
+  },
+
+  // ---------- where a dam stands ----------
+  // its crown line: the drawn points with their corners rounded, a point every 4 m
+  damLine(pts) {
+    const line = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i - 1], [x, z] = pts[i], [bx, bz] = pts[i + 1], a = Math.hypot(x - ax, z - az) || 1, b = Math.hypot(bx - x, bz - z) || 1, r = Math.min(12, a / 2, b / 2);
+      const px = x + ((ax - x) * r) / a, pz = z + ((az - z) * r) / a, qx = x + ((bx - x) * r) / b, qz = z + ((bz - z) * r) / b;
+      for (let k = 0; k <= 4; k++) { const t = k / 4, u = 1 - t; line.push([u * u * px + 2 * u * t * x + t * t * qx, u * u * pz + 2 * u * t * z + t * t * qz]); }
+    }
+    line.push(pts[pts.length - 1]);
+    const out = [line[0]]; let left = 4;
+    for (let i = 1; i < line.length; i++) {
+      let [x, z] = line[i - 1]; const [X, Z] = line[i]; let d = Math.hypot(X - x, Z - z);
+      for (; d >= left; left = 4) { x += ((X - x) * left) / d; z += ((Z - z) * left) / d; d -= left; out.push([x, z]); }
+      left -= d;
+    }
+    if (left < 3.9) out.push(line[line.length - 1]);
+    return out;
+  },
+  // its cross-sections, along that line: at each [x, z, how high the earth lies], from the foot of the steep side (where the snow comes from, taken to be
+  // uphill) over the 3 m crown to the foot of the gentle one. The ends run out into the ground.
+  damRows(pts, H) {
+    const line = this.damLine(pts), at = [0];
+    let up = 0;
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i], x = (ax + bx) / 2, z = (az + bz) / 2;
+      at.push(at[i - 1] + Math.hypot(bx - ax, bz - az));
+      up += -(bz - az) * (Terrain.height(x + 8, z) - Terrain.height(x - 8, z)) + (bx - ax) * (Terrain.height(x, z + 8) - Terrain.height(x, z - 8));
+    }
+    const side = up >= 0 ? 1 : -1, L = at[at.length - 1];
+    return line.map(([x, z], i) => {
+      const [ax, az] = line[Math.max(0, i - 1)], [bx, bz] = line[Math.min(line.length - 1, i + 1)], l = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / l) * side, nz = ((bx - ax) / l) * side;
+      const h = H * clamp(Math.min(at[i], L - at[i]) / (1.5 * H), 0, 1);
+      return [[1.5 + 0.3 * h, 0], [1.5, h], [0, h], [-1.5, h], [-1.5 - 0.6 * h, h / 2], [-1.5 - 1.25 * h, 0]].map(([o, y]) => [x + nx * o, z + nz * o, y]);
+    });
+  },
+  // the ground that dams take, as Net.within() wants it
+  sites(of = this.dams()) {
+    return of.flatMap((g) => g.pts.slice(1).map(([bx, bz], i) => { const [ax, az] = g.pts[i], L = Math.hypot(bx - ax, bz - az) || 1; return { cx: (ax + bx) / 2, cz: (az + bz) / 2, ux: (bx - ax) / L, uz: (bz - az) / L, hl: L / 2 + 2, hw: 1.5 + 1.25 * g.high }; }));
+  },
+  // Why a lift of type T with profile P from a cannot pass these dams, or null. A drag lift or carpet runs on the ground; a rope may cross where its carriers clear the earth.
+  clash(T, P, a, dams = this.dams()) {
+    if (!dams.length) return null;
+    const ground = T.kind === 'surface' || T.kind === 'belt', C = ground ? null : Lifts.carrierExtent(T), wide = (T.gauge || 0) + (ground ? 3 : C.hw + 1);
+    let ropes = null;
+    const low = (line, s) => {                                    // the height of the rope s metres along the lift
+      let was = null;
+      for (const p of line) { const t = (p.x - a.x) * P.ux + (p.z - a.z) * P.uz; if (t >= s) return was && t > was.t ? was.y + ((p.y - was.y) * (s - was.t)) / (t - was.t) : p.y; was = { t, y: p.y }; }
+      return was ? was.y : Infinity;
+    };
+    for (const g of dams) for (const row of this.damRows(g.pts, g.high)) for (const [x, z, h] of row) {
+      const dx = x - a.x, dz = z - a.z, s = dx * P.ux + dz * P.uz;
+      if (h < 0.3 || s < -3 || s > P.hl + 3 || Math.abs(dx * P.px + dz * P.pz) > wide) continue;
+      if (ground) return 'An avalanche dam is in the way, and a drag lift cannot cross one';
+      if (P.prof.slice(1, -1).some((t) => Math.abs(t.s - s) < 5)) return 'A pylon would stand in an avalanche dam';
+      ropes = ropes || [1, -1].map((side) => Lifts.ropeLine(P, a, side, T.gauge));
+      const y = Terrain.height(x, z) + h + C.depth + 1;
+      if (ropes.some((line) => low(line, s) < y)) return 'The carriers would hit an avalanche dam';
+    }
+    return null;
+  },
+  long(pts) { return pts.slice(1).reduce((a, [x, z], i) => a + Math.hypot(x - pts[i][0], z - pts[i][1]), 0); },
+  // what a dam along these points (x, z) would be: length, price, the trees it takes and why it cannot stand there (msg)
+  damPlan(spots, high = DAM.usual) {
+    const pts = spots.map((p) => [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]), out = { pts, high, n: 0, cost: 0, len: this.long(pts), msg: null, felled: [] };
+    if (pts.length < 2) return out;
+    this.slopes();                                                // (onPiste)
+    const rows = this.damRows(pts, high), fps = Net.footprints(), ponds = Snow.sites(), no = (m) => { out.msg = out.msg || m; };
+    out.felled = Terrain.trees ? Terrain.treesNear(rows.map((r) => ({ x: r[2][0], z: r[2][1] })), 1.25 * high + 3) : [];
+    out.cost = Math.round(GUARDS.dam.cost * high * high * out.len + out.felled.length * TREE_COST); out.n = 1;
+    if (out.len < 20) no('Too short for a dam: draw it at least 20 m long');
+    if (out.len > DAM.longest) no(`Too long: a dam can be at most ${fmt(DAM.longest)} m`);
+    for (const row of rows) {
+      if (row.some(([x, z]) => !Terrain.inside(x, z))) { no('Too close to the edge of the map'); continue; }
+      const [cx, cz] = row[2];
+      if (Terrain.slope(cx, cz) > DAM.ground) no('Too steep here: a dam needs ground of less than 40°');
+      for (const [x, z, h] of row) {
+        if (h < 0.5) continue;
+        const run = this.onPiste(x, z);
+        if (run) no(`It would stand on ${run.name}: pistes stay clear`);
+        else if (Net.within(fps, x, z, 2)) no('A building or a station is in the way');
+        else if (Net.within(ponds, x, z, 1)) no('A reservoir is in the way');
+      }
+    }
+    for (const l of Net.lifts) { const why = l.profileP && this.clash(l.T, l.profileP, l.a, [out]); if (why) no(`${l.name}: ${why}`); }
+    return out;
   },
   // What slide f leaves on which piste: m³, and the places. It comes to rest over its last 100 m; where it only crosses a piste, a little stays too.
   lies(f) {
@@ -221,7 +405,9 @@ const Avalanche = {
     return most;
   },
   // does this slide concern anybody? (a lift with only pylons in the way keeps running)
-  harms(f) { return !!f && [...f.hits].some(([on, kPa]) => !on.e || on.station || this.broken(on, kPa) > 0); },
+  // what of slide f counts: the pistes and stations it reaches, and what it breaks
+  harmed(f) { return f ? [...f.hits].filter(([on, kPa]) => !on.e || on.station || this.broken(on, kPa) > 0).map(([on]) => on) : []; },
+  harms(f) { return this.harmed(f).length > 0; },
   repairs(f) { return f ? [...f.hits].reduce((a, [on, kPa]) => a + this.broken(on, kPa) * on.cost, 0) : 0; },
   // What else goes when slope s does, and how many seconds later: the loaded slopes that its snow runs over, and others that it shakes loose. That reaches the
   // further the more energy the slide has, and the closer the snow there is to going by itself. Each of those can set off more.
@@ -242,10 +428,26 @@ const Avalanche = {
     s.chainKey = key;
     return (s.chained = out.sort((a, b) => a.at - b.at));
   },
-  // the least new snow with which it does (cm), as the slope is protected now; 0: never
+  // the least new snow with which it does (cm), as the slope is protected now, or with dam `more` as well; 0: never
+  least(s, more) { for (let p = 25; p <= MOST; p += 5) if (this.harms(this.slide(s, (q) => this.deep(q, p, 0), more))) return p; return 0; },
   from(s) {
-    if (s._look !== this.look + this.went * 1e4) { s._look = this.look + this.went * 1e4; s._from = 0; for (let p = 25; p <= MOST && !s._from; p += 5) if (this.harms(this.slide(s, (q) => this.deep(q, p, 0)))) s._from = p; }
+    if (s._look !== this.look + this.went * 1e4) { s._look = this.look + this.went * 1e4; s._from = this.least(s); }
     return s._from;
+  },
+  // What a dam that is being drawn would do, tried without building it. For each slope whose snow passes it: from how much new snow it would still reach something
+  // (from, 0: never) and what (on), the same without this dam (was), its slide of the worst storm with the dam (f), and what more height would do (higher: the
+  // height that clears all the snow meeting it, if the dam can be that high and it helps; snow that passes its ends is not helped by height).
+  tried(g) {
+    const key = [g.pts, g.high, this.look, this.went].join();
+    if (!this._tried || this._tried.key !== key) {
+      const slopes = this.slopes().filter((s) => s.squares.some((q) => this.near(q.way, g))).map((s) => {
+        const from = this.least(s, g), hit = from ? this.slide(s, (q) => this.deep(q, from, 0), g) : null, f = this.slide(s, (q) => this.deep(q, MOST, 0), g);
+        const high = Math.min(DAM.high, DAM.low + DAM.step * Math.ceil((((f && f.need) || 0) - DAM.low) / DAM.step)), better = from && high > g.high ? this.least(s, { pts: g.pts, high }) : from;
+        return { s, from, was: this.from(s), f, higher: from && (!better || better > from) && high > g.high ? { high, from: better } : null, on: this.names([...new Set(this.harmed(hit).map((on) => (on.e ? this.called(on.e) : on.name)))]) };
+      });
+      this._tried = { key, slopes };
+    }
+    return this._tried.slopes;
   },
   // The least and the most loose snow on the loaded slopes tomorrow. By day only the kind of weather is known that comes, and so about how much the wind adds.
   ahead() {
@@ -266,7 +468,7 @@ const Avalanche = {
     for (const s of this.slopes()) {
       const f = this.slide(s), harm = this.harms(f), own = harm && Game.shoot.auto && this.reached(s), rounds = own ? Math.floor(f.cm / Game.shoot.at) : 0;
       if (rounds) hit.push(...this.release(s, 'night', this.guns(s), rounds));
-      if (f && Math.random() < this.risk(s) && (harm || this.chain(s).some((c) => this.harms(this.slide(c.s))))) { if (!own) down.push(s); hit.push(...this.release(s, 'night')); }
+      if (f && Math.random() < this.risk(s) && (harm || s.dammed || this.chain(s).some((c) => this.harms(this.slide(c.s))))) { if (!own) down.push(s); hit.push(...this.release(s, 'night')); }
     }
     this.today();
     if (down.length) UI.toast(`❄ ${down.length > 1 ? `${down.length} avalanches` : 'An avalanche'} came down in the night: ${this.names(down.map((s) => s.name))}.`);
@@ -416,22 +618,29 @@ const Avalanche = {
   // ---------- protection ----------
   // what protects each square and slope now
   fit() {
-    for (const q of this.squares.values()) { q.hold = 0; q.guns = 0; }
+    for (const q of this.squares.values()) { q.hold = 0; q.guns = 0; q.dam = false; }
     for (const s of this._slopes) s.guards = [];
-    const mine = this._slopes.flatMap((s) => s.squares);
+    const mine = this._slopes.flatMap((s) => s.squares), dams = this.dams();
     for (const g of Game.guards) {
+      if (GUARDS[g.type].dam) continue;
       const T = GUARDS[g.type], fence = T.keeps ? g.squares.map((k) => this.square(k)) : [], under = T.reach ? mine.filter((q) => (q.x - g.x) ** 2 + (q.z - g.z) ** 2 < T.reach ** 2) : g.squares.map((k) => this.squares.get(k)).filter(Boolean), ks = new Set(under.map((q) => q.k));
       for (const q of under) { if (T.holds) q.hold = Math.max(q.hold, T.holds); if (T.reach) q.guns++; }
       for (const s of this._slopes) if (s.squares.some((q) => ks.has(q.k) || fence.some((f) => Math.hypot(f.x - q.x, f.z - q.z) < 200))) s.guards.push(g);
+    }
+    for (const s of this._slopes) {                                                  // a dam near a way changes where that snow goes
+      const by = dams.filter((g) => s.squares.filter((q) => this.near(q.way, g) && (q.dam = true)).length), was = s.dammed;
+      s.dammed = by.length > 0; s.guards.push(...by);
+      if (s.dammed || was) { s.most = this.slide(s, () => MOST) || s.most; this.reaches(s); }
     }
     this.look = (this.look || 0) + 1;
   },
   reached(s) { return s.squares.filter((q) => q.guns).length >= 0.6 * s.squares.length; },
   // how safe a slope is: held by barriers, brought down by exploders, or left to the patrol
-  state(s) { return s.squares.filter((q) => q.hold).length > s.squares.length - 3 ? 'held' : this.reached(s) ? 'blast' : 'open'; },
+  state(s) { return s.squares.filter((q) => q.hold).length > s.squares.length - 3 ? 'held' : this.reached(s) ? 'blast' : s.dammed && !this.from(s) ? 'turned' : 'open'; },
   // what it takes to protect slope s with this type, and the price
   plan(s, type) {
     const T = GUARDS[type];
+    if (T.dam) return { n: 0, cost: 0 };                                             // drawn by hand
     if (!T.reach) return this.pick(s.squares, type);
     let left = s.squares.filter((q) => !q.guns); const at = [];
     while (left.length) {                                                            // the fewest places that reach all of it, high up
@@ -443,6 +652,7 @@ const Avalanche = {
   // the same for spots picked by hand (x, z): an exploder on each, or barriers on the squares they lie in
   pick(spots, type) {
     const T = GUARDS[type];
+    if (T.dam) return this.damPlan(spots);
     const cost = (n) => Math.max(0, n - (Game.free[type] || 0)) * T.cost;
     if (T.reach) return { at: spots, n: spots.length, cost: cost(spots.length) };
     const nets = Wind.nets(), squares = [...new Map(spots.map((p) => this.key(p.x, p.z)).map((k) => [k, this.square(k)])).values()].filter((q) => (T.holds ? q.way && (q.hold || 0) < T.holds : !(nets && nets.has(q.k))));
@@ -450,8 +660,9 @@ const Avalanche = {
   },
   // p: what plan or pick made of it. Pieces that were given for free are used first
   build(p, type) {
-    if (!p.n || p.cost > Game.money) return false;
+    if (!p.n || p.msg || p.cost > Game.money) return false;
     Game.spend(p.cost);
+    if (GUARDS[type].dam) { Terrain.cutTrees(p.felled); Game.guards.push({ type, pts: p.pts, high: p.high, cost: p.cost }); Net.version++; this.fit(); this.today(); return true; }
     const free = Math.min(p.n, Game.free[type] || 0), each = p.cost / (p.n - free || 1);
     if (free) Game.free[type] -= free;
     if (p.at) p.at.forEach((q, i) => Game.guards.push({ type, x: q.x, z: q.z, ...(i < free ? { cost: 0, free: 1 } : { cost: each }) })); else Game.guards.push({ type, squares: p.squares.map((q) => q.k), cost: p.cost, ...(free && { free }) });
@@ -461,7 +672,9 @@ const Avalanche = {
   // half the price comes back, and what was free can be placed again
   remove(...gone) {
     for (const g of gone) { Game.money += g.cost * 0.5; if (g.free) Game.free[g.type] = (Game.free[g.type] || 0) + g.free; }
-    Game.guards = Game.guards.filter((g) => !gone.includes(g)); this.fit(); this.today();
+    Game.guards = Game.guards.filter((g) => !gone.includes(g));
+    if (gone.some((g) => GUARDS[g.type].dam)) { Net.version++; for (const l of Net.lifts) if ((l.issues || []).some((m) => m.includes('avalanche dam'))) Net.rebuildLift(l); }      // (the ground is free again)
+    this.fit(); this.today();
   },
   // Older saves: their slopes were safe, or slid by simpler rules. So the exploders that takes are free, and nets where even a small slide would break something:
   // how many of each, for the player to place. (They are put up for a moment to count them.)
@@ -528,6 +741,7 @@ const Avalanche = {
     const at = { shelter: [] }; for (const k in GUARDS) at[k] = [];
     for (const g of Game.guards) {
       const T = GUARDS[g.type];
+      if (T.dam) continue;
       if (T.reach) {
         const m = this._basis(g.x, g.z, true).clone(); at[g.type].push(m);
         if (g.type === 'gazex') { const x = g.x - m.elements[8] * 17, z = g.z - m.elements[10] * 17; at.shelter.push(this._basis(x, z, true).clone()); }
@@ -539,6 +753,32 @@ const Avalanche = {
       }
     }
     for (const k in at) this.mesh(k, at[k]);
+    for (const m of this._dams || []) { this.scene.remove(m); m.geometry.dispose(); }
+    this._dams = this.dams().map((g) => { const m = this.damMesh(g); this.scene.add(m); return m; });
+  },
+  // a dam, like the one at Kappl in Tyrol: blocks of stone at the foot of the steep side, layers of earth above them with snow on their ledges, the rest under
+  // snow in the ground's own colour
+  damMesh(g) {
+    const rows = this.damRows(g.pts, g.high), pos = [], col = [], rnd = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
+    const courses = Math.ceil(g.high / 1.2), toe = Math.ceil(courses / 4);                        // rows about 1.3 m each way on the steep side
+    // the point a share u along the dam and v up the strip between points j and j + 1 of cross-sections i and i + 1; c: its colour, or snow (null).
+    // rough: by how much it sticks out unevenly (m): stones, or drifts in the snow
+    const put = (i, j, u, v, c, rough) => {
+      const mix = (k) => (rows[i][j][k] * (1 - u) + rows[i + 1][j][k] * u) * (1 - v) + (rows[i][j + 1][k] * (1 - u) + rows[i + 1][j + 1][k] * u) * v;
+      const a = Math.round((i + u) * 3), b = Math.round(v * courses), off = (n) => (v > 0 && v < 1 ? (rnd(a, b + n + j * 53) - 0.5) * rough : 0), x = mix(0) + off(7), z = mix(1) + off(13), h = mix(2), m = 0.955 + 0.045 * rnd(a, b + j * 53);
+      pos.push(x, Terrain.height(x, z) + (h || -0.4) + off(19), z); col.push(...(c || [0.95 * m, 0.965 * m, m]));     // (the ground's own snow is this colour)
+    };
+    for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++) {
+      const stone = j === 0, nu = stone ? 3 : 2, nv = stone ? courses : j === 1 || j === 2 ? 1 : 3;
+      for (let ku = 0; ku < nu; ku++) for (let kv = 0; kv < nv; kv++) {
+        const r = rnd(Math.floor((i * 3 + ku + (kv % 2)) / 2), kv + j * 31), grey = 0.27 + 0.25 * r, ledge = kv >= toe && (kv - toe) % 2 === 1;
+        const c = !stone || (ledge && r < 0.8) ? null : kv < toe ? [grey * 1.06, grey, grey * 0.93] : [0.33 + 0.1 * r, 0.29 + 0.09 * r, 0.22 + 0.07 * r];
+        for (const [du, dv] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) put(i, j, (ku + du) / nu, (kv + dv) / nv, c, stone ? 0.45 : 0.7);
+      }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, this._earth || (this._earth = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    m.castShadow = m.receiveShadow = true; return m;
   },
   draw(gdt) {
     if (!this.survey(4)) return;
@@ -653,15 +893,20 @@ const Avalanche = {
   // The slopes on the map while the ❄ tool is open: green held, blue shot down, red left to the patrol, each with its danger. Strong orange: as far as the snow
   // would run now. Pale: as far as it ever could. pick: { type, spots } being placed by hand.
   show(on, chosen = null, pick = null) {
-    const only = chosen && [].concat(chosen), is = (s) => !only || only.includes(s);
-    const key = on ? [this._placed, this._sig, this.went, Game.pack, only && only.map((s) => s.id), pick && pick.type, ...(pick ? pick.spots.map((p) => [p.x, p.z]) : [])].join() : '';
+    const only = chosen && [].concat(chosen), is = (s) => !only || only.includes(s), dam = pick && GUARDS[pick.type].dam ? pick.plan : null;
+    const key = on ? [this._placed, this._sig, this.went, Game.pack, only && only.map((s) => s.id), pick && pick.type, dam && dam.high, ...(pick ? pick.spots.map((p) => [p.x, p.z]) : [])].join() : '';
     if (this._shown === key) return;
     this._shown = key;
     for (const l of this._labels) l.remove();
     this._labels = !on ? [] : this.slopes().filter(is).map((s) => Labels.add(UI.chip(this.danger(s)), 'level', { x: s.x, y: s.y + 25, z: s.z }));
     if (this._map) { this.scene.remove(this._map); this._map.geometry.dispose(); this._map.material.dispose(); this._map = null; }
+    if (this._drawn) { this.scene.remove(this._drawn); this._drawn.geometry.dispose(); this._drawn = null; }
     if (!on) return;
-    const { nx, nz, cell: c, H } = Terrain, COL = { held: [0.1, 0.65, 0.25], blast: [0.1, 0.45, 0.95], open: [0.9, 0.12, 0.1] }, some = this.slopes().filter(is), R = pick && GUARDS[pick.type].reach;
+    if (dam && dam.pts.length > 1) { this._drawn = this.damMesh(dam); this.scene.add(this._drawn); }
+    // while a dam is drawn, the orange shows what happens with it: for the chosen slope, else for the slopes it changes (all that meet it, if it changes none)
+    const trial = dam && dam.pts.length > 1 && !dam.msg ? this.tried(dam) : [], changed = trial.filter((t) => t.from !== t.was), quiet = trial.length > 0 && !only;
+    const moved = new Map((only ? trial.filter((t) => is(t.s)) : changed.length ? changed : trial).map((t) => [t.s, t.f]));
+    const { nx, nz, cell: c, H } = Terrain, COL = { held: [0.1, 0.65, 0.25], turned: [0.1, 0.65, 0.25], blast: [0.1, 0.45, 0.95], open: [0.9, 0.12, 0.1] }, some = this.slopes().filter(is), R = pick && GUARDS[pick.type].reach;
     // How much each corner of the grid belongs to: a way the snow could ever take, one it would take now, a slope (and its colour), what is picked. The picture ends
     // where that falls to a half, so that the squares and lines it is worked out in don't show.
     const N = nx * nz, slot = new Int32Array(N).fill(-1), of = [], V = [];              // for each corner touched: which it is, and those four and the colour (r, g, b, a)
@@ -677,11 +922,12 @@ const Avalanche = {
     const bell = (d) => { const u = Math.abs(d) / SIDE; return u < 0.5 ? 0.75 - u * u : u < 1.5 ? (1.5 - u) ** 2 / 2 : 0; };
     const fill = (q, f) => round(q.x, q.z, 1.5 * SIDE, (o, x, z) => f(o, bell(x) * bell(z)));
     const wind = pick && GUARDS[pick.type].keeps;                                         // (then the ground shows where the snow drifts, so the rest stays pale)
-    if (!wind) for (const s of new Set(only ? [...some, ...some.flatMap((x) => this.chain(x).map((k) => k.s))] : some)) trail(this.slide(s), 1);
-    if (!wind) for (const s of some) trail(s.most, 0);
+    if (!wind && !quiet) for (const s of new Set(only ? [...some, ...some.flatMap((x) => this.chain(x).map((k) => k.s))] : some)) if (!moved.has(s)) trail(this.slide(s), 1);
+    if (!wind && !quiet) for (const s of some) if (!moved.has(s)) trail(s.most, 0);
+    for (const f of moved.values()) trail(f, 1);
     for (const s of this.slopes()) { const t = [...COL[this.state(s)], wind ? (is(s) ? 0.15 : 0) : !only ? 0.45 : is(s) ? 0.55 : 0.13]; for (const q of s.squares) fill(q, (o, w) => { V[o + 2] += w; for (let k = 0; k < 4; k++) V[o + 4 + k] += w * t[k]; }); }
-    if (pick) for (const q of R ? [...this.squares.values()].filter((x) => pick.spots.some((p) => Math.hypot(x.x - p.x, x.z - p.z) < R)) : this.pick(pick.spots, pick.type).squares) fill(q, (o, w) => { V[o + 3] += w; });
-    if (R) for (const p of pick.spots) round(p.x, p.z, 15, (o, x, z) => { V[o + 3] = Math.max(V[o + 3], 3 - (x * x + z * z) / 60); });                 // where it stands
+    if (pick && !GUARDS[pick.type].dam) for (const q of R ? [...this.squares.values()].filter((x) => pick.spots.some((p) => Math.hypot(x.x - p.x, x.z - p.z) < R)) : this.pick(pick.spots, pick.type).squares) fill(q, (o, w) => { V[o + 3] += w; });
+    if (R || dam) for (const p of pick.spots) round(p.x, p.z, 15, (o, x, z) => { V[o + 3] = Math.max(V[o + 3], 3 - (x * x + z * z) / 60); });                 // where it stands
     const num = new Int32Array(N).fill(-1), done = new Uint8Array(N), pos = [], mask = [], tone = [], idx = [], add = (k) => {
       if (num[k] < 0) {
         const o = slot[k], x = (k % nx) * c, z = Math.floor(k / nx) * c, w = o < 0 ? 1 : V[o + 2] || 1; num[k] = pos.length / 3; pos.push(x, Math.max(H[k], Terrain.height(x, z)) + 1.2, z);

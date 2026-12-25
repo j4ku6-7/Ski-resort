@@ -14,7 +14,7 @@ const Piste = {
     if (!this._feel || this._feel.H !== Terrain.H || this._feel.v !== Terrain.version) this._feel = { H: Terrain.H, v: Terrain.version, y: Terrain.blurred(0, Terrain.nx - 1, 0, Terrain.nz - 1, 2) };
     return this._feel.y;
   },
-  // What already stands on the mountain, on the ground's grid: 1 = a piste, 2 = under a lift, 3 = a building.
+  // What already stands on the mountain, on the ground's grid: 1 = a piste, 2 = under a lift, 3 = a building, 4 = an avalanche dam.
   taken(except = null) {
     const key = Net.version + ':' + Terrain.version + ':' + (except ? except.id : '');
     if (this._taken && this._taken.key === key && this._taken.H === Terrain.H) return this._taken.map;
@@ -27,6 +27,7 @@ const Piste = {
     for (const r of Net.runs) if (r !== except) for (const p of r.dense) stamp(p.x, p.z, r.width / 2 + 30, 1);
     for (const l of Net.lifts) { const n = Math.ceil(l.len / 10); for (let k = 0; k <= n; k++) stamp(l.a.x + ((l.b.x - l.a.x) * k) / n, l.a.z + ((l.b.z - l.a.z) * k) / n, (l.T.gauge || 0) + 12, 2); }
     for (const f of [...Net.footprints(), ...Snow.sites()]) for (let d = -f.hl; d <= f.hl; d += c) stamp(f.cx + f.ux * d, f.cz + f.uz * d, f.hw + 14, 3);
+    for (const f of Avalanche.sites()) for (let d = -f.hl; d <= f.hl; d += c) stamp(f.cx + f.ux * d, f.cz + f.uz * d, f.hw + 14, 4);
     this._taken = { key, H: Terrain.H, map };
     return map;
   },
@@ -101,7 +102,7 @@ const Piste = {
         if (lean > 0.95) continue;                                                      // no bank would hold there
         // how much longer than it is a metre feels: too flat, too steep, leaning (dear to level), or in the way
         let f = 1 + (g < 0.06 ? (0.06 - g) * 25 : 0) + (g > maxG ? (g - maxG) * 120 : 0) + (lean > 0.15 ? (lean - 0.15) * 8 : 0);
-        if (taken[p] && Math.min(Math.hypot(pi * cell - from.x, pj * cell - from.z), Math.hypot(pi * cell - to.x, pj * cell - to.z)) > 90) f *= [1, 4, 1.4, 8][taken[p]];
+        if (taken[p] && Math.min(Math.hypot(pi * cell - from.x, pj * cell - from.z), Math.hypot(pi * cell - to.x, pj * cell - to.z)) > 90) f *= [1, 4, 1.4, 8, 8][taken[p]];
         const c = cost[s] + L * f + TURN[Math.abs(t)] * step;
         if (c < cost[ns]) { cost[ns] = c; came[ns] = s; push(ns, c + left(nk, y1)); }
       }

@@ -1593,7 +1593,7 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
   boot(sample().save);
   const { Avalanche, Groom, GUARDS, Wind, DAY_START, DAY_END, Looks } = vm.runInThisContext('({ Avalanche, Groom, GUARDS, Wind, DAY_START, DAY_END, Looks })'); Wind.share.fill(0.82);      // (as if no wind had blown)
   const run = Net.runs.find((r) => !r.planned), c = Terrain.cell;
-  for (const k of [...Object.keys(GUARDS), 'shelter', 'closed', 'lump']) assert.ok(Looks.guard(k).attributes.position.array.every(Number.isFinite), k);
+  for (const k of [...Object.keys(GUARDS).filter((k) => !GUARDS[k].dam), 'shelter', 'closed', 'lump']) assert.ok(Looks.guard(k).attributes.position.array.every(Number.isFinite), k);
   // a 40 degree face, 200 m wide, ending on the first piste
   const top = run.dense[0], end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), alive = Terrain.trees.alive.slice();
   const face = () => { for (let j = 0; j < Terrain.nz; j++) for (let i = 0; i < Terrain.nx; i++) { const x = i * c - end.x, z = j * c - end.z; if (Math.abs(x) < 100 && z > 0 && z < 300) Terrain.H[j * Terrain.nx + i] = end.y + z * 0.84; } Terrain.version++; };
@@ -1632,7 +1632,7 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
     wait(2); assert.ok(Game.cats.every((x) => !x.trip && !x.dig), 'back in the yard');
     // each kind of protection
     Game.shoot.auto = true;
-    for (const type of Object.keys(GUARDS).filter((k) => !GUARDS[k].keeps)) {
+    for (const type of Object.keys(GUARDS).filter((k) => !GUARDS[k].keeps && !GUARDS[k].dam)) {
       Game.guards = []; Avalanche.fit(); const p = Avalanche.plan(at(), type), had = Game.money = 1e8;
       assert.ok(Avalanche.build(p, type)); assert.equal(Game.money, had - p.cost); assert.ok(at().guards.length, type); assert.equal(Avalanche.plan(at(), type).n, 0, type);
       day(); const left = job();
@@ -1724,6 +1724,66 @@ test('a wedge before a pylon splits the avalanche, stays with its pylon and is k
     const own = T.find((t) => t.wedge && Math.abs(t.s - s) < 1), other = Lifts.towersValue(l.T, T); own.s += 9; Net.setTowers(l, T); assert.ok(wedged().some((q) => Math.abs(q - s - 9) < 0.2)); delete own.wedge; assert.ok(Math.abs(other - Lifts.towersValue(l.T, T) - Lifts.wedgePrice(l.T)) < 1);
     const d = copy(Game.serialize()), name = l.name; assert.deepEqual(d.lifts.find((q) => q.name === name).wedges, l.wedges); Terrain.H.set(keep); Terrain.version++; boot(d); assert.equal(Net.lifts.find((q) => q.name === name).wedges.length, at.length);
   } finally { Terrain.H.set(keep); Terrain.version++; }
+});
+
+test('a hand-drawn dam turns or stops an avalanche, a low one is run over, and it keeps off pistes, lifts and steep ground', () => {
+  boot(sample().save);
+  const { Avalanche, GUARDS, Wind, DAY_START } = vm.runInThisContext('({ Avalanche, GUARDS, Wind, DAY_START })'); Wind.share.fill(0.82);  // (the worst storm: 98 cm everywhere)
+  const run = Net.runs.find((r) => !r.planned), c = Terrain.cell, end = run.dense[run.dense.length >> 1], keep = Terrain.H.slice(), split = Terrain.split.slice(), alive = Terrain.trees.alive.slice();
+  // a 42 degree face, 130 m long, above a run-out of 100 m (17 degrees), which ends on the first piste
+  const rise = (z) => (z < 100 ? z * 0.3 : z < 230 ? 30 + (z - 100) * 0.9 : 147 + (z - 230) * 0.1);
+  for (let j = 0; j < Terrain.nz; j++) for (let i = 0; i < Terrain.nx; i++) { const x = i * c - end.x, z = j * c - end.z; if (Math.abs(x) < 230 && z > 0 && z < 420) Terrain.H[j * Terrain.nx + i] = end.y + rise(z); }
+  Terrain.split.fill(0);                                                  // (the graded pistes' finer cells would keep the old ground)
+  try {
+    for (const r of Net.runs) if (r !== run) r.planned = true;          // (only this piste, and no lifts, so that the run-out is free)
+    const lifts = Net.lifts; Net.lifts = [];
+    Net.version++; Terrain.version++; Terrain.trees.alive.fill(0); Terrain.trees.left--; Game.guards = []; Game.pack = 60; Game.swept.clear(); Avalanche.jobs = [];
+    const s = Avalanche.slopes().filter((x) => x.runs.has(run) && Math.abs(x.x - end.x) < 150 && x.z > end.z + 100).sort((a, b) => b.squares.length - a.squares.length)[0];
+    assert.ok(s, 'the face is found');
+    const fall = (cm) => Avalanche.slide(s, () => cm), ends = (f) => f.lines.map((l) => ({ x: l.way[3 * l.n] - end.x, z: l.way[3 * l.n + 1] - end.z })), at = (dx, dz) => ({ x: end.x + dx, z: end.z + dz });
+    const free = fall(80); assert.ok(free.hits.get(run) > 3, 'it reaches the piste'); assert.equal(Avalanche.state(s), 'open');
+    const put = (pts, high) => { Game.money = 1e8; const p = Avalanche.damPlan(pts, high); assert.equal(p.msg, null); assert.ok(Avalanche.build(p, 'dam')); return p; };
+    const gone = () => { Avalanche.remove(...Game.guards); Game.money = 1e8; };
+    // straight across the run-out, high enough: everything stops in front of it
+    const across = [at(-160, 50), at(160, 50)];
+    const met = Avalanche.tried(Avalanche.damPlan(across, 16)).find((t) => t.s === s);       // the preview, while it is being drawn
+    assert.ok(met.was > 0 && !met.from && Avalanche.state(s) === 'open' && !s.guards.length && fall(80).hits.has(run), 'trying a dam out builds nothing');
+    const p = put(across, 16); assert.ok(Math.abs(p.len - 320) < 1 && p.cost >= 20 * 16 * 16 * 320 && Game.money === 1e8 - p.cost);
+    assert.match(Net.liftPlan('tbar', at(0, 25), at(0, 90), true).msg, /avalanche dam/);       // (and it holds its ground against other things)
+    let f = fall(80); assert.ok(!f.hits.has(run), 'nothing on the piste'); assert.ok(ends(f).every((q) => q.z > 45), `all stays in front: ${ends(f).map((q) => Math.round(q.z))}`); assert.ok(f.need > 3 && f.need < 16, `needs ${f.need}`);
+    assert.equal(s.guards.length, 1); assert.ok(fall(120).hits.has(run), '120 cm on every square, more than any storm leaves here, would still top it'); assert.equal(Avalanche.from(s), 0); assert.equal(Avalanche.state(s), 'turned');
+    Game.time = DAY_START; Game.pack = 100; Game.swept.clear(); Avalanche.today(); assert.ok(!Avalanche.jobs.some((j) => j.s === s), 'nothing to close or shoot');
+    const real = Math.random; Math.random = () => 0;                          // it still comes down in the night, and lies at the dam
+    try { Game.weather = { ...Game.weather, kind: 'snow' }; Avalanche.night(); } finally { Math.random = real; }
+    assert.ok(Avalanche.flows.some((q) => q.s === s), 'seen to come down'); assert.ok(!run.heap, 'but not onto the piste'); Game.swept.clear(); Game.pack = 60;
+    // kept in the save
+    const d = copy(Game.serialize()); assert.deepEqual(d.guards.filter((g) => g.type === 'dam').map((g) => [g.high, g.pts.length]), [[16, 2]]);
+    gone(); assert.ok(fall(80).hits.get(run) > 3, 'without it, as before'); assert.ok(s.runs.has(run)); assert.equal(Avalanche.state(s), 'open'); assert.equal(s.guards.length, 0);
+    // too low: the snow goes over it, slower
+    put(across, 4); f = fall(120); const bare = (() => { gone(); return fall(120); })();
+    put(across, 4); f = fall(120); assert.ok(f.hits.has(run) && f.hits.get(run) < bare.hits.get(run), `${f.hits.get(run)} of ${bare.hits.get(run)}`); assert.ok(f.need > 4); gone();
+    const low = Avalanche.tried(Avalanche.damPlan(across, 4)).find((t) => t.s === s);      // the preview says what more height would do
+    assert.ok(low.from && low.higher && low.higher.high > 4 && low.higher.high % 2 === 0, `from ${low.from}, higher ${JSON.stringify(low.higher)}`);
+    put(across, low.higher.high); assert.equal(Avalanche.from(s), low.higher.from, 'and built that high, it does so'); gone();
+    // at an angle: led along it to the side
+    put([at(55, 95), at(-30, 45)], 16); f = fall(80);
+    const moved = f.lines.filter((l, k) => Math.hypot(l.way[3 * l.n] - free.lines[k].way[3 * free.lines[k].n], l.way[3 * l.n + 1] - free.lines[k].way[3 * free.lines[k].n + 1]) > 40);
+    assert.ok(moved.length >= 2, `${moved.length} of ${f.lines.length} streams led elsewhere`);
+    assert.ok(f.lines.every((l) => { for (let i = 0; i <= l.n; i++) { const x = l.way[3 * i] - end.x, z = l.way[3 * i + 1] - end.z; if (x > -26 && x < 50 && z < 45 + (x + 30) * (50 / 85) - 5) return false; } return true; }), 'none gets behind it');
+    gone();
+    // two that leave nothing for even the most snow to hit: the slope stays listed when the ground is looked at anew, as after trees are felled
+    put(across, 20); put([at(-160, 75), at(160, 75)], 20); assert.equal(Avalanche.from(s), 0); Terrain.trees.left--;
+    const again = Avalanche.slopes().find((x) => x.id === s.id); assert.ok(again && Avalanche.state(again) === 'turned', 'still listed: ' + !!again); gone();
+    // where one may not stand
+    const msg = (pts, high = 8) => Avalanche.damPlan(pts, high).msg;
+    assert.match(msg([at(-40, 16), at(40, 16)]), /piste/);       // (just inside the reshaped ground, over the piste's side)
+    assert.match(msg([at(-60, 170), at(60, 170)]), /steep/); assert.match(msg([at(-60, 60), at(-50, 60)]), /Too short/);
+    Net.lifts = lifts;
+    const l = Net.lifts.find((x) => !x.planned && x.T.kind === 'surface') || Net.lifts.find((x) => !x.planned), mid = { x: (l.a.x + l.b.x) / 2, z: (l.a.z + l.b.z) / 2 };
+    assert.match(msg([{ x: mid.x - l.dir.px * 30, z: mid.z - l.dir.pz * 30 }, { x: mid.x + l.dir.px * 30, z: mid.z + l.dir.pz * 30 }], 20), /lift|cannot cross|pylon|carriers|piste|building|station|steep/);
+    const q = Avalanche.damPlan([at(-60, 50), at(60, 50)], 8); Game.money = q.cost - 1; assert.ok(!Avalanche.build(q, 'dam') && !Game.guards.length, 'not without the money');
+    assert.equal(Avalanche.plan(s, 'dam').n, 0); assert.ok(GUARDS.dam.dam);
+  } finally { Terrain.H.set(keep); Terrain.split.set(split); Terrain.trees.alive.set(alive); Terrain.version++; }
 });
 
 test('all avalanche protection can be taken away at once, and what was free is placed again', () => {

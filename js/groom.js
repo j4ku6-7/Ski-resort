@@ -258,7 +258,7 @@ const Groom = {
   // Where the winch's cable is hooked in on job j, from the top down: posts beside the piste. A taut cable runs straight, so round a bend, or after
   // 1 000 m, the next post takes over. The first one stands above the start if there is room. to: how far down the piste (m) each one serves
   hooks(j) {
-    const P = j.path, half = j.width / 2, fps = [...Net.footprints(), ...Snow.sites()], out = [];
+    const P = j.path, half = j.width / 2, fps = [...Net.footprints(), ...Net.works()], out = [];
     const at = (s, off) => { const p = P.at(s, {}), l = Math.hypot(p.dx, p.dz) || 1, nx = -p.dz / l, nz = p.dx / l; return { s, x: p.x + nx * off, y: p.y, z: p.z + nz * off, nx, nz }; };
     const line = []; for (let s = 0; s < P.length; s += 10) line.push(at(s, 0)); line.push(at(P.length, 0));
     const free = (q) => !Net.within(fps, q.x, q.z, 2) && !Net.runs.some((r) => !r.planned && r.dense.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < r.width / 2 + 2));
@@ -387,7 +387,7 @@ const Groom = {
   take(c) {
     const q = c.pose || this.yard()[Game.cats.indexOf(c)] || Net.nodes[0], posts = [];
     for (const l of Net.lifts) if (!l.planned && l.profileP) for (const t of l.profileP.prof.slice(1, -1)) if (!t.mouth) posts.push([l.a.x + l.dir.ux * t.s, l.a.z + l.dir.uz * t.s]);
-    c.mine = true; c.trip = c.dig = c.cable = null; this.mine = { c, x: q.x, z: q.z, yaw: q.yaw || 0, v: 0, stick: [0, 0], pace: DRIVE.till / ((CATS[c.type].ha * 1e4) / 3600 / CAT_PASS), posts, fps: [...Net.footprints(), ...Snow.sites()], deck: null, run: null, why: '' };
+    c.mine = true; c.trip = c.dig = c.cable = null; this.mine = { c, x: q.x, z: q.z, yaw: q.yaw || 0, v: 0, stick: [0, 0], pace: DRIVE.till / ((CATS[c.type].ha * 1e4) / 3600 / CAT_PASS), posts, fps: [...Net.footprints(), ...Net.works()], deck: null, run: null, why: '' };
     this.share();
   },
   release() {

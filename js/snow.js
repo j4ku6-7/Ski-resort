@@ -185,7 +185,7 @@ const Snow = {
     for (let j = Math.floor((z - R - L) / c); j <= (z + R + L) / c; j++) for (let i = Math.floor((x - R - L) / c); i <= (x + R + L) / c; i++) {
       const d = segDist(i * c, j * c, A.x, A.z, B.x, B.z), k = j * Terrain.nx + i;
       if (d > R) continue;
-      if (taken[k]) return no(`${['', 'A piste', 'A lift', 'A building'][taken[k]]} is in the way.`);
+      if (taken[k]) return no(`${['', 'A piste', 'A lift', 'A building', 'An avalanche dam'][taken[k]]} is in the way.`);
       on.push({ k, h: Terrain.H[k], deep: clamp((T.r - d) * 0.5, 0, T.deep) });
     }
     if (this.streams.some((s) => s.pts.some((p) => segDist(p.x, p.z, A.x, A.z, B.x, B.z) < R))) return no('A stream runs there. Put it beside the stream.');
@@ -240,6 +240,7 @@ const Snow = {
     const { r, ox, oz, dx, dz } = best, off = r.width / 2 + 4, p = { x: best.x + ox * off, z: best.z + oz * off };
     if (Net.runs.some((o) => !o.planned && o.dense.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < o.width / 2 + 1))) return { ok: false, msg: 'Another piste runs there: try the other edge.' };
     if (!Terrain.inside(p.x, p.z) || Net.within(Net.footprints(), p.x, p.z, 3)) return { ok: false, msg: 'A building is in the way.' };
+    if (Net.within(Avalanche.sites(), p.x, p.z, 2)) return { ok: false, msg: 'An avalanche dam is in the way.' };
     return { ok: true, r, x: +p.x.toFixed(1), z: +p.z.toFixed(1), yaw: +Math.atan2(-ox + dx * 0.5, -oz + dz * 0.5).toFixed(2) };
   },
   // The network a machine can be joined to: reservoirs, and machines that already have a pipe

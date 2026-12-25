@@ -688,6 +688,8 @@ const App = {
     $('#finish-run').onclick = () => this.finishRun();
     $('#undo-run').onclick = () => this.undoRun();
     $('#drop-bend').onclick = () => this.dropBend(this.draft.sel);
+    $('#dam-low').onclick = () => this.damHeight(-DAM.step);
+    $('#dam-high').onclick = () => this.damHeight(DAM.step);
     $('#do-it').onclick = () => { const v = Net.version; this.click(); if (Net.version !== v) this.aim = null; this.updateHover(); };
     $('#more').onclick = () => $('#topbar').classList.toggle('open');
     for (const p of document.querySelectorAll('.side-panel')) p.addEventListener('pointerdown', (e) => $('#hud').classList.toggle('fold', e.target === p.firstElementChild && !$('#hud').classList.contains('fold')));
@@ -709,6 +711,7 @@ const App = {
 
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+      if (this.tool === 'avalanche' && this.guard && this.guard.plan && (e.key === '+' || e.key === '=' || e.key === '-')) { this.damHeight(e.key === '-' ? -DAM.step : DAM.step); e.preventDefault(); return; }
       if (this.tool === 'pylons' && this.edit) {
         const ed = this.edit, T = ed.l.T;
         if ((e.key === '+' || e.key === '=' || e.key === '-') && ed.sel != null) {
@@ -734,7 +737,7 @@ const App = {
         else if (this.tool === 'run') this.dropRun(); else this.setTool(this.tool === 'select' ? 'select' : this.tool);
       }
       else if (e.key === 'Enter') this.finishRun();
-      else if (e.key === 'Backspace' && (this.tool === 'run' || (this.tool === 'line' && !this.draft.sel))) { this.undoRun(); e.preventDefault(); }
+      else if (e.key === 'Backspace' && (this.tool === 'run' || (this.tool === 'line' && !this.draft.sel) || (this.tool === 'avalanche' && this.guard))) { this.undoRun(); e.preventDefault(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && this.tool === 'line') { this.dropBend(this.draft.sel); e.preventDefault(); }
       else if (e.key === 'h' || e.key === 'H') this.toggleContours();
       else if (e.key === 'r' || e.key === 'R') this.toggleRelief();
@@ -932,7 +935,7 @@ const App = {
     const h = this.hover, t = this.tool, d = this.draft;
     let hint = '';
     const at = h ? `<span class="dim">${Math.round(Terrain.elev(h.y))} m · slope ${Math.round(Terrain.slope(h.x, h.z) * 100)}%</span>` : '';
-    $('#finish-run').hidden = $('#undo-run').hidden = $('#drop-bend').hidden = true;
+    $('#finish-run').hidden = $('#undo-run').hidden = $('#drop-bend').hidden = $('#dam-low').hidden = $('#dam-high').hidden = true;
     if (t === 'select' && Game.morning) hint = this.morningHint();
     else if (t === 'select' && Game.night) hint = this.sending ? `<b>Tap the piste</b> that the ${CATS[this.sending.type].name} should groom now` : this.nightHint();
     else if (t === 'select' && this.touch) hint = 'One finger moves the map. Two zoom, turn and tilt it. Tap a lift, a run or a restaurant for its options.';
@@ -997,12 +1000,13 @@ const App = {
     }
     else if (t === 'groom') hint = Game.night ? '<b>The groomers are out.</b> ☀ Next day ends the night.' : '<b>Grooming</b>: click a piste to see its snow, and to groom it or leave it bumpy';
     else if (t === 'avalanche' && this.guard) {
-      const p = Avalanche.pick(this.guard.spots, this.guard.type);
+      const g = this.guard, p = g.plan || Avalanche.pick(g.spots, g.type);
       hint = this.guardHint();
-      $('#undo-run').hidden = false; $('#undo-run').textContent = this.guard.spots.length ? '↶ Undo' : 'Cancel';
-      $('#finish-run').hidden = !p.n; $('#finish-run').disabled = p.cost > Game.money; $('#finish-run').textContent = `Build · ${money(p.cost)}`;
+      $('#undo-run').hidden = false; $('#undo-run').textContent = g.spots.length ? '↶ Undo' : 'Cancel';
+      $('#finish-run').hidden = !p.n; $('#finish-run').disabled = !!p.msg || p.cost > Game.money; $('#finish-run').textContent = `Build · ${money(p.cost)}`;
+      if (g.plan) { $('#dam-low').hidden = $('#dam-high').hidden = false; $('#dam-low').disabled = g.high <= DAM.low; $('#dam-high').disabled = g.high >= DAM.high; }
     }
-    else if (t === 'avalanche') hint = '<b>Avalanches</b>: click a coloured slope to manage it · <span style="color:#ff8a80">red</span> has no protection, <span style="color:#8ec5ff">blue</span> is shot down, <span style="color:#8fe3a2">green</span> is held · <span style="color:#ffb074">orange</span>: how far the snow would run now';
+    else if (t === 'avalanche') hint = '<b>Avalanches</b>: click a coloured slope to manage it · <span style="color:#ff8a80">red</span> has no protection, <span style="color:#8ec5ff">blue</span> is shot down, <span style="color:#8fe3a2">green</span> is held or turned · <span style="color:#ffb074">orange</span>: how far the snow would run now';
     else if (t === 'snow') {
       const m = this.making, q = m && m.spots && m.spots.length ? Snow.quote(m.type, m.spots, m.move) : null, cost = q ? q.cost : m && m.plan ? m.plan.cost : null;
       hint = this.snowHint(q);
@@ -1232,7 +1236,7 @@ const App = {
   noWay() { return `No ${DIFF[this.lay.diff].name.toLowerCase()} way down from there to here: it is uphill, too steep or blocked by cliffs. Click somewhere nearer, pick a steeper colour, or hold and drag to draw the line yourself.`; },
   undoRun() {                                          // Backspace: the last click goes
     if (this.tool === 'line') return this.undoLine();
-    if (this.tool === 'avalanche') { if (!this.guard.spots.pop()) this.guard = null; this.refreshAvaPanel(); return this.updateHover(); }
+    if (this.tool === 'avalanche') { if (!this.guard.spots.pop()) { this.guard = null; $('#hud').classList.remove('fold'); } else if (this.guard.plan) return this.drawDam(); this.refreshAvaPanel(); return this.updateHover(); }
     if (this.tool === 'snow') return this.undoSnow();
     const d = this.draft;
     if (!d.undo.length) return;
@@ -1543,7 +1547,7 @@ const App = {
   bindAvaPanel() {
     $('#ava-stat').onclick = () => this.setTool(this.tool === 'avalanche' ? 'select' : 'avalanche');
     $('#ava-panel').onclick = (e) => {
-      const b = e.target.closest('[data-slope], [data-wedge], [data-guard], [data-off], [data-clear], [data-team], [data-auto], [data-at], [data-fire], [data-first], [data-open], [data-dig], [data-see]'), d = b && b.dataset, A = Avalanche, s = this.slope;
+      const b = e.target.closest('[data-slope], [data-wedge], [data-guard], [data-off], [data-dam], [data-undam], [data-clear], [data-team], [data-auto], [data-at], [data-fire], [data-first], [data-open], [data-dig], [data-see]'), d = b && b.dataset, A = Avalanche, s = this.slope;
       if (!b) return;
       const after = () => { this.refreshAvaPanel(); this.updateHud(); this.updateHover(); Save.write(); };
       if (d.team) { Game.patrol = clamp(Game.patrol + +d.team, 1, 9); A.today(); }
@@ -1557,7 +1561,7 @@ const App = {
       else if (d.open) return e.preventDefault(), UI.ask(`Open what lies ${s.name.replace('above', 'below the slope above')}?`, `<p>The chance that this slope comes down by itself today is ${this.chance(s)}. Whoever is in its way then gets buried. Digging one guest out costs ${money(RESCUE)}, and your reputation suffers badly.</p>`, 'Open it', () => { Game.unshut.add(s.id); A.today(); after(); });
       else if (d.clear) {
         const back = Game.guards.reduce((a, g) => a + g.cost / 2, 0);
-        return UI.ask('Remove all protection?', `<p>All exploders, nets and fences in this resort go.${Game.guards.some((g) => g.free) ? ' What was free goes back to your free pieces, to place where you want.' : ''}${back ? ` You get ${money(back)} back, half of what you paid.` : ''}</p><p>Until you put up new ones, only the patrol makes the slopes safe. After snowfall what lies below stays closed until they are done.</p>`, 'Remove all', () => { A.remove(...Game.guards); after(); });
+        return UI.ask('Remove all protection?', `<p>All exploders, nets, fences and dams in this resort go.${Game.guards.some((g) => g.free) ? ' What was free goes back to your free pieces, to place where you want.' : ''}${back ? ` You get ${money(back)} back, half of what you paid.` : ''}</p><p>Until you put up new ones, only the patrol makes the slopes safe. After snowfall what lies below stays closed until they are done.</p>`, 'Remove all', () => { A.remove(...Game.guards); after(); });
       }
       else if (d.slope === 'back') this.slope = this.guard = null;
       else if (d.wedge) this.buyWedges(Net.lifts[+d.wedge], [this.slope]);
@@ -1566,10 +1570,15 @@ const App = {
         if (!x) return;
         this.slope = x; $('#ava-panel').scrollTop = 0;
         this.flyTo({ x: x.x, y: x.y, z: x.z }, 420, q.length > 5 ? new THREE.Vector3(q[3] - q[0], 6, q[4] - q[1]) : null);
-      } else if (d.guard) { this.guard = { type: d.guard, spots: [] }; if (this.touch) $('#hud').classList.add('fold'); }
-      else if (d.off) {
-        const g = s.guards[+d.off]; if (!g) return;
-        return UI.ask(`Remove the ${GUARDS[g.type].name.replace(/^S(?=[nt])/, 's').replace(/^[TD](?=[ir])/, (c) => c.toLowerCase())}?`, `<p>${g.cost ? `You get ${money(g.cost / 2)} back, half of what you paid.` : ''} ${g.free ? 'What was free goes back to your free pieces.' : ''}</p>`, 'Remove', () => { A.remove(g); after(); });
+      } else if (d.guard) {
+        this.guard = { type: d.guard, spots: [] };
+        if (GUARDS[d.guard].dam) Object.assign(this.guard, { high: DAM.usual, plan: Avalanche.damPlan([]) });          // (drawn point by point)
+        if (this.touch) $('#hud').classList.add('fold');
+      }
+      else if (d.dam) { const g = A.dams()[+d.dam]; if (g) { const [x, z] = g.pts[g.pts.length >> 1]; this.flyTo({ x, y: Terrain.height(x, z), z }, 300); } }
+      else if (d.off || d.undam) {
+        const g = d.off ? s.guards[+d.off] : A.dams()[+d.undam]; if (!g) return;
+        return UI.ask(`Remove the ${GUARDS[g.type].name.replace(/^S(?=[nt])/, 's').replace(/^[TDA](?=[irv])/, (c) => c.toLowerCase())}?`, `<p>${g.cost ? `You get ${money(g.cost / 2)} back, half of what you paid.` : ''} ${g.free ? 'What was free goes back to your free pieces.' : ''}</p>`, 'Remove', () => { A.remove(g); after(); });
       }
       after();
     };
@@ -1585,6 +1594,11 @@ const App = {
   loadedGuns() { const told = new Set(Avalanche.jobs.filter((j) => j.now).map((j) => j.s)); return Avalanche.slopes().filter((s) => Avalanche.reached(s) && Avalanche.slide(s) && !told.has(s)); },
   // a tap on the map while protection is placed by hand: a new spot, or an old one taken back
   placeGuard(h) {
+    if (this.guard.plan) {                                        // a dam: points along its line, a tap on one takes it back
+      const { spots } = this.guard, k = spots.findIndex((p) => Math.hypot(p.x - h.x, p.z - h.z) < 12);
+      if (k >= 0) spots.splice(k, 1); else spots.push({ x: h.x, z: h.z });
+      return this.drawDam();
+    }
     const { type, spots } = this.guard, R = GUARDS[type].reach, fence = GUARDS[type].keeps, q = R ? { x: h.x, z: h.z } : fence ? Avalanche.square(Avalanche.key(h.x, h.z)) : Avalanche.squares.get(Avalanche.key(h.x, h.z)), k = spots.findIndex((p) => (R ? Math.hypot(p.x - h.x, p.z - h.z) < 30 : q && p.k === q.k));
     if (k >= 0) spots.splice(k, 1);
     else if (!q) return UI.toast('No avalanche starts there: it takes 35 to 50 degrees.');
@@ -1593,13 +1607,40 @@ const App = {
     else spots.push(q);
     this.refreshAvaPanel(); this.updateHover();
   },
+  // the dam being drawn, worked out anew after a point or its height has changed
+  drawDam() { const g = this.guard; g.plan = Avalanche.damPlan(g.spots, g.high); this.refreshAvaPanel(); this.updateHover(); },
+  damHeight(by) { if (!this.guard || !this.guard.plan) return; this.guard.high = clamp(this.guard.high + by, DAM.low, DAM.high); this.drawDam(); },
   buildGuards() {
-    const { type, spots } = this.guard, p = Avalanche.pick(spots, type);
+    const { type, spots, plan } = this.guard, p = plan ? Avalanche.damPlan(spots, this.guard.high) : Avalanche.pick(spots, type);
+    if (p.msg) return UI.toast(p.msg);
     if (p.cost > Game.money) return UI.toast(`Not enough money: it costs ${money(p.cost)}.`);
     if (!Avalanche.build(p, type)) return UI.toast('Choose a spot first.');
     this.guard = null; $('#hud').classList.remove('fold'); this.refreshAvaPanel(); this.updateHud(); this.updateHover(); Save.write();
   },
+  // the dam being drawn: its size, and why it can't stand there or what it does to the slides that pass it
+  damHint() {
+    const { spots, plan: p } = this.guard, tap = this.touch ? 'tap' : 'click';
+    if (spots.length < 2) return `<b>Avalanche dam</b>: ${tap} points along its line, below the snow; ${tap} one again to take it back`;
+    const size = `<b>Dam</b> ${fmt(Math.round(p.len))} m, <b>${p.high} m</b> high`;
+    if (p.msg) return `${size} · <b class="warn">${p.msg}</b>`;
+    // the slope that was chosen first, whatever the dam does to it; else what it changes, what it makes worse first. The rest is only counted.
+    const tried = Avalanche.tried(p), mine = this.slope && tried.find((t) => t.s.id === this.slope.id);
+    const when = (cm) => cm || Infinity, worse = (t) => when(t.from) < when(t.was), rank = (t) => (worse(t) ? 0 : !t.from ? 1 : 2);
+    const said = (t) => ` · slope ${t.s.name}: ` + (worse(t) ? `<b class="warn">now reaches ${t.on} from ${t.from} cm</b>` : !t.from ? '<b class="pos">turned, whatever falls</b>'
+      : t.from > t.was ? `reaches ${t.on} only from <b>${t.from} cm</b>, not ${t.was}` : `still reaches ${t.on} from ${t.from} cm`);
+    const met = tried.filter((t) => t !== mine && (t.was || t.from)), changed = met.filter((t) => t.from !== t.was).sort((x, y) => rank(x) - rank(y) || when(x.was) - when(y.was)), same = met.length - changed.length;
+    if (!met.length && !this.slope) return `${size} · <span class="dim">no slide that reaches anything passes here</span>`;
+    const first = !this.slope ? '' : mine ? said(mine) : ` · slope ${this.slope.name}: its snow does not pass this dam`;
+    const shown = this.slope ? '' : changed.slice(0, 2).map(said).join(''), more = changed.length - (this.slope ? 0 : Math.min(2, changed.length));
+    // the lowest height that would do better, or, when nothing changes, what else to try
+    const can = this.slope ? (mine ? [mine] : []) : met, up = can.filter((t) => t.higher).sort((x, y) => x.higher.high - y.higher.high)[0];
+    const stuck = this.slope ? mine && mine.from && mine.from === mine.was : !changed.length && met.some((t) => t.from);
+    const advice = up ? `at ${up.higher.high} m ${this.slope ? 'it' : `slope ${up.s.name}`} would be ${up.higher.from ? `reached only from ${up.higher.from} cm` : 'turned'}` : stuck ? 'no change yet: make it longer, lower down or at a slant' : '';
+    return size + first + shown + (more ? ` · ${more} ${this.slope ? 'other' : 'more'} changed` : '') + (!this.slope && same ? ` · <span class="dim">${same} slide${same > 1 ? 's pass' : ' passes'} as before</span>` : '') +
+      (advice ? ` · <span class="dim">${advice}</span>` : '');
+  },
   guardHint() {
+    if (this.guard.plan) return this.damHint();
     const { type, spots } = this.guard, T = GUARDS[type], s = this.slope;
     const near = s && T.reach ? s.squares.filter((q) => q.guns || spots.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < T.reach)).length / s.squares.length : 0;
     return `<b>${T.name}</b>: click ${T.reach ? `where it should stand, it reaches ${T.reach} m round` : T.holds ? 'the parts of the slope they should hold' : 'the crest the wind blows over, or the ground before it'}, click again to take it back` +
@@ -1620,7 +1661,7 @@ const App = {
     A.show(on, this.slope, this.guard);
     if (!on) return;
     const put = (id, html) => { const el = $(id); if (el._html !== html) el.innerHTML = el._html = html; }, all = A.slopes(), n = A.level(), s = this.slope, auto = Game.shoot.auto, row = (a, b, c = '') => `<div class="row"><span>${a}</span><b class="${c}">${b}</b></div>`;
-    const LOOK = { held: ['#1f9d43', 'barriers'], blast: ['#1f6feb', `exploders, ${auto ? 'automatic' : 'by hand'}`], open: ['#e0241b', 'no protection'] }, jobs = new Map(A.jobs.map((j) => [j.s, j]));
+    const LOOK = { held: ['#1f9d43', 'barriers'], blast: ['#1f6feb', `exploders, ${auto ? 'automatic' : 'by hand'}`], open: ['#e0241b', 'no protection'], turned: ['#1f9d43', 'a dam turns it'] }, jobs = new Map(A.jobs.map((j) => [j.s, j]));
     const shut = [...Net.runs, ...Net.lifts].filter((e) => e.shut && (e.kind !== 'lift' || !Lifts.partnerBelow(e))), heaps = Groom.buried().sort((a, b) => a.heap.sent - b.heap.sent || a.id - b.id), away = heaps.filter((r) => !r.heap.sent).length;
     // what happens on slope x today
     const now = (x) => {
@@ -1634,15 +1675,16 @@ const App = {
       row('Loose snow', `${Math.round(Game.pack)} cm, ${Math.round(A.drifted())} cm where it drifted`) + row('Tomorrow', UI.chip(lo) + (hi > lo ? ` to ${UI.chip(hi)}` : '')) +
       (shut.length ? row('Closed now', shut.length > 4 ? `${shut.length} pistes and lifts` : shut.map((e) => e.name).join(', '), 'neg') : ''));
     const shop = () => Object.entries(GUARDS).map(([k, T]) => {
+      if (T.dam) return `<button class="pick" data-guard="${k}"><span class="pk-ico">🧱</span><span class="pk-name">${T.name}</span><span class="pk-meta">drawn by hand · <b>${money(T.cost * DAM.usual ** 2 * 100)} for 100 m, ${DAM.usual} m high</b></span><span class="pk-desc">${T.desc}</span></button>`;
       const free = Game.free[k] || 0, m = A.plan(s, k).n;
       return `<button class="pick" data-guard="${k}"><span class="pk-ico">${T.holds ? '🟩' : T.reach ? '💥' : '🌬️'}</span><span class="pk-name">${T.name}</span><span class="pk-meta">${T.holds ? `each ${SIDE} × ${SIDE} m, hold ${T.holds} cm of new snow` : T.reach ? `reaches ${T.reach} m · ${money(T.shot)} a shot` : `each ${SIDE} m long, keeps ${KEEPS * 100}% of the snow that blows by`}${m && !T.keeps ? ` · ${m} for all of it` : ''} · <b>${free ? `${free} free, then ` : ''}${money(T.cost)} each</b></span><span class="pk-desc">${T.desc}</span></button>`;
     }).join('');
     const detail = () => {
       const f = A.slide(s), j = jobs.get(s), [c, text] = now(s), from = A.from(s), blast = A.state(s) === 'blast', hits = f ? [...f.hits] : [], names = (a) => A.names([...new Set(a)]);
       const reach = names([...hits.filter(([on]) => !on.e).map(([on]) => on.name), ...hits.filter(([on]) => on.e && (on.station || A.broken(on, f.hits.get(on)))).map(([on, k]) => `${A.called(on.e)} (${Math.round(k)} kPa)`)]), fix = A.repairs(f);
-      return `<b class="pk-group">Slope ${s.name}</b>` + row('Danger', `${UI.chip(A.danger(s))} ${DANGER[A.danger(s)].name}`) + row('Size / steepness', `${s.ha.toFixed(1)} ha / ${Math.round(s.deg)}°`) + row('Protection', LOOK[A.state(s)][1]) + row('Loaded by', this.loaders(s)) + row('Today', text, c) +
+      return `<b class="pk-group">Slope ${s.name}</b>` + row('Danger', `${UI.chip(A.danger(s))} ${DANGER[A.danger(s)].name}`) + row('Size / steepness', `${s.ha.toFixed(1)} ha / ${Math.round(s.deg)}°`) + row('Protection', A.state(s) === 'open' && s.dammed ? 'a dam, not enough for every storm' : LOOK[A.state(s)][1]) + row('Loaded by', this.loaders(s)) + row('Today', text, c) +
         (f ? row('If it goes now', `${fmt(Math.round(f.m3 / 100) * 100)} m³, ${SIZES[f.size]}`) + row('It runs', `${fmt(f.far)} m, up to ${Math.round(f.fast * 3.6)} km/h`) + row('It reaches', reach || 'nothing') + (fix > 500 ? row('It breaks', `about ${money(Math.round(fix / 1000) * 1000)}`, 'neg') : '') + (A.chain(s).length ? row('It sets off', A.names(A.chain(s).map((c) => `the slope ${c.s.name}`)), 'warn') : '') + row('Goes by itself today', this.chance(s)) : '') +
-        row('Reaches something', from ? `from ${from} cm of loose snow` : 'never, held by barriers') +
+        row('Reaches something', from ? `from ${from} cm of loose snow` : A.state(s) === 'turned' ? 'never, the dam turns it' : 'never, held by barriers') +
         (blast && f && !(j && j.now) ? `<button class="act" data-fire="this">💥 Shoot it down now · ${money(A.guns(s).reduce((a, g) => a + GUARDS[g.type].shot, 0))}</button>` : '') +
         (A.state(s) === 'open' ? `<label class="row"><span>The patrol goes here first</span><input type="checkbox" data-first="1"${Game.first.includes(s.id) ? ' checked' : ''}></label>` : '') +
         (j || Game.unshut.has(s.id) ? `<label class="row"><span>Keep it open below, at my risk</span><input type="checkbox" data-open="1"${Game.unshut.has(s.id) ? ' checked' : ''}></label>` : '') +
@@ -1654,6 +1696,8 @@ const App = {
     $('#av-rest').hidden = !!s;
     if (s) return;
     const dug = (r) => { const n = Game.cats.filter((c) => c.dig === r).length, t = Groom.clear(r); return !r.heap.sent ? 'nobody sent yet' : !n ? 'waits for a free groomer' : `${n} groomer${n > 1 ? 's' : ''}, ${t < DAY_END ? `done about ${clock(Math.ceil(t / 300) * 300)}` : 'done tonight'}`; };
+    put('#av-draw', `<button class="ghost-btn" data-guard="dam">🧱 Draw a dam · ${money(GUARDS.dam.cost * DAM.usual ** 2 * 100)} for 100 m</button>`);      // (first: a button to reach without scrolling)
+    put('#av-dams', (A.dams().length ? '<b class="pk-group">Dams</b>' : '') + A.dams().map((g, i) => `<div class="row"><button class="see" data-dam="${i}">🧱 ${fmt(Math.round(A.long(g.pts)))} m long, ${g.high} m high</button><button data-undam="${i}">Remove</button></div>`).join(''));
     put('#av-dig', !heaps.length ? '' : '<b class="pk-group">Buried pistes</b>' + (away > 1 ? `<button class="act" data-dig="all">🚜 Send groomers to all ${away}</button>` : '') +
       heaps.map((r) => `<div class="row"><button class="see" data-see="${r.id}"><span style="color:${DIFF[r.diff].css}">●</span> ${r.name}<br><span class="small ${r.heap.sent ? 'dim' : 'neg'}">${fmt(Math.ceil(r.heap.all / 100) * 100)} m³, ${dug(r)}</span></button><button data-dig="${r.id}">${r.heap.sent ? 'Call back' : '🚜 Send'}</button></div>`).join('') +
       `<p class="dim small">${Game.cats.length ? `${Game.cats.filter((c) => !c.dig).length} of ${Game.cats.length} groomers are free.` : 'You have no groomers: buy one under 🚜 Grooming.'}</p>`);
@@ -1667,7 +1711,7 @@ const App = {
     const rank = (x) => -10 * A.danger(x) - (A.state(x) === 'open');
     const free = Object.entries(Game.free).filter((x) => x[1] > 0).map(([k, n]) => `${n} × ${GUARDS[k].name}`).join(', ');
     put('#av-slopes', (free ? `<p class="small"><b>Free to place:</b> ${free}. Choose a slope for them.</p>` : '') +
-      (Game.guards.length ? `<button class="ghost-btn" data-clear="1">Remove all exploders, nets and fences (${Game.guards.length})</button>` : '') +
+      (Game.guards.length ? `<button class="ghost-btn" data-clear="1">Remove all exploders, nets, fences and dams (${Game.guards.length})</button>` : '') +
       ([...all].sort((a, b) => rank(a) - rank(b)).map((x) => { const [c, text] = now(x); return `<div class="row"><button class="see" data-slope="${x.id}">${UI.chip(A.danger(x))} ${x.name[0].toUpperCase() + x.name.slice(1)}<br><span class="dim small"><span style="color:${LOOK[A.state(x)][0]}">●</span> ${LOOK[A.state(x)][1]} · <span class="${c}">${text}</span></span></button></div>`; }).join('') || '<p class="dim small">None: no steep open slope lies above what you have built.</p>'));
   },
   // ---------- snowmaking ----------

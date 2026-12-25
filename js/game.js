@@ -662,9 +662,11 @@ const Net = {
     const grade = T.kind === 'belt' || T.kind === 'surface' ? Lifts.maxGroundGrade(P) : 0;
     const aName = (/^[aeiou8]/i.test(T.name) ? 'An ' : 'A ') + T.name.toLowerCase();
     let msg = null;
+    const dam = Avalanche.clash(T, P, a);                              // (nor may its rope or pylons run into a dam)
     if (a.node && a.node === b.node) msg = 'Both ends are on the same spot';
     else if (!section && this.cramped(T, a, b, !joinWith || joinWith.b !== a.node, !joinWith || joinWith.a !== b.node)) msg = CRAMPED;
     else if (len > T.maxLen) msg = `Too long. ${aName} can be at most ${fmt(T.maxLen)} m`;
+    else if (dam) msg = dam;
     else if (T.single && Lifts.inspect(T, P, a).issues.length) msg = `${aName} has no pylons, and in one free span its cabin would hit the ground here. Pick a line over a valley or up to a steep peak`;
     else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
@@ -703,6 +705,8 @@ const Net = {
     return fps.some((F) => { const dx = x - F.cx, dz = z - F.cz; return Math.abs(dx * F.ux + dz * F.uz) < F.hl + gap && Math.abs(-dx * F.uz + dz * F.ux) < F.hw + gap; });
   },
   // Buildings already standing: lodges and every lift station (planned ones too).
+  // the other things that hold ground: snow reservoirs and avalanche dams
+  works() { return [...Snow.sites(), ...Avalanche.sites()]; },
   footprints(except = []) {
     const out = [];
     for (const n of this.nodes) if (n.base) out.push({ ...(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13, hw: 13 } : Lifts.lodgeFootprint(n)), node: n });
@@ -731,7 +735,7 @@ const Net = {
     return out;
   },
 
-  freeStationSpot(T, pt, other, bottom, fps = [...this.footprints(), ...Snow.sites()], except = null) {
+  freeStationSpot(T, pt, other, bottom, fps = [...this.footprints(), ...this.works()], except = null) {
     const fpAt = (x, z) => {
       const dx = other.x - x, dz = other.z - z, d = Math.hypot(dx, dz) || 1;
       return Lifts.stationFootprint(T, { x, z }, dx / d, dz / d, bottom);
@@ -906,7 +910,7 @@ const Net = {
   // Nothing is refused halfway: `bad` lists what has to change first and `warn` what the player should know, each with the
   // point (k) or the stretch above a point (leg) it is about. memo: stretches worked out before.
   linePlan(l, pts, memo = new Map()) {
-    const T = l.T, secs = this.lineOf(l), was = this.linePoints(l), n = pts.length - 1, others = [...this.footprints(secs), ...Snow.sites()], bad = [], warn = [];
+    const T = l.T, secs = this.lineOf(l), was = this.linePoints(l), n = pts.length - 1, others = [...this.footprints(secs), ...this.works()], bad = [], warn = [];
     const flat = (p, q) => Math.hypot(q.x - p.x, q.z - p.z), up = (p, q) => Terrain.height(q.x, q.z) - Terrain.height(p.x, p.z);
     const name = (k) => (k === 0 ? 'bottom station' : k === n ? 'top station' : T.bends ? 'curve pylon' : 'mid-station');
     const leg = (p, q, many) => {
@@ -1039,7 +1043,7 @@ const Net = {
     out.home = far(r) < far(n) ? { x: r.x, z: r.z, junction: r } : n && { x: n.x, z: n.z, node: n };
     out.cost = l.planned ? 0 : (except ? 0 : E.cost) + Terrain.treesNear([p], 10).length * TREE_COST;
     if (!Terrain.inside(p.x, p.z)) return { ...out, msg: 'Outside the map' };
-    if (this.within([...this.footprints(), ...Snow.sites()], p.x, p.z, 6)) return { ...out, msg: 'Something stands in the way there' };
+    if (this.within([...this.footprints(), ...this.works()], p.x, p.z, 6)) return { ...out, msg: 'Something stands in the way there' };
     if (rise > E.rise || rise < -E.fall) return { ...out, msg: `The ground ${rise > 0 ? 'rises' : 'falls'} too steeply beside the track here (${Math.round(100 * Math.abs(rise))}%), so riders couldn't ski off. Try the other side or another place` };
     if (out.cost && out.cost > Game.money) return { ...out, msg: `Not enough money (${money(out.cost)})` };       // (a free move works in debt too)
     return { ...out, ok: true };
@@ -1136,6 +1140,8 @@ const Net = {
     const volume = ew.cut + ew.fill, cost = volume * EARTH_COST + trees * TREE_COST;
     const out = { op, ew, trees, volume, cost, ok: false };
     if (op.pts.some((p) => this.within(Snow.sites(), p.x, p.z, op.half))) return { ...out, msg: 'A reservoir is there: remove it first (🌨️ Snowmaking)' };
+    const dams = Avalanche.sites();
+    if (op.pts.some((p) => this.within(dams, p.x, p.z, op.half))) return { ...out, msg: 'An avalanche dam is there: remove it first (❄ Avalanches)' };
     if (volume < 1) return { ...out, msg: op.back ? 'Nothing was dug or filled here' : op.smooth ? 'The ground here is already smooth' : 'The ground here is already level' };
     if (cost > Game.money) return { ...out, msg: `Not enough money (${money(cost)})` };
     return { ...out, ok: true, msg: null };
@@ -1172,7 +1178,7 @@ const Net = {
     const e = 10, gx = Terrain.height(x + e, z) - Terrain.height(x - e, z), gz = Terrain.height(x, z + e) - Terrain.height(x, z - e);
     const rot = Math.hypot(gx, gz) > 0.5 ? Math.atan2(-gx, -gz) : Math.atan2(attach.x - x, attach.z - z);   // terrace downhill
     const fp = this.foodFootprint({ x, z }, type, rot);
-    if ([...this.footprints(), ...Snow.sites()].some((f) => Lifts.overlaps(fp, f))) return { ...out, attach, rot, fp, msg: 'It would overlap another building' };
+    if ([...this.footprints(), ...this.works()].some((f) => Lifts.overlaps(fp, f))) return { ...out, attach, rot, fp, msg: 'It would overlap another building' };
     const under = [];
     for (let u = -1; u <= 1; u += 0.25) for (let v = -1; v <= 1; v += 0.25) under.push({ x: fp.cx + fp.ux * fp.hl * u - fp.uz * fp.hw * v, z: fp.cz + fp.uz * fp.hl * u + fp.ux * fp.hw * v });
     const pistes = this.fieldsNear(boxOf(under, 5));
@@ -1699,6 +1705,7 @@ const Net = {
     else if (climb > 10) msg = `This line climbs ${Math.round(climb)} m uphill — follow the slope down${bridged ? '' : ` (too far or too high on the other side for a bridge of ${BRIDGE_MAX} m)`}`;
     else if (blocked) msg = `${blocked.name} is in the way of the bridge`;
     else if (dense.some((p) => !p.deck && this.within(Snow.sites(), p.x, p.z, width / 2))) msg = 'A reservoir is in the way';
+    else if (((dams) => dense.some((p) => !p.deck && this.within(dams, p.x, p.z, width / 2)))(Avalanche.sites())) msg = 'An avalanche dam is in the way';
     else if (maxG > 0.9) msg = `Too steep to groom (${Math.round(maxG * 100)}% in places, at most 90%)${earth ? '' : '. Turn on “Shape the ground” or take a gentler line'}`;
     else if (!free && cost > Game.money) msg = 'Not enough money';
     return { ok: !msg, msg, dense, path, len, drop, maxG, diff, cost, build, trees, colors, steepAt, points,
@@ -3090,6 +3097,7 @@ const Game = {
     for (const b of d.bases) { const n = Net.nodes.find((x) => x.base && x.name === b.name); if (n) byId.set(b.id, n); }
     for (const n of d.nodes) byId.set(n.id, Net.addNode(n.x, n.z, n.food ? { food: { ...n.food } } : {}));
     const P = (n) => ({ x: n.x, z: n.z, node: n, keep: true });
+    this.guards = (d.guards || []).filter((g) => GUARDS[g.type] && (!GUARDS[g.type].dam || (g.pts || []).length > 1)).map((g) => (g.cost || g.free ? g : { ...g, free: g.squares ? g.squares.length : 1 }));      // (older versions put up free ones themselves)
     for (const l of d.lifts) {
       const plan = Net.liftPlan(l.type, P(byId.get(l.a)), P(byId.get(l.b)), true, false, false);
       if (l.towers) plan.customTowers = l.towers;
@@ -3139,7 +3147,7 @@ const Game = {
     this.weather = d.weather && WEATHER[d.weather.kind] ? { dir: 7, ...d.weather } : this.newWeather(null);                       // (it had no direction in older saves)
     this.nextWeather = d.nextWeather && WEATHER[d.nextWeather.kind] ? { dir: 7, ...d.nextWeather } : null;
     this.gotCats = !d.cats; if (d.cats) this.cats = d.cats.filter((c) => CATS[c.type]); else Groom.fleet();
-    this.pack = d.pack != null ? +d.pack : 10; this.swept = new Map(d.swept || []); this.guards = (d.guards || []).filter((g) => GUARDS[g.type]).map((g) => (g.cost || g.free ? g : { ...g, free: g.squares ? g.squares.length : 1 }));      // (older versions put up free ones themselves)
+    this.pack = d.pack != null ? +d.pack : 10; this.swept = new Map(d.swept || []);
     this.patrol = clamp(+d.patrol || 1, 1, 9);
     this.shoot = { auto: !!(d.shoot && d.shoot.auto), at: clamp(d.shoot && +d.shoot.at || 40, 30, 80) }; this.first = d.first || []; this.unshut = new Set(d.unshut);
     for (const i of d.hit || []) if (Net.lifts[i]) Net.lifts[i].hit = this.day;

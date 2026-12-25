@@ -1266,6 +1266,7 @@ const Lifts = {
         if (t.mode === 'hold' && t.press && t.deg > 0.3) issues.push(`${name}: the rope presses down but only has top wheels. Use bottom or both.`);
       });
     }
+    const dam = Avalanche.clash(T, P, a); if (dam) issues.push(dam);    // (a pylon moved into one, or a rope too low over it)
     return { issues, samples };
   },
 
