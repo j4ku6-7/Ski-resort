@@ -424,7 +424,7 @@ test('T-bar hangers go round the wheel of every station type without touching it
   }
   const l = Net.buildLift(plan);
   // across, half the length, and height below the rope, as they are drawn
-  const parts = [['arm', -0.06, 0.5, 0.06, -1.5, -0.2], ['spring box', -0.25, 0.25, 0.5, -2.45, -1.45], ['bar', -1.4, 1.4, 0.15, -3.85, -3.5]];
+  const parts = [['arm', -0.45, -0.22, 0.06, -0.5, -0.2], ['arm', -0.55, -0.34, 0.06, -1, -0.5], ['arm', -0.45, 0.05, 0.06, -1.45, -1], ['spring box', -0.25, 0.25, 0.5, -2.45, -1.45], ['bar', -1.4, 1.4, 0.15, -3.85, -3.5]];
   for (const style of Object.keys(Lifts.stylesOf(l.T))) {
     Lifts.setStyle(l, style);
     for (const [end, node] of [['bot', l.a], ['top', l.b]]) {
@@ -433,6 +433,11 @@ test('T-bar hangers go round the wheel of every station type without touching it
         if (!m.isMesh || m.isInstancedMesh || m.material === Lifts.M.ropeMesh) continue;
         const P = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry).attributes.position;
         for (let i = 0; i < P.count; i += 3) { const q = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k)); if (q.some((w) => Math.hypot(w.x - node.x, w.z - node.z) < 25)) tris.push(q); }
+      }
+      // the big wheels too (they are drawn as copies of one shared shape; the arms do run round the upright sheaves' rims)
+      for (const { key, mesh, items } of l.spin) if (key !== 'sheave' && key !== 'spoked') for (const it of items) if (Math.hypot(it.base.elements[12] - node.x, it.base.elements[14] - node.z) < 25) {
+        const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry, P = g.attributes.position;
+        for (let i = 0; i < P.count; i += 3) tris.push([0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(it.base)));
       }
       assert.ok(tris.length > 100, `${style}: no station found`);
       for (let d = 0; d < way.length; d += 0.4) spots.push(way.at(d, {}));
@@ -615,6 +620,28 @@ test('huts and platforms go beside a piste, never on one', () => {
     beside += at(65).ok;
   }
   assert.ok(beside > 10, 'there is room beside them');
+});
+
+test('T-bar hangers pass every pylon style without touching it, on both ropes, held from below or above', () => {
+  // (the pylons' steelwork only: a mode is forced on the mid-line ones, and the rope's own sheaves are left out, as on a span as steep
+  // as 45 degrees a spring box hanging plumb still passes through the one under it)
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save);
+  Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
+  const n = Net.nodes.find((x) => x.base), hits = new Set();
+  let plan = null;
+  for (let a = 0; a < 6.28; a += 0.2) { const p = Net.liftPlan('tbar', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 700, z: n.z + Math.sin(a) * 700 }); if (p.ok && (!plan || p.towers > plan.towers)) plan = p; }
+  assert.ok(plan && plan.towers > 2, 'a T-bar with a few pylons');
+  const l = Net.buildLift(plan); l.opt.open = true;
+  const towers = l.profileP.prof.slice(1, -1).map(({ s, y }) => ({ s, h: y - l.profileP.ground(s) }));
+  assert.ok(l.T.pylons.length >= 4);
+  const mid = (s) => s > 60 && s < l.profileP.hl - 60;
+  for (const style of l.T.pylons) for (const mode of ['auto', 'support', 'hold', 'both']) {
+    l.opt.pylon = style; l.customTowers = towers.map((w) => ({ ...w, mode: mid(w.s) ? mode : 'auto' })); Net.rebuildLift(l);
+    const at = l.profileP.prof.slice(1, -1).filter(({ s }) => mode === 'auto' || mid(s)).map(({ s }) => ({ x: l.a.x + l.dir.ux * s, z: l.a.z + l.dir.uz * s }));
+    for (const part of struck([l], (p) => at.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 8), 60, (x, i) => { x.dist = 1000 + i * 0.5; }, TBAR_LINES(), ['spoked', 'sheave'])) hits.add(`${style}, ${mode}: ${part}`);
+  }
+  assert.deepEqual([...hits], []);
 });
 
 test('Poma poles pass the pylons without touching them', () => {
@@ -879,23 +906,64 @@ test('a modern Poma has platters all round the rope and never runs out of them',
 });
 
 // which parts of a Poma's platters run through the lifts' steelwork where near(point) says to look, over n pictures; move(lift, k): the next one
+// a T-bar's arm (bulging away from the big wheels' middles), spring box, pole and T; drawn 2.5 times life size, in metres here (a rod's length is in its matrix)
+const TBAR_LINES = () => {
+  const { tbar, tbarO, surfRod, surfRodO, tbarEnd } = Game.carMeshes, lines = [[tbarEnd, 'T', -1.38, 0, 1.38, 0]];
+  for (const im of [tbar, tbarO]) lines.push([im, 'arm', -0.36, -0.4, -0.5, -0.68], [im, 'arm', -0.5, -0.68, -0.4, -1.1], [im, 'arm', -0.4, -1.1, 0, -1.55], [im, 'spring box', 0, -1.45, 0, -2.45], [im, 'spring box', -0.22, -1.95, 0.22, -1.95]);
+  for (const im of [surfRod, surfRodO]) lines.push([im, 'rod', 0, 0, 0, -2.5]);
+  return lines;
+};
 const POMA_LINES = () => { const { poma, pomaEnd } = Game.carMeshes; return [[poma, 'arm', 0.4, -0.4, 0.4, -1.7], [poma, 'elbow', 0.4, -1.7, 0, -2.15], [poma, 'pole', 0, -2.15, 0, -POMA_PERCH + 0.2], [pomaEnd, 'platter', 0, 0.2, 0, -0.6]]; };
-function struck(lifts, near, n, move, lines = POMA_LINES()) {
-  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = [], hits = new Set();
-  const take = (g, W) => {
-    const P = g.attributes.position;
-    for (let i = 0; i < P.count; i += 3) {
-      const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(W));
-      if (near(t[0])) tris.push(t);
-    }
-  };
+// a mesh's triangles near enough, and those of the lifts' fixed steelwork (not the ropes and tyres)
+function trisOf(tris, near, g, W) {
+  const P = g.attributes.position;
+  for (let i = 0; i < P.count; i += 3) {
+    const t = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(P, i + k).applyMatrix4(W));
+    if (near(t[0])) tris.push(t);
+  }
+  return tris;
+}
+function steelOf(lifts, near) {
+  const tris = [];
   for (const l of lifts) {
     l.vis.updateMatrixWorld(true);
-    l.vis.traverse((m) => {                              // (the arms do run round the upright wheels' rims)
-      if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) take(m.geometry, m.matrixWorld);
+    l.vis.traverse((m) => {
+      if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) trisOf(tris, near, m.geometry, m.matrixWorld);
     });
-    for (const { key, mesh, items } of l.spin) if (l.T.model === 'tbar' ? key !== 'bull' : ['flat', 'disc', 'eight'].includes(key)) for (const it of items) take(mesh.geometry, it.base);
   }
+  return tris;
+}
+const dense = (pts) => pts.flatMap((p, i) => { const b = i && pts[i - 1], n = b ? Math.ceil(p.distanceTo(b) / 0.3) || 1 : 1; return b ? Array.from({ length: n }, (_, k) => b.clone().lerp(p, (k + 1) / n)) : [p]; });
+// at a T-bar bend each wheel turns the way its rope runs (else it goes into hits), and no steelwork stands in a big wheel's rim or spokes
+function bendWheels(low, high, what, hits) {
+  const at = low.b, near = (p, d) => Math.hypot(p.x - at.x, p.z - at.z) < d, V = (p) => new THREE.Vector3(p.x, p.y, p.z);
+  const along = [[low.ropeUp, high.ropeUp], [high.downPath, low.downPath]].flatMap(([A, B]) => { const pts = dense([...A.pts, ...B.pts].map(V)); return pts.slice(1).map((p, i) => ({ p, t: p.clone().sub(pts[i]).normalize() })).filter((q) => near(q.p, 32)); });
+  const steel = steelOf([low, high], (p) => near(p, 40)), ray = new THREE.Ray(), hit = new THREE.Vector3(), c = new THREE.Vector3(), a = new THREE.Vector3();
+  let wheels = 0, big = 0;
+  for (const l of [low, high]) for (const { key, items } of l.spin) for (const it of items) {
+    c.setFromMatrixPosition(it.base); a.setFromMatrixColumn(it.base, 0).normalize();
+    if (!['eight', 'disc', 'sheave'].includes(key) || !near(c, 32)) continue;
+    let best = null;
+    for (const q of along) { const d = q.p.clone().sub(c), h = d.dot(a), off = Math.hypot(h, d.addScaledVector(a, -h).length() - it.R); if (!best || off < best.off) best = { off, d: d.clone(), t: q.t }; }
+    if (best.off > 0.4) continue;                                                // (no rope on it)
+    wheels++; if (it.sign * a.clone().cross(best.d).dot(best.t) <= 0) hits.add(`${what}: a ${key} wheel turns backwards`);
+    if (key !== 'eight') continue;
+    big++;                                                                       // (its axle is x, its radius 1; 1.04 is the flange)
+    const P = (x, r, f) => new THREE.Vector3(x, r * Math.cos(f), r * Math.sin(f)).applyMatrix4(it.base), lines = [];
+    for (let k = 0; k < 64; k++) for (const [x, r] of [[-0.064, 1.04], [0, 1], [0.064, 1.04]]) lines.push([P(x, r, (k * Math.PI) / 32), P(x, r, ((k + 1) * Math.PI) / 32)]);
+    for (let k = 0; k < 36; k++) lines.push([P(0, 0.12, (k * Math.PI) / 18), P(0, 1, (k * Math.PI) / 18)]);
+    const close = steel.filter((t) => t[0].distanceTo(c) < it.R * 1.2 + t[0].distanceTo(t[1]) + t[0].distanceTo(t[2]));
+    for (const [from, to] of lines) {
+      const len = from.distanceTo(to); ray.set(from, to.clone().sub(from).normalize());
+      if (close.some(([x, y, z]) => ray.intersectTriangle(x, y, z, false, hit) && hit.distanceTo(from) <= len)) { hits.add(`${what}: steelwork in a big wheel`); break; }
+    }
+  }
+  assert.equal(big, 3, `${what}: three big wheels with a rope on each`); assert.ok(wheels > 10, `${what}: ${wheels} wheels checked`);
+}
+function struck(lifts, near, n, move, lines = POMA_LINES(), skip = []) {
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = steelOf(lifts, near), hits = new Set();
+  // (the arms do run round the upright wheels' rims)
+  for (const l of lifts) for (const { key, mesh, items } of l.spin) if (l.T.model === 'tbar' ? key !== 'bull' && !skip.includes(key) : ['flat', 'disc', 'eight'].includes(key)) for (const it of items) trisOf(tris, near, mesh.geometry, it.base);
   assert.ok(tris.length > 1000);
   let passed = 0;
   for (let i = 0; i < n; i++) {
@@ -1008,15 +1076,30 @@ test('T-bars pass every type of T-bar curve pylon without touching it, and both 
         for (let i = 1; i < p.length; i++) if (near(p[i], 30) && p[i].distanceTo(p[i - 1]) > 0.02) d.push(p[i].clone().sub(p[i - 1]));
         for (let i = 1; i < d.length; i++) assert.ok(d[i].angleTo(d[i - 1]) < 0.13, `${what}: a kink of ${d[i].angleTo(d[i - 1])}`);
       }
-      // (their shapes are drawn 2.5 times life size, in metres here; a rod's length is in its matrix)
-      const { tbar, tbarO, surfRod, surfRodO, tbarEnd } = Game.carMeshes, lines = [[tbarEnd, 'T', -1.38, 0, 1.38, 0]];
-      for (const im of [tbar, tbarO]) lines.push([im, 'arm', 0.33, -0.4, 0.45, -0.68], [im, 'arm', 0.45, -0.68, 0.38, -1.1], [im, 'arm', 0.38, -1.1, 0, -1.55], [im, 'spring box', 0, -1.45, 0, -2.45], [im, 'spring box', -0.22, -1.95, 0.22, -1.95]);
-      for (const im of [surfRod, surfRodO]) lines.push([im, 'rod', 0, 0, 0, -2.5]);
+      // an empty bar hangs 3.7 m under its rope and is 2.8 m across: nowhere may one reach the riders' rope, or the return rope somewhere else
+      const [back, front] = [[high.downPath, low.downPath], [low.ropeUp, high.ropeUp]].map(([A, B]) => dense([...A.pts, ...B.pts].map(V)).filter((p) => near(p, 30)));
+      let gap = 99;
+      back.forEach((p, i) => {
+        for (const o of front) if (Math.hypot(p.x - o.x, p.z - o.z) < 1.4) gap = Math.min(gap, p.y - o.y);
+        for (let j = i + 40; j < back.length; j++) if (Math.hypot(p.x - back[j].x, p.z - back[j].z) < 1.4) gap = Math.min(gap, Math.abs(p.y - back[j].y));
+      });
+      assert.ok(gap > 3.7, `${what}: a bar ${gap.toFixed(2)} m from the other rope`);
       for (const l of [low, high]) l.opt.open = true;
-      for (const part of struck([low, high], (p) => near(p, 26), 60, (l, i) => { l.dist = 1000 + i * 0.4; }, lines)) hits.add(`${what}: ${part}`);
+      for (const part of struck([low, high], (p) => near(p, 26), 60, (l, i) => { l.dist = 1000 + i * 0.4; }, TBAR_LINES())) hits.add(`${what}: ${part}`);
+      bendWheels(low, high, what, hits);
     }
     boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds.at(-1), kinds.at(-1)], 'after loading');
   }
+  assert.deepEqual([...hits], []);
+});
+
+test('on broken ground no strut of a T-bar whirl stands in its wheels', () => {
+  vm.runInThisContext(read('data/hintertux.js'), { filename: 'data/hintertux.js' });
+  const map = window.SKI_MAPS.hintertux, save = sample().save, scene = new THREE.Scene(); save.lifts = []; save.runs = [];
+  Terrain.load(map); scene.add(Terrain.buildMesh(), Terrain.buildTrees()); Labels.items.clear(); Labels.init(el()); Game.init(map, scene); Game.restore({ ...copy(save), map: 'hintertux' }); Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), P = (m) => ({ x: m.x, z: m.z, node: m }), to = (p, b) => ({ x: p.x + Math.cos(b) * 220, z: p.z + Math.sin(b) * 220 });
+  const low = Net.buildLift(Net.liftPlan('tbar', P(n), to(n, 0.05))), high = Net.buildLift(Net.liftPlan('tbar', P(low.b), to(low.b, 0.05 - 0.6))), hits = new Set();
+  bendWheels(low, high, 'broken ground', hits);                        // the return rope's sheaves stand far below its wheel here
   assert.deepEqual([...hits], []);
 });
 
