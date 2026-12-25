@@ -13,6 +13,10 @@ const PYLONS = {
   funitelBox: { name: 'Funitel: box-leg A tower', cost: 1.5, hMult: 1.4, desc: 'After Val Thorens: two box legs leaning together across the line, cross-braced low down and joined by a panel and a head box, under a deep truss beam; the sheave trains hang below it in cage frames.' },
   portal: { name: 'Portal frame', cost: 1.3, hMult: 1.25, desc: 'Two legs and a cross beam, straddling wide ropes.' },
   latticePortal: { name: 'Lattice portal', cost: 1.7, hMult: 1.6, desc: 'Two four-legged lattice towers joined by a box-truss girder, straddling the ropes. Expensive, can be built very tall.' },
+  tbarLean: { name: 'Leaning tube mast', cost: 1.1, hMult: 1, desc: 'A galvanised mast leaning in from beside the return rope, with a ladder, a crossarm for the sheaves, a lifting frame on top and floodlights.' },
+  tbarSlimPortal: { name: 'Slim lattice portal', cost: 1.4, hMult: 1.3, desc: 'Two light lattice legs leaning together under a flat lattice beam.' },
+  tbarArch: { name: 'Arched lattice portal', cost: 1.5, hMult: 1.3, desc: 'Lattice legs that curve over into the beam, with a grated platform by the sheaves.' },
+  tbarSlimMast: { name: 'Slim lattice mast', cost: 1.2, hMult: 1.4, desc: 'A narrow lattice mast between the ropes under a braced crossarm.' },
   twin: { name: 'Twin-leg compression pylon', cost: 2.2, hMult: 1.1, perPylon: true, desc: 'Two box legs one behind the other along the line, under one long platform head with long sheave trains, wide walkways and a gantry over the ropes at each end: for big bends.' },
   pomaStd: { name: 'Poma pylon', cost: 1, hMult: 1, desc: 'A round mast with a ladder between the ropes. On each rope a bracket carries two big spoked wheels on a rocker: the lower one carries the rope, the upper one presses it down. The return rope runs higher than the uphill rope. Platforms and rope catchers at the head.' },
   pomaDip: { name: 'Terrain pylon (uphill rope only)', cost: 0.7, hMult: 1, perPylon: true, desc: 'A shorter pylon that only holds the uphill rope down where the slope changes, so it follows the ground and the poles needn\'t reach so far. The return rope spans straight over it.' },
@@ -32,7 +36,7 @@ const LIFT_TYPES = {
     desc: 'A conveyor belt for the beginner area. Short and gentle only.',
   },
   tbar: {
-    name: 'T-bar', windMax: 75, icon: '⊤', kind: 'surface', model: 'tbar', pylons: ['tube', 'portal', 'latticePortal', 'lattice'], bends: true, maxBend: 35, bendCost: 14000,
+    name: 'T-bar', windMax: 75, icon: '⊤', kind: 'surface', model: 'tbar', pylons: ['tube', 'portal', 'latticePortal', 'lattice', 'tbarLean', 'tbarSlimPortal', 'tbarArch', 'tbarSlimMast'], bends: true, maxBend: 35, bendCost: 14000,
     maxSpan: 150, maxTowerH: 18,
     speed: 3, interval: 4.5, seats: 2, maxLen: 3000, maxGrade: 0.6,
     baseCost: 30000, perM: 45, towerCost: 3000, opBase: 1200, opPerM: 0.8, cold: 1.2,
@@ -3017,6 +3021,8 @@ const Lifts = {
         this._box(parts, 'steel', FS, xb * 2, bh, 2 * k, 0, yB + bh / 2, 0);
         if (tieY > 3) this._box(parts, 'steel', FS, lx * 2, 0.8, 0.9, 0, tieY, 0);
       } else this._latticePortal(parts, F, FS, yB, lx, tieY, k);
+    } else if (style.startsWith('tbar')) {
+      this._tbarPylon(parts, style, T, FS, ((topAbs - gy) * HL) / Math.max(1, H), (ropeTop * HL) / Math.max(1, H), ladder);
     } else {
       const rb = surface ? 0.8 : 1.4 + HL * 0.02, rt = surface ? 0.55 : 1.0;
       const yC = overhead ? ((topAbs - gy) * HL) / Math.max(1, H) + 0.2 : HL;
@@ -4270,6 +4276,73 @@ const Lifts = {
   // carriers; across the top a box-truss girder that carries the sheave trains; knee braces in the
   // corners; and a lattice tie lower down where the carriers clear it. lx: leg axis, tieY: tie height.
   // HL: height of the girder's bottom (over the ropes); k: size factor (T-bar portals are much lighter).
+  // The T-bar's own pylon styles, after photos. Y: how high the sheaves' hangers end, the underside of what carries them;
+  // rope: how high the ropes run.
+  // The riders are pulled up the track under the rope on -x, so a mast that stands out to a side does so beside the return rope.
+  _tbarPylon(parts, style, T, FS, Y, rope, ladder) {
+    const g = T.gauge, tube = (a, b, r, k = 'galv') => this._tube(parts, k, FS, a, b, r), box = (w, h, d, x, y, z, k = 'galv') => this._box(parts, k, FS, w, h, d, x, y, z);
+    // a flat lattice girder between two chords with the same number of corners: the chords, rungs and zigzags
+    const truss = (a, b, r = 0.13) => {
+      for (let i = 0; i + 1 < a.length; i++) {
+        const n = Math.max(1, Math.round(Math.hypot(a[i + 1][0] - a[i][0], a[i + 1][1] - a[i][1]) / 1.3));
+        const at = (c, k) => c[i].map((v, j) => v + ((c[i + 1][j] - v) * k) / n);
+        tube(a[i], a[i + 1], r); tube(b[i], b[i + 1], r);
+        for (let k = 0; k < n; k++) { tube(at(a, k), at(b, k), r * 0.55); tube(k % 2 ? at(b, k) : at(a, k), k % 2 ? at(a, k + 1) : at(b, k + 1), r * 0.55); }
+        tube(a[i + 1], b[i + 1], r * 0.55);
+      }
+    };
+    if (style === 'tbarLean') {
+      // it leans only as far as keeps it clear of the hanging bars, down to 5.5 m under the rope: less the shorter it is from
+      // its own ground, which is higher out there on a side slope
+      const low = Math.max(this._floor(FS, 0, 0), this._floor(FS, g + 0.5, 0)) + 0.9;
+      const xf = Math.max(0, Math.min(g + 0.5, ((g - 2.3) * (Y - low)) / (Y - rope + 5.5)));
+      const y0 = this._footing(parts, FS, 2.2, 2.2, xf, 0, 0.6), h = Math.max(1, Y - y0);
+      const on = (u, dx = 0, dz = 0) => [xf * (1 - u) + dx, y0 + h * u, dz];
+      tube(on(-0.01), on(1), 0.48);
+      for (const dx of [-0.32, 0.32]) tube(on(0.03, dx, 0.62), on(0.94, dx, 0.62), 0.05);
+      for (let y = 0.6; y < h - 0.9; y += 0.8) tube(on(y / h, -0.32, 0.62), on(y / h, 0.32, 0.62), 0.04);
+      box(2 * g + 1, 0.4, 0.45, 0, Y + 0.2, 0);                                                         // crossarm
+      for (const s of [-1, 1]) {
+        tube([s * 1.7, Y, 0], on(1 - 1.4 / h), 0.12);                                                  // gussets to the mast
+        tube([s * 1.3, Y + 0.4, 0], [s * 2.4, Y + 1.8, 0], 0.11);                                      // the lifting frame over it
+        tube([s * 2.2, Y, 0], [s * 2.2, Y - 1.15, 0], 0.06);
+      }
+      box(2 * g - 1.8, 0.25, 0.3, 0, Y + 1.9, 0);
+      for (const [a, b] of [[[-0.6, Y + 2], [-0.6, Y + 2.7]], [[-0.6, Y + 2.7], [0.6, Y + 2.7]], [[0.6, Y + 2.7], [0.6, Y + 2]]]) tube([...a, 0], [...b, 0], 0.07);
+      tube([-2.3, Y - 1.15, 0], [2.3, Y - 1.15, 0], 0.09);                                              // floodlights
+      for (const x of [-1.8, -0.7, 1.8]) { box(0.85, 0.4, 0.7, x, Y - 1.45, 0); box(0.75, 0.06, 0.6, x, Y - 1.68, 0, 'dark'); }
+    } else if (style === 'tbarSlimPortal') {
+      const X = g + 2.4;                                                                                // beyond the riders and the bars
+      for (const s of [-1, 1]) {
+        const y0 = this._footing(parts, FS, 1.8, 1.4, s * (X + 1.1), 0, 0.5);
+        truss([[s * (X + 1.5), y0, 0], [s * (X + 0.45), Y + 0.9, 0]], [[s * (X + 0.7), y0, 0], [s * (X - 0.15), Y, 0]]);
+      }
+      truss([[-X + 0.15, Y, 0], [X - 0.15, Y, 0]], [[-X - 0.45, Y + 0.9, 0], [X + 0.45, Y + 0.9, 0]]);
+    } else if (style === 'tbarArch') {
+      const X = g + 2.3;
+      for (const s of [-1, 1]) {
+        const y0 = this._footing(parts, FS, 2, 1.4, s * (X + 0.7), 0, 0.5);
+        truss([[s * (X + 1.2), y0, 0], [s * (X + 0.95), Y - 2.3, 0], [s * (X + 0.2), Y + 0.1, 0], [s * (X - 1.9), Y + 0.9, 0], [0, Y + 0.9, 0]],
+          [[s * (X + 0.2), y0, 0], [s * X, Y - 2.4, 0], [s * (X - 0.6), Y - 0.75, 0], [s * (X - 2.2), Y, 0], [0, Y, 0]]);
+      }
+      box(2.2, 0.1, 1.5, 1.6, Y - 1, 0, 'grate');                                                       // platform by the sheaves
+      for (const x of [0.5, 2.7]) for (const z of [-0.75, 0.75]) tube([x, Y - 1, z], [x, Y, z], 0.05);
+      for (const z of [-0.75, 0.75]) tube([0.5, Y - 0.25, z], [2.7, Y - 0.25, z], 0.05);
+    } else {
+      const y0 = this._footing(parts, FS, 2.4, 2.4, 0, 0, 0.5), segs = Math.max(3, Math.round((Y - y0) / 1.5)), C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+      const c = (u, k) => { const w = 0.75 - 0.3 * u; return [C[k % 4][0] * w, y0 + (Y - y0) * u, C[k % 4][1] * w]; };
+      for (let k = 0; k < 4; k++) tube(c(0, k), c(1, k), 0.13);
+      for (let j = 0; j < segs; j++) for (let k = 0; k < 4; k++) {
+        const u0 = j / segs, u1 = (j + 1) / segs;
+        tube(c(u1, k), c(u1, k + 1), 0.06); tube(j % 2 ? c(u0, k) : c(u0, k + 1), j % 2 ? c(u1, k + 1) : c(u1, k), 0.06);
+      }
+      ladder(FS, 0.5, y0 + 1, Y - 0.5);
+      // the crossarm: a braced girder, longer below than above
+      truss([[-g - 0.5, Y + 0.15, 0], [0, Y + 0.15, 0], [g + 0.5, Y + 0.15, 0]], [[-g + 1.2, Y + 1.5, 0], [0, Y + 1.5, 0], [g - 1.2, Y + 1.5, 0]]);
+      for (const s of [-1, 1]) { box(1, 0.45, 0.7, s * 1.3, Y - 0.3, 0); box(0.9, 0.06, 0.6, s * 1.3, Y - 0.55, 0, 'dark'); }     // lamps
+    }
+  },
+
   _latticePortal(parts, F, FS, HL, lx, tieY, k = 1) {
     const K = 'steel', C = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
     const gd = Math.max(1.1, 2.2 * k), Ht = HL + gd;                  // girder depth, tower tops
