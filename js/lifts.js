@@ -40,12 +40,12 @@ const LIFT_TYPES = {
     desc: 'A cheap surface lift that drags skiers uphill. Beginners hate it, and slopes are limited to 60%. Its line can bend round curve pylons, up to 35° at each.',
   },
   poma: {
-    name: 'Poma (button lift)', windMax: 70, icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 35, bendCost: 9000,
+    name: 'Poma (button lift)', windMax: 70, icon: '⊥', kind: 'surface', model: 'poma', pylons: ['pomaStd', 'pomaDip'], bends: true, maxBend: 45, bendCost: 9000,
     maxSpan: 140, maxTowerH: 16,
     speed: 3, interval: 3.5, seats: 1, maxLen: 3000, maxGrade: 0.55,
     baseCost: 24000, perM: 38, towerCost: 2500, opBase: 1000, opPerM: 0.7, cold: 1.2,
     gauge: 3.2, towerGap: 90, towerH: 12, maxClear: 16, sag: 0.008, comfort: -1, beginnerPenalty: 3, station: 0x8a7f6c, color: 0xc0392b,
-    desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 35° at each.',
+    desc: 'One skier at a time sits on a platter on a telescopic pole. Cheap and a bit easier for beginners than a T-bar, slopes up to 55%. Its line can bend round curve pylons, up to 45° at each.',
   },  poma2: {
     name: 'Dual Poma (twin button lift)', windMax: 70, icon: '⊥⊥', kind: 'surface', model: 'poma', pylons: ['pomaDual', 'pomaDip'], dual: true,
     maxSpan: 140, maxTowerH: 16,
@@ -196,12 +196,69 @@ const FUNI_WHEEL = { R: 4.5, out: 0.7, dip: 0.5 };
 // the trains of four rollers that bend a chairlift's or gondola's rope down in its stations: their radius, how far apart, and over what length (±) they bend it
 const ROLLERS = { r: 0.5, gap: 1.15, half: 1.725 };
 // how many spokes (or other marks) each kind of turning wheel shows, see Lifts.spinGeo
-const SPOKES = { sheave: 3, spoked: 6, bull: 6, bully: 6, flat: 12, black: 12, disc: 8, tyre: 4, wide: 12, stud: 16 };
+const SPOKES = { sheave: 3, spoked: 6, bull: 6, bully: 6, flat: 12, black: 12, eight: 8, disc: 8, tyre: 4, wide: 12, stud: 16 };
 // a bend's flat wheels, how far past them its upright ones are, and how high over the rope their arms are
 const POMA_BEND = { R: 1.5, guide: 1.65, arm: 0.9 };
 // The curve pylons a bent Poma line can have (l.opt.bend, one kind for the whole line), all after photos; the first is the
 // default. key: what they're made of or painted with; draw: with the tools of Lifts.bendPylon.
 const BENDS = {
+  // (rope: what a style changes about how one rope goes round; half: it goes straight that far each way from the middle first, so it has two wheels)
+  twin: { name: 'Two tall masts, three wheels', key: 'galv', desc: 'After a modern platter lift: two thick masts with ladders, tied at the top. One rope turns on a wheel at each mast head, the other on one wheel hung low between them, with railed platforms and a stair.',
+    rope: (ret) => (ret ? { half: 3.2 } : {}),
+    draw(B) {
+      const { far, near, arm } = B, two = far.half ? far : near, one = far.half ? near : far, H = two.half, flat = Math.abs(far.y - near.y) < 0.1;
+      const top = Math.max(far.y, near.y) + arm + (flat ? 2.6 : 1.4), u = two.w + 0.6 * Math.sign(two.w - two.x0);      // (the masts stand past the pair's hubs, clear of the hangers)
+      // a mast by each of the pair of wheels, their heads tied; one leans
+      const y0 = B.foot(u, -H - 1.6, 2.4), base = [u, y0 - 0.1, -H - 1.6], head = [u, top + 0.2, -H], along = (t) => base.map((v, j) => v + (head[j] - v) * t);
+      B.rod(base, head, 0.56, undefined, 0.34); B.climb(along(0.16), along(0.84), -0.75);
+      const y1 = B.mast(u, H, [[top + 0.2, 0.42]], 2.4); B.ladder(u, H, 0.42, y1 + 2.9, top - 2.8, 1);
+      B.bar([u, top, -H], [u, top, H], 0.4, 0.46); B.slab([u, top + 0.27, 0.8 - H], [u, top + 0.27, H - 0.8], 0.7, 0.06, 'grate');
+      for (const z of [-H, H]) {
+        B.bar([u, top, z], [two.w, top, z], 0.34, 0.4); B.bar([two.w, two.y + arm, z], [two.w, top, z], 0.34, 0.34);
+        B.wheel(two, { z, kind: 'eight' }); B.deck(Math.min(u, two.w) - 0.7, Math.max(u, two.w) + 0.7, z - 0.8, z + 0.8, top + 0.3, 'abcd');
+      }
+      // the other wheel hangs low in the middle, from a boom off the tie, under a deck between the ropes
+      const yd = one.y + arm + (flat ? 0.55 : 0.8), side = u < 0 ? -1 : 1;
+      B.bar([u, top, 0], [one.w, top, 0], 0.36, 0.42); B.bar([one.w, one.y + arm, 0], [one.w, top, 0], 0.32, 0.32); B.wheel(one, { kind: 'eight' });
+      B.deck(Math.max(-2.4, two.x0 < 0 ? two.x0 + 1.7 : -2.4), Math.min(2.4, two.x0 > 0 ? two.x0 - 1.7 : 2.4), -1.35, 1.35, yd, 'abcd'); B.bar([0, yd, 0], [0, top, 0], 0.3, 0.3);      // (the pair's hangers pass beside it)
+      const [mu, my, mz] = along((yd - base[1]) / (head[1] - base[1]));
+      if (flat || two === near) for (const [z, a] of [[-1.2, [mu, my, mz]], [1.2, [u, yd, H]]]) B.bar(a, [side * Math.min(2, Math.abs(u)), yd - 0.15, z], 0.3, 0.36);   // (never under the pair's rope)
+      B.slab([1, yd, 1.35], [1, top + 0.25, 0.3], 0.7, 0.06, 'grate');                             // the stair up
+      for (const x of [0.66, 1.34]) B.tube([x, yd + 1, 1.35], [x, top + 1.2, 0.3], 0.035);
+    } },
+  swan: { name: 'Bent mast, two wheels (Tatrapoma)', key: 'galv', desc: 'After a Slovak platter lift: a thick mast that bends over the wheels, a shorter bent one behind, platforms with a ladder between them and orange crash mats.',
+    draw(B) {
+      const { far, near, arm } = B, flat = Math.abs(far.y - near.y) < 0.1, top = Math.max(far.y, near.y) + arm + (flat ? 3 : 1.3), up = far.ret ? near : far;
+      const uM = far.w + far.R + 1.2, yK = top - 3.6, knee = [uM - 0.25, yK, 0], y0 = B.foot(uM, 0, 2.6);
+      B.rod([uM, y0 - 0.1, 0], knee, 0.62, undefined, 0.52); B.rod(knee, [far.w + 0.1, top, 0], 0.52, undefined, 0.38); B.ring(knee[0], yK, 0, 0.6, 0.3);
+      B.climb([uM, y0 + 2.8, 0], knee, -0.85); B.climb(knee, [far.w + 0.4, top + 0.5, 0], -0.75);
+      B.box(1.45, 2.6, 1.45, uM, y0 + 1.35, 0, 'orange');
+      B.bar([far.w + 0.4, top, 0], [near.w - 0.3, top, 0], 0.4, 0.5);                              // the head, out over both wheels
+      for (const r of [far, near]) { B.box(0.34, top - r.y - arm, 0.34, r.w, (top + r.y + arm) / 2, 0); B.wheel(r, { kind: 'eight' }); }
+      B.deck(near.w - 1.1, far.w + 0.9, -0.8, 0.8, top + 0.3, 'abcd');
+      const um = (near.x0 + far.x0) / 2 + 0.6, yp = up.y + arm + (flat ? 0.55 : 0.8), y2 = B.foot(um + 1.2, 2.8, 2), k2 = [um + 1.2, yp - 1.9, 2.8];
+      B.rod([um + 1.2, y2 - 0.1, 2.8], k2, 0.44, undefined, 0.38); B.rod(k2, [um, yp - 0.2, 1.1], 0.38, undefined, 0.28); B.ring(k2[0], k2[1], 2.8, 0.45, 0.24);
+      B.box(1.1, 2.6, 1.1, um + 1.2, y2 + 1.35, 2.8, 'orange');
+      B.deck(um - 2, um + 1.8, -0.4, 1.7, yp, 'abcd'); B.bar([um - 1, yp, 0.5], [um - 1, top, 0.3], 0.18);
+      B.climb([um, yp, 1.65], [um, top + 1.2, 0.85], 0.01);
+    } },
+  diablerets: { name: 'Slim mast, a wheel each side (Les Diablerets)', key: 'galv', desc: 'After the Vieille Case platter lift at Les Diablerets (1996-2016), which turned three times: one slim mast between the ropes, a braced bracket with a walkway out to each rope\'s wheel, at two heights, and its warning sign.',
+    draw(B) {
+      const { far, near, arm } = B, r = 0.3, um = Math.max(near.x0 + 2 * near.R + 0.6, 0.8), top = Math.max(far.y, near.y) + arm + 1.9;
+      const y0 = B.mast(um, 0, [[top, r]], 1.6);
+      B.ladder(um, 0, r, y0 + 2.9, top - 0.4); B.plate(um, y0 + 3.4, -(r + 0.07));
+      B.box(0.1, 0.4, 0.1, um, top + 0.2, 0); B.box(0.62, 0.42, 0.08, um, top + 0.6, 0, 'pad');    // its number
+      for (const w of [far, near]) {
+        const y = w.y + arm, s = Math.sign(w.w - um), end = w.w + s * 0.2, knee = end - s * 0.5;
+        for (const z of [-0.32, 0.32]) {                                                           // the braced bracket out to the wheel's hub
+          B.bar([um, y, z], [end, y, z], 0.22, 0.12); B.bar([um, y + 1.15, z], [knee, y + 1.15, z], 0.16, 0.1);
+          B.bar([um, y, z], [knee, y + 1.15, z], 0.09); B.bar([knee, y + 1.15, z], [end, y, z], 0.1);
+        }
+        for (const dy of [0, 1.15]) B.ring(um, y + dy, 0, r + 0.14, 0.16);                        // its clamps round the mast
+        B.box(Math.abs(end - um) - 0.3, 0.06, 0.8, (um + end) / 2 + s * 0.15, y - 0.2, 0, 'grate');
+        B.rail(um + s * 0.7, -0.4, knee, -0.4, y - 0.18, 1); B.wheel(w, { kind: 'eight' });
+      }
+    } },
   tube: { name: 'Single mast, tube arm', key: 'galv', desc: 'After a photo: one thick galvanised mast with a ladder. A tube arm on a brace carries one big flat wheel far out, a short bracket the other close to the mast. Railed platforms.',
     draw(B) {
       const { far, near } = B, u = 0.4, yA = far.y + B.arm, yN = near.y + B.arm, yJ = Math.min(near.y - 0.6, yA - 3.2), top = Math.max(yA + 2.4, yN + 1);
@@ -330,6 +387,8 @@ const BENDS = {
 // default. rope: how a rope goes round half the turn h (near: the one on its outside), see Lifts._barRope; plate: what holds the rollers of a row.
 const barRow = (h, half) => { const n = Math.max(4, Math.ceil(h / 0.052)), A = 0.8 * n; return { n, R: A / h, half: half(A) }; };
 const BAR_BENDS = {
+  twin: { name: 'Two tall masts, three wheels', key: 'galv', desc: BENDS.twin.desc, rope: (h, near, ret) => ({ R: 1.8, half: ret ? 3.2 : 0 }), draw: BENDS.twin.draw },
+  swan: { name: BENDS.swan.name, key: 'galv', desc: BENDS.swan.desc, rope: () => ({ R: 1.8 }), draw: BENDS.swan.draw },
   baco: { name: 'Portal with two big wheels (Baco)', key: 'galv', desc: 'After La Roche-aux-Crocs (1988): a galvanised portal on two pairs of slanted legs, a railed deck, and under it two big flat wheels, one for each rope. Rows of white rollers before and behind them, a curved white board fence beside the track.',
     rope: () => ({ R: 3.9 }),
     draw(B) {
@@ -3231,8 +3290,8 @@ const Lifts = {
       const g = THREE.BufferGeometryUtils.mergeBufferGeometries(parts); this.sharedGeo = this.sharedGeo || new Set(); this.sharedGeo.add(g);
       return (this._spinGeo[key] = g);
     }
-    if (key === 'flat' || key === 'black' || key === 'disc') {                          // a bend's flat wheel: a grooved rim between two flanges, twelve flat spokes (or a white plate with holes), a hub
-      const white = { disc: 0xe8eaeb, black: 0x353a40 }[key] || 0xc3c9ce, h = 0.05;
+    if (key === 'flat' || key === 'black' || key === 'disc' || key === 'eight') {        // a bend's flat wheel: a grooved rim between two flanges, twelve flat spokes (eight broad ones, or a white plate with holes), a hub
+      const white = { disc: 0xe8eaeb, black: 0x353a40, eight: 0xe3e7ea }[key] || 0xc3c9ce, h = 0.05;
       const ring = (r0, r1, hh, c) => { const q = new THREE.LatheGeometry([[r1, -hh], [r1, hh], [r0, hh], [r0, -hh], [r1, -hh]].map(([x, y]) => new THREE.Vector2(x, y)), 48).toNonIndexed(); q.computeVertexNormals(); q.rotateZ(-Math.PI / 2); return [q, c]; };
       add(...ring(0.94, 1, h, 0x2a2d31));
       for (const x of [-1, 1]) { const [q, c] = ring(0.9, 1.04, 0.014, white); q.translate(x * (h + 0.014), 0, 0); add(q, c); }
@@ -3242,7 +3301,8 @@ const Lifts = {
         const q = new THREE.ExtrudeGeometry(S, { depth: 0.05, bevelEnabled: false, curveSegments: 20 }); q.translate(0, 0, -0.025); q.rotateY(Math.PI / 2); add(q, white);
       } else {
         add(...ring(0.8, 0.84, 0.04, white));
-        for (let k = 0; k < 12; k++) { const b = new THREE.BoxGeometry(0.05, 0.8, 0.075); b.translate(0, 0.52, 0); b.rotateX((k * Math.PI) / 6); add(b, white); }
+        const n = key === 'eight' ? 8 : 12;
+        for (let k = 0; k < n; k++) { const b = new THREE.BoxGeometry(0.05, 0.8, n === 8 ? 0.15 : 0.075); b.translate(0, 0.52, 0); b.rotateX((k * 2 * Math.PI) / n); add(b, white); }
       }
       for (const [r, L] of [[0.25, 0.08], [0.15, 0.24]]) { const b = new THREE.CylinderGeometry(r, r, L, 16); b.rotateZ(Math.PI / 2); add(b, key === 'black' ? 0x4d545b : 0x8d959c); }
       const g = THREE.BufferGeometryUtils.mergeBufferGeometries(parts); this.sharedGeo = this.sharedGeo || new Set(); this.sharedGeo.add(g);
@@ -3651,12 +3711,12 @@ const Lifts = {
     const d1 = dir(low.a, n), d2 = dir(n, up.b), L = Math.hypot(d1.x + d2.x, d1.z + d2.z), b = { x: (d1.x + d2.x) / L, z: (d1.z + d2.z) / L };
     const sn = d2.x * b.z - d2.z * b.x, side = sn < 0 ? -1 : 1, c = L / 2, s = Math.max(0.002, Math.abs(sn)), g = up.T.gauge / c, bar = up.T.model === 'tbar' ? BAR_BENDS[this.bendStyle(up)] : null;
     // x: where the straight ropes would meet, x0: the rope itself in the middle of the turn, w: the middle of its curve
-    const rope = (x, y) => {
-      const near = x * side < 0, { R, half = 0, n = 0 } = bar ? bar.rope(Math.asin(s), near) : POMA_BEND, x0 = x + side * ((s / c) * (half + R * s) - R * (1 - c));
+    const rope = (x, y, ret) => {
+      const near = x * side < 0, { R, half = 0, n = 0 } = bar ? bar.rope(Math.asin(s), near, ret) : { ...POMA_BEND, ...BENDS[this.bendStyle(up)].rope?.(ret) }, x0 = x + side * ((s / c) * (half + R * s) - R * (1 - c));
       return { x, x0, w: x0 + side * R, y: up.T.towerH + y, R, half, n, near };
     };
     return { F: new THREE.Matrix4().makeRotationY(Math.atan2(b.x, b.z)).setPosition(n.x, n.y, n.z), b, in: side, s, c, R: POMA_BEND.R, m: (d1.m + d2.m) / 2, bar,
-      up: rope(-g, 0), ret: rope(g, bar ? 0 : POMA_RISE) };
+      up: rope(-g, 0, false), ret: rope(g, bar ? 0 : POMA_RISE, true) };
   },
   // How the rope at lateral offset off leaves the bend at one end of its section (e = 1: the section above the bend, -1: the
   // one below): pts, round the big wheel from its middle to where the rope leaves it (at s, y), then over or under a small
@@ -3666,8 +3726,9 @@ const Lifts = {
     if (!P.poma) return this._barRope(P, a, off, e);
     const q = e > 0 ? P.bendA : P.bendB, r = ret ? q.ret : q.up, { R, c, s } = q, h = Math.asin(s), v = new THREE.Vector3(), pts = [];
     const at = (x, z) => { v.set(x, r.y + q.m * z, e * z).applyMatrix4(q.F); return { x: v.x, y: v.y + (e - 1) * q.m * z, z: v.z }; };
-    for (let k = 0; k <= 4; k++) pts.push(at(r.w - q.in * R * Math.cos((h * k) / 4), R * Math.sin((h * k) / 4)));
-    const sOf = (p) => (p.x - a.x) * P.ux + (p.z - a.z) * P.uz, T = pts[4], G = at(r.w - q.in * (R * c - s * POMA_BEND.guide), R * s + c * POMA_BEND.guide), sG = sOf(G);
+    if (r.half) pts.push(at(r.x0, 0));
+    for (let k = 0; k <= 4; k++) pts.push(at(r.w - q.in * R * Math.cos((h * k) / 4), r.half + R * Math.sin((h * k) / 4)));
+    const sOf = (p) => (p.x - a.x) * P.ux + (p.z - a.z) * P.uz, T = pts[pts.length - 1], G = at(r.w - q.in * (R * c - s * POMA_BEND.guide), r.half + R * s + c * POMA_BEND.guide), sG = sOf(G);
     const list = ret ? P.dprof : P.prof, next = e > 0 ? list[1] : list[list.length - 2], span = Math.abs(next.s - sG) || 1;
     const mi = q.m * c, mo = (next.y - G.y) / (next.s - sG || 1) - e * 4 * sagOf(P.sag, span), hold = e * (mi - mo) < 0;
     const far = r.x * q.in > 0, guide = span > 3 && ((far ? e > 0 : e < 0) || Math.abs(mi - mo) > 0.08);
@@ -3711,9 +3772,9 @@ const Lifts = {
     if (!P.poma) { if (sgn > 0) this._barGuide(parts, l, P, a, e, rotY); return; }                  // (both ropes at once)
     const T = l.T, off = sgn * T.gauge, { w, hold, yG } = this.bendRope(P, a, off, sgn < 0, e), q = e > 0 ? P.bendA : P.bendB, r = sgn > 0 ? q.up : q.ret;
     if (!w) return;
-    const key = BENDS[this.bendStyle(l)].key, R = POMA_WHEEL.R, px = -sgn * 0.5, yT = hold ? w.y : yG + POMA_BEND.arm, v = new THREE.Vector3(), I = new THREE.Matrix4();
+    const key = BENDS[this.bendStyle(l)].key, R = POMA_WHEEL.R, px = -sgn * 0.8, yT = hold ? w.y : yG + POMA_BEND.arm, v = new THREE.Vector3(), I = new THREE.Matrix4();
     const G = new THREE.Matrix4().makeRotationY(rotY).setPosition(a.x + P.ux * w.s + P.px * off, 0, a.z + P.uz * w.s + P.pz * off), to = (M, x, y, z) => v.set(x, y, z).applyMatrix4(M).toArray();
-    this._bar(parts, key, I, to(q.F, r.x - sgn * 0.5, r.y + POMA_BEND.arm, 0), to(G, px, yT, 0), 0.2, 0.16);
+    this._bar(parts, key, I, to(q.F, r.x - sgn * 0.5, r.y + q.m * e * r.half + POMA_BEND.arm, e * r.half), to(G, px, yT, 0), 0.2, 0.16);
     this._bar(parts, key, G, [px, yT + 0.1, 0], [px, w.y - 0.15, 0], 0.14, 0.2);
     this._spokedWheel(parts, G, [0, w.y, 0], R, 'x', undefined, hold ? -sgn : sgn);
     this._strut(parts, 'dark', G, [0, w.y, 0], [px, w.y, 0], 0.14);
@@ -3811,12 +3872,12 @@ const Lifts = {
       },
       // the wheel of rope r in its slope's plane, its shaft up to (and, down: also down from) the arm, and the crossbar over the rope
       // that the small upright wheels hang from
-      wheel: (r, { kind = 'flat', down = 0, up = arm, bar = true } = {}) => {
-        const W = F.clone().multiply(new THREE.Matrix4().makeTranslation(i * r.w, r.y, 0)).multiply(new THREE.Matrix4().makeRotationX(-Math.atan(m)));
+      wheel: (r, { kind = 'flat', down = 0, up = arm, bar = true, z = 0 } = {}) => {
+        const y = r.y + m * z, W = F.clone().multiply(new THREE.Matrix4().makeTranslation(i * r.w, y, z)).multiply(new THREE.Matrix4().makeRotationX(-Math.atan(m)));
         this._spin(kind, W, [0, 0.04, 0], r.R - 0.07, 'y', r.ret ? -i : i);                         // (its lower flange is low, for the poles' arms)
         const g = new THREE.CylinderGeometry(0.15, 0.15, up + down, 12); g.translate(0, (up - down) / 2, 0); add(g, 'steel', W);
         const h = new THREE.CylinderGeometry(0.3, 0.36, 0.4, 14); h.translate(0, 0.36, 0); add(h, key, W);
-        if (bar) B.bar([r.w, r.y + arm, 0], [r.x + Math.sign(r.x) * 0.55, r.y + arm, 0], 0.22, 0.22);
+        if (bar) B.bar([r.w, y + arm, z], [r.x + Math.sign(r.x) * 0.55, y + arm, z], 0.22, 0.22);
         r.W = W; return r;
       },
       // --- for the T-bars' ---
@@ -3869,7 +3930,7 @@ const Lifts = {
       },
       // the bent rod that keeps the poles' arms in: along the rope, on the mast's side of them, flaring out at both ends
       guide: (r) => {
-        const out = -Math.sign(r.x) * 0.8, z0 = R * q.s, pts = [];
+        const out = -Math.sign(r.x) * 1.05, z0 = R * q.s, pts = [];          // (clear of the arms at the sharpest bend)
         for (let z = -2.8; z <= 2.81; z += 0.4) {
           const u = Math.abs(z) < z0 ? r.w - Math.sqrt(R * R - z * z) : r.w - R * q.c + ((Math.abs(z) - z0) * q.s) / q.c, f = Math.max(0, Math.abs(z) - 2) ** 2;
           pts.push([u + out * (1 + 0.9 * f), r.y + m * z - 1.15 - 0.6 * f, z]);
@@ -5276,7 +5337,7 @@ const Lifts = {
       const q = at.lifts && this.bendAt(at) && this.bendOf(at), o = q ? q.in * 1.5 : 0;
       return { cx: at.x + (q ? q.b.z * o : 0), cz: at.z - (q ? q.b.x * o : 0), ux, uz, hl: 7, hw: 15 };
     }
-    if (T.bends) return { cx: at.x, cz: at.z, ux, uz, hl: 4.5, hw: T.gauge + 5.2 };     // a curve pylon, not a station: room for the widest type
+    if (T.bends) return { cx: at.x, cz: at.z, ux, uz, hl: 6.8, hw: T.gauge + 6.2 };     // a curve pylon, not a station: room for the widest type
     const R = this.junctionReach(T), back = lower ? R.out : R.past, ahead = lower ? R.past : R.out, mid = (ahead - back) / 2;
     return { cx: at.x + ux * mid, cz: at.z + uz * mid, ux, uz, hl: (ahead + back) / 2, hw: R.hw };
   },

@@ -869,7 +869,7 @@ function struck(lifts, near, n, move, lines = POMA_LINES()) {
     l.vis.traverse((m) => {                              // (the arms do run round the upright wheels' rims)
       if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) take(m.geometry, m.matrixWorld);
     });
-    for (const { key, mesh, items } of l.spin) if (l.T.model === 'tbar' ? key !== 'bull' : key === 'flat' || key === 'disc') for (const it of items) take(mesh.geometry, it.base);
+    for (const { key, mesh, items } of l.spin) if (l.T.model === 'tbar' ? key !== 'bull' : ['flat', 'disc', 'eight'].includes(key)) for (const it of items) take(mesh.geometry, it.base);
   }
   assert.ok(tris.length > 1000);
   let passed = 0;
@@ -916,7 +916,8 @@ test('a Poma drive station: the ropes run through without a kink, no platter tou
 test('platters pass every type of Poma curve pylon without touching it, whichever way it turns', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   const hits = new Set(), kinds = Object.keys(BENDS);
-  for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false]]) {      // where it gets steeper the small wheels hold the rope down, else they carry it
+  // (0.785 rad = 45°: the sharpest a Poma may turn)
+  for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false], [0.785, false], [-0.785, false]]) {      // where it gets steeper the small wheels hold the rope down, else they carry it
     boot(copy(save));
     Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
     const n = Net.nodes.find((x) => x.base);
@@ -948,7 +949,7 @@ test('platters pass every type of Poma curve pylon without touching it, whicheve
       for (const part of struck([low, high], (p) => near(p, 14), 40, (l, i) => { l.dist = 1000 + i * 0.3; })) hits.add(`${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}: ${part}`);
     }
     boot(copy(Game.serialize()));
-    assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds[5], kinds[5]], 'after loading');
+    assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds.at(-1), kinds.at(-1)], 'after loading');
     Net.lifts[0].opt.bend = 'constructor';               // not a type: back to the default
     assert.equal(Lifts.bendStyle(Net.lifts[0]), kinds[0]);
   }
@@ -989,7 +990,7 @@ test('T-bars pass every type of T-bar curve pylon without touching it, and both 
       for (const l of [low, high]) l.opt.open = true;
       for (const part of struck([low, high], (p) => near(p, 26), 60, (l, i) => { l.dist = 1000 + i * 0.4; }, lines)) hits.add(`${what}: ${part}`);
     }
-    boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds[2], kinds[2]], 'after loading');
+    boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds.at(-1), kinds.at(-1)], 'after loading');
   }
   assert.deepEqual([...hits], []);
 });
@@ -1052,6 +1053,18 @@ function pullBend(l) {
   return [60, -60].some((d) => Net.changeLine(l, [a, { x: (a.x + b.x) / 2 + l.dir.px * d, z: (a.z + b.z) / 2 + l.dir.pz * d }, b]).ok);
 }
 
+test('a bent line stays one lift after loading, also where a section goes a little downhill (as grading can leave it)', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const n = Net.nodes.find((x) => x.base), l = Net.buildLift(Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(6.2) * 500, z: n.z + Math.sin(6.2) * 500 }));
+  assert.ok(pullBend(l));
+  const s = copy(Game.serialize()), y0 = Net.head(l).a.y, joint = s.nodes.find((m) => m.id === s.lifts.find((x) => x.a !== s.lifts[0].a).a);
+  const low = [...Array(63).keys()].map((k) => ({ x: n.x + Math.cos(k / 10) * 200, z: n.z + Math.sin(k / 10) * 200 })).find((p) => Terrain.height(p.x, p.z) < y0 - 1);
+  assert.ok(low, 'somewhere lower than the bottom station'); Object.assign(joint, low);
+  boot(s);
+  assert.deepEqual(Net.lifts.map((x) => Net.lineOf(x).length), [2, 2]);
+});
+
 test('a whole Poma line is planned before it moves: points in any order, one bend taken out, nothing done until it fits', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   boot(save); Game.money = 1e9;
@@ -1061,7 +1074,7 @@ test('a whole Poma line is planned before it moves: points in any order, one ben
     let m = n, a = a0;
     for (const turn of [0, 0.5, -0.5, 0.5]) {
       const p = Net.liftPlan('poma', P(m), { x: m.x + Math.cos(a += turn) * 220, z: m.z + Math.sin(a) * 220 });
-      if (!p.ok) break;
+      if (!p.ok || p.bendDeg > 35) break;                                     // (gentle curves: it is pulled about below)
       secs.push(Net.buildLift(p)); m = secs[secs.length - 1].b;
     }
   }
@@ -1103,7 +1116,7 @@ test('the wheels of a bent Poma are seen to turn the right way at every game spe
   boot(save); Game.money = 1e9;
   const n = Net.nodes.find((x) => x.base), l = Net.buildLift(Net.liftPlan('poma', { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(6.2) * 800, z: n.z + Math.sin(6.2) * 800 }));
   assert.ok(pullBend(l));
-  const M = new THREE.Matrix4(), B = new THREE.Matrix4(), gap = { flat: 30, spoked: 60, sheave: 120, bull: 60 }, seen = new Set();
+  const M = new THREE.Matrix4(), B = new THREE.Matrix4(), gap = { flat: 30, eight: 45, spoked: 60, sheave: 120, bull: 60 }, seen = new Set();
   const angles = (x) => x.spin.map((s) => s.items.map((it, i) => { s.mesh.getMatrixAt(i, M); M.premultiply(B.copy(it.base).invert()); return Math.atan2(M.elements[6], M.elements[5]); }));
   let pos = 1000;
   for (const speed of [1 / 30, 1 / 6, 1, 2, 4]) for (const x of Net.lineOf(l)) for (let k = 0, was = null; k < 6; k++) {     // 60 pictures a second
@@ -1115,7 +1128,7 @@ test('the wheels of a bent Poma are seen to turn the right way at every game spe
     }));
     was = now;
   }
-  assert.ok(seen.has('flat'), 'a curve pylon wheel among them');
+  assert.ok(seen.has('eight'), 'a curve pylon wheel among them');
 });
 
 test('a drag lift with a halfway exit has two ends: riders let go where the pistes they like start, and nobody rides on to closed ones', () => {

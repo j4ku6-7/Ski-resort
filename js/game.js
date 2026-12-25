@@ -629,7 +629,7 @@ const Net = {
     type = LIFT_ALIASES[type] || type;
     const T = LIFT_TYPES[type];
     let a = p, b = q, ya = this.pointY(p), yb = this.pointY(q);
-    if (yb < ya) { [a, b] = [b, a]; [ya, yb] = [yb, ya]; }
+    if (yb < ya && !p.keep) { [a, b] = [b, a]; [ya, yb] = [yb, ya]; }      // (keep: a saved section never turns round, or its bend is lost)
     // starting at the top of (or ending at the bottom of) a lift of the same type continues that line,
     // through a shared angle station
     let joinWith = null, bendDeg = 0;
@@ -3089,7 +3089,7 @@ const Game = {
     const byId = new Map();
     for (const b of d.bases) { const n = Net.nodes.find((x) => x.base && x.name === b.name); if (n) byId.set(b.id, n); }
     for (const n of d.nodes) byId.set(n.id, Net.addNode(n.x, n.z, n.food ? { food: { ...n.food } } : {}));
-    const P = (n) => ({ x: n.x, z: n.z, node: n });
+    const P = (n) => ({ x: n.x, z: n.z, node: n, keep: true });
     for (const l of d.lifts) {
       const plan = Net.liftPlan(l.type, P(byId.get(l.a)), P(byId.get(l.b)), true, false, false);
       if (l.towers) plan.customTowers = l.towers;
