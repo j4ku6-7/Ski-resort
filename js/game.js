@@ -2238,7 +2238,7 @@ const Game = {
     if (fixed && l.fleet) { l.fleet = l.mag = null; l.launch = []; }        // no magazine: a platter comes by every few seconds
     if (pool && !l.launch) l.launch = [];             // rope position at which each platter in use left
     if (pool) { const f = Lifts.pomaFleet(l); if (l.mag == null || l.mag > f) l.mag = f; l.fleet = f; }
-    if (!open && !l.carriers.length && !l.downCarriers.length && !(pool && l.launch.length)) {   // stopped
+    if (!open && !l.downCarriers.length && !(pool && l.launch.length) && !Net.whole(l).some((x) => x.carriers.length)) {   // stopped (a bent line as a whole)
       if (pool) l.mag = l.fleet;                     // the staff put every platter back in the magazine
       return;
     }
@@ -3172,7 +3172,7 @@ const Game = {
     const v = this._tv.set(p.dx, p.dy, p.dz).applyQuaternion(this._qi.copy(q).invert());
     return out.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, Math.abs(v.z) > 1e-6 ? -Math.atan(v.y / v.z) : 0));
   },
-  _qs: new THREE.Quaternion(), _qw: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
+  _qs: new THREE.Quaternion(), _qe: new THREE.Quaternion(), _qw: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
 
   render() {
     const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
@@ -3352,17 +3352,19 @@ const Game = {
           putCar(end, p.x, top - len, p.z, T.model === 'poma' ? this._qp.copy(q).multiply(LYING) : q);      // the platter sits on a bent end
         };
         // it pulls: the rider at d along the rope trails behind the clamp, the pole slanting down from it
-        // to the platter or T behind them (upright only where the rope starts and ends)
+        // to the platter or T behind them (upright only where the rope starts and ends). A Poma's pole is one piece with
+        // its arm; a T-bar's arm and spring box hang plumb, clear of the wheels behind them, and only the cord slants (from hung m under the rope)
+        const next = roundBend(l), beyond = next && next.ropeUp, bent = atCurve(l), hung = T.model === 'tbar' ? box : 0;              // (round a curve pylon the rope goes on in the next section)
         const pull = (rope, d) => {
-          const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * CS;
+          const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * CS, qe = this._qe.copy(round(p, l.quat));
           const x = p.x - (p.dx / h) * back, z = p.z - (p.dz / h) * back, y = Terrain.height(p.x, p.z) + 0.75 * CS;
-          const g = rope.at(d + Math.max(0, Math.min(0.8 * (p.y - y), d * 0.6, rope.length - d)), TMP);
-          const q0 = round(g, l.quat), v = this._tv.set(x - g.x, y - g.y, z - g.z), len = Math.max(box + 0.4, v.length()); v.normalize();
-          const tx = g.x + v.x * box, ty = g.y + v.y * box, tz = g.z + v.z * box;
+          const ahead = d + Math.max(0, Math.min(0.8 * (p.y - y - hung), bent ? Infinity : d * 0.6, beyond ? Infinity : rope.length - d)), g = ahead > rope.length && beyond ? beyond.at(ahead - rope.length, TMP) : rope.at(ahead, TMP);
+          const q0 = round(g, l.quat), out = box - hung, v = this._tv.set(x - g.x, y - g.y + hung, z - g.z), len = Math.max(out + 0.4, v.length()); v.normalize();
+          const tx = g.x + v.x * out, ty = g.y - hung + v.y * out, tz = g.z + v.z * out;
           const q = this._qt.copy(q0).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(q0).invert())));
-          putCar(body, g.x, g.y, g.z, q);
-          putCar(rod, tx, ty, tz, q, (len - box) / CS);
-          putCar(end, x, y, z, q0);
+          putCar(body, g.x, g.y, g.z, hung ? q0 : q);
+          putCar(rod, tx, ty, tz, q, (len - out) / CS);
+          putCar(end, x, y, z, qe);
         };
         if (T.model === 'poma') {                    // only the platters in use are on the rope, the others hang in the magazine
           const spare = 14;                              // a few always hang there, to swap for broken ones
@@ -3388,8 +3390,8 @@ const Game = {
           }
         } else {                                       // T-bars: up with the riders, round the bullwheels and back down on the rope
           const W = Lifts.ways(l);
-          for (let d = Lifts.phase(l, false); d < Lr; d += sp) pull(l.ropeUp, d);
-          for (let d = Lifts.phase(l, true) * W.k; d < l.downPath.length; d += sp * W.k) { const p = l.downPath.at(d, TMP); hang(p, l.quatDown, p.y - box - 1.2); }
+          for (let d = Lifts.phase(l, false); d < L; d += sp) pull(l.ropeUp, (d * Lr) / L);           // (each at its riders)
+          for (let d = Lifts.phase(l, true) * W.k; d < l.downPath.length; d += sp * W.k) { const p = l.downPath.at(d, TMP); hang(p, round(p, l.quatDown), p.y - box - 1.2); }
           for (const w of W.list) Lifts.inside(w, (s) => { const p = Lifts.wayAt(w, s, TMP); hang(p, this._qw.setFromAxisAngle(UP, p.yaw), p.y - box - 1.2); });
         }
       } else if (T.model) {
@@ -3432,6 +3434,7 @@ const Game = {
           sway = out && w.zf == null ? Math.max(0, 1 - m / 6) : 0;
           p = Lifts.wayAt(w, m, TMP); face = p.yaw; cx = -Math.cos(face); cz = Math.sin(face);
         } else p = l.upPath.at(c.d, TMP);
+        if (T.bends && l.line) { face = Math.atan2(p.dx, p.dz); cx = -Math.cos(face); cz = Math.sin(face); }              // they turn with the track round a bend
         const th = T.kind === 'aerial' && swingK && sway ? sway * swingK * Lifts.swingAt(l, 0, Math.min(c.d, L), v) : 0, dip = T.kind === 'aerial' ? Lifts.ropeDip(l, 0, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz) : 0;
         c.riders.forEach((s, k) => {
           if (!s) return;
@@ -3440,7 +3443,7 @@ const Game = {
             put('sit', s, p.x + cx * o + ux * sw, p.y + dip - 3.12 * CS * Math.cos(th), p.z + cz * o + uz * sw, face, CS * 0.95);   // to the chair's scale
           } else {                                                    // same size as chair riders, on the snow
             const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 0.43 * CS : -0.43 * CS) : 0;   // dual Poma: one on each line
-            const x = p.x + px * o, z = p.z + pz * o;
+            const x = p.x + cx * o, z = p.z + cz * o;
             put('stand', s, x, T.dual ? Terrain.height(x, z) : p.y, z, face, CS, -Math.atan(p.dy / (Math.hypot(p.dx, p.dz) || 1)));   // to the T-bar's / platter's scale
           }
         });

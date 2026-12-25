@@ -854,8 +854,9 @@ test('a modern Poma has platters all round the rope and never runs out of them',
 });
 
 // which parts of a Poma's platters run through the lifts' steelwork where near(point) says to look, over n pictures; move(lift, k): the next one
-function struck(lifts, near, n, move) {
-  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = [], hits = new Set(), { poma, pomaEnd } = Game.carMeshes;
+const POMA_LINES = () => { const { poma, pomaEnd } = Game.carMeshes; return [[poma, 'arm', 0.4, -0.4, 0.4, -1.7], [poma, 'elbow', 0.4, -1.7, 0, -2.15], [poma, 'pole', 0, -2.15, 0, -POMA_PERCH + 0.2], [pomaEnd, 'platter', 0, 0.2, 0, -0.6]]; };
+function struck(lifts, near, n, move, lines = POMA_LINES()) {
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = [], hits = new Set();
   const take = (g, W) => {
     const P = g.attributes.position;
     for (let i = 0; i < P.count; i += 3) {
@@ -868,14 +869,14 @@ function struck(lifts, near, n, move) {
     l.vis.traverse((m) => {                              // (the arms do run round the upright wheels' rims)
       if (m.isMesh && !m.isInstancedMesh && !m.geometry.index && ![Lifts.M.ropeMesh, Lifts.M.rubber].includes(m.material)) take(m.geometry, m.matrixWorld);
     });
-    for (const { key, mesh, items } of l.spin) if (key === 'flat' || key === 'disc') for (const it of items) take(mesh.geometry, it.base);
+    for (const { key, mesh, items } of l.spin) if (l.T.model === 'tbar' ? key !== 'bull' : key === 'flat' || key === 'disc') for (const it of items) take(mesh.geometry, it.base);
   }
   assert.ok(tris.length > 1000);
   let passed = 0;
   for (let i = 0; i < n; i++) {
     for (const l of lifts) move(l, i);
     Game.render();
-    for (const [im, part, x, y0, x1, y1] of [[poma, 'arm', 0.4, -0.4, 0.4, -1.7], [poma, 'elbow', 0.4, -1.7, 0, -2.15], [poma, 'pole', 0, -2.15, 0, -POMA_PERCH + 0.2], [pomaEnd, 'platter', 0, 0.2, 0, -0.6]]) for (let k = 0; k < im.count; k++) {
+    for (const [im, part, x, y0, x1, y1] of lines) for (let k = 0; k < im.count; k++) {
       im.getMatrixAt(k, M);
       const p = new THREE.Vector3(x, y0, 0).applyMatrix4(M), q = new THREE.Vector3(x1, y1, 0).applyMatrix4(M);
       if (!near(p)) continue;
@@ -952,6 +953,69 @@ test('platters pass every type of Poma curve pylon without touching it, whicheve
     assert.equal(Lifts.bendStyle(Net.lifts[0]), kinds[0]);
   }
   assert.deepEqual([...hits], []);
+});
+
+// two sections of a bent T-bar from the lodge, turned by turn (radians); fits: whether this place will do
+function bentBar(turn, fits = () => true) {
+  const n = Net.nodes.find((x) => x.base), P = (m) => ({ x: m.x, z: m.z, node: m }), to = (p, b, D) => ({ x: p.x + Math.cos(b) * D, z: p.z + Math.sin(b) * D });
+  for (const D of [250, 180, 320]) for (let a = 0; a < 6.28; a += 0.1) {
+    const p = Net.liftPlan('tbar', P(n), to(n, a, D)); if (!p.ok) continue;
+    const low = Net.buildLift(p), q = Net.liftPlan('tbar', P(low.b), to(low.b, a + turn, D)), high = q.ok && q.joinWith ? Net.buildLift(q) : null;
+    if (high && fits(low, high)) return [low, high];
+    if (high) Net.remove(high); Net.remove(low);
+  }
+  assert.fail(`no place for a T-bar that turns ${turn}`);
+}
+
+test('T-bars pass every type of T-bar curve pylon without touching it, and both ropes run round it without a kink', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  const { BAR_BENDS } = vm.runInThisContext('({ BAR_BENDS })'), kinds = Object.keys(BAR_BENDS), hits = new Set();
+  for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false], [0.12, true]]) {
+    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
+    const [low, high] = bentBar(turn, (l, h) => { const { t } = Lifts.bendRope(h.profileP, h.a, h.T.gauge, false, 1); return t && (t.mode === 'hold') === steeper; });       // steeper above the bend: held down there, else carried
+    assert.equal(Net.lineOf(low).length, 2); const at = low.b, near = (p, d) => Math.hypot(p.x - at.x, p.z - at.z) < d, V = (p) => new THREE.Vector3(p.x, p.y, p.z);
+    for (const kind of kinds) {
+      Lifts.setBend(low, kind); const what = `${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}`; assert.deepEqual([low, high].map((l) => Lifts.bendStyle(l)), [kind, kind]);
+      for (const [A, B] of [[low.ropeUp, high.ropeUp], [high.downPath, low.downPath]]) {
+        const p = [...A.pts, ...B.pts].map(V), u = A.pts.length, d = [];
+        assert.ok(p[u - 1].distanceTo(p[u]) < 0.01, `${what}: the ropes meet`); p.splice(u, 1);
+        for (let i = 1; i < p.length; i++) if (near(p[i], 30) && p[i].distanceTo(p[i - 1]) > 0.02) d.push(p[i].clone().sub(p[i - 1]));
+        for (let i = 1; i < d.length; i++) assert.ok(d[i].angleTo(d[i - 1]) < 0.13, `${what}: a kink of ${d[i].angleTo(d[i - 1])}`);
+      }
+      // (their shapes are drawn 2.5 times life size, in metres here; a rod's length is in its matrix)
+      const { tbar, tbarO, surfRod, surfRodO, tbarEnd } = Game.carMeshes, lines = [[tbarEnd, 'T', -1.38, 0, 1.38, 0]];
+      for (const im of [tbar, tbarO]) lines.push([im, 'arm', 0.33, -0.4, 0.45, -0.68], [im, 'arm', 0.45, -0.68, 0.38, -1.1], [im, 'arm', 0.38, -1.1, 0, -1.55], [im, 'spring box', 0, -1.45, 0, -2.45], [im, 'spring box', -0.22, -1.95, 0.22, -1.95]);
+      for (const im of [surfRod, surfRodO]) lines.push([im, 'rod', 0, 0, 0, -2.5]);
+      for (const l of [low, high]) l.opt.open = true;
+      for (const part of struck([low, high], (p) => near(p, 26), 60, (l, i) => { l.dist = 1000 + i * 0.4; }, lines)) hits.add(`${what}: ${part}`);
+    }
+    boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds[2], kinds[2]], 'after loading');
+  }
+  assert.deepEqual([...hits], []);
+});
+
+test('riders stay on a bent T-bar round its curve pylon, each on a bar, and the bars stand evenly round the whole loop', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.skiers = []; Game.spawn = () => {};
+  const secs = bentBar(0.35), [low, high] = secs; Net.gradeTrack(low);
+  assert.ok(Net.lineOf(low).length === 2 && secs.every((l) => Lifts.running(l)), 'a bent line that runs');
+  const riders = Array.from({ length: 12 }, () => ({ state: 'queue', skill: 1, happy: 80, edge: low })), at = new Map(), total = low.upPath.length + high.upPath.length, sp = Lifts.speed(low) * Lifts.interval(low);
+  low.queue.push(...riders); let seen = 0;
+  for (let i = 0; i < 500; i++) {
+    Game.step(1);
+    for (const l of secs) for (const c of l.carriers) if (c.riders.some(Boolean)) { const off = (c.d - Lifts.phase(l, false)) / sp; assert.ok(Math.abs(off - Math.round(off)) * sp < 0.6, `${(off - Math.round(off)) * sp} m beside its bar`); seen++; }
+    for (const r of riders) {
+      const l = secs.find((x) => x.carriers.some((c) => c.riders.includes(r))), was = at.get(r);
+      if (!l) { assert.ok(was == null ? r.state === 'queue' : was > total - 2 * Lifts.speed(low) && r.node === high.b, `off the lift ${was} m up, of ${total}`); continue; }
+      const d = l.carriers.find((c) => c.riders.includes(r)).d + (l === high ? low.upPath.length : 0);
+      assert.ok(r.state === 'lift' && r.edge === l && (was == null || Math.abs(d - was - Lifts.speed(low)) < 1e-6), `${d} m up, after ${was}`); at.set(r, d);
+    }
+  }
+  assert.ok(seen > 100 && riders.every((r) => r.state === 'atNode' && r.node === high.b), 'all at the top');
+  // the bars, one after the other: up both sections, round the top, down both and round the bottom, with the same gap everywhere
+  const W = secs.map((l) => Lifts.ways(l)), len = (w) => (w ? w.S : 0), up = [0, low.upPath.length], round = total + len(W[1].top), down = [round + high.downPath.length / W[1].k, round];
+  assert.deepEqual([W[0].at[0], W[1].at[0], W[0].at[1], W[1].at[1]].map(Math.round), [...up, ...down].map(Math.round));
+  const loop = down[0] + low.downPath.length / W[0].k + len(W[0].bot); assert.ok(Math.abs(loop / sp - Math.round(loop / sp)) < 1e-6 && W.every((w) => Math.abs(w.k - 1) < 0.1), `${loop / sp} bars, ${W.map((w) => w.k)}`);
 });
 
 test('one grading makes a Poma pass: round its bends, and where a pitch is too steep for it', () => {

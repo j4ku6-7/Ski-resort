@@ -166,7 +166,8 @@ h1 { font-size: 52px; line-height: 1; margin: 0; letter-spacing: -1.5px; }
 .small { font-size: 12px; margin: 4px 0; }
 .toggle { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-weight: 600; }
 #lp-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
-#lp-acts .ghost-btn { margin: 0; min-height: 40px; }
+#lp-acts :is(.ghost-btn, .primary-btn) { margin: 0; min-height: 40px; }
+#lp-grade { grid-column: 1 / -1; }
 .lp-up { display: flex; gap: 6px; margin-top: 8px; }
 .lp-up select { flex: 1; min-width: 0; font: inherit; padding: 5px; border-radius: 7px; border: 1px solid #cfd8e3; }
 .lp-up button, .danger-btn { border: 0; border-radius: 8px; padding: 7px 10px; background: #1f6feb; color: #fff; font-weight: 600; }
@@ -403,5 +404,7 @@ html, body { overscroll-behavior: none; }
   .pylons #pylon-panel { max-height: 32vh; }
   #profile-dock { bottom: 10px; height: 160px; }
 }
+/* upright: notices below an open panel, not over its buttons */
+@media (max-width: 760px) and (min-height: 521px) { #hud:has(.side-panel:not([hidden])) #toasts { top: calc(var(--top) + 45vh + 8px); } }
 @media (max-height: 520px) { #dawn-btns { min-height: 0; max-width: none; } #dawn-btns .fire { flex: 1 1 auto; height: 44px; } #dawn-text { min-height: 0; } .side-panel { max-height: calc(100vh - var(--top) - 10px); } :root { --right: 320px; } #toasts { top: var(--top); } #profile-dock { height: 120px; } .pylons #pylon-panel { max-height: calc(100vh - var(--top) - 10px); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

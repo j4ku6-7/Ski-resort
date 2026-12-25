@@ -18,7 +18,7 @@
     <header class="menu-head">
     <div><h1>Ski Resort</h1>
     <p class="sub">Build lifts and runs on real mountains. Terrain from real elevation data.</p>
-    <small id="version">Version 177 · 25 December 2026 at 09:23</small>
+    <small id="version">Version 178 · 25 December 2026 at 09:33</small>
     <button id="install" class="cloud-btn" hidden>⬇ Install the app</button></div>
     <p class="rules">Keep your guests happy and your books in the black. You lose if you're in debt for 3 days in a row, owe more than €100 000, or your reputation falls below 15%. Progress saves automatically, and with the save server also under your player ID, so you can continue on another device.</p>
     </header>
@@ -66,7 +66,7 @@
         <button data-speed="4">4×</button>
       </span>
       <button id="more" aria-label="More">⋯</button>
-      <small id="ver" title="The version of the game you are playing">v177</small>
+      <small id="ver" title="The version of the game you are playing">v178</small>
       <span class="tb-group" id="night" hidden><button id="next-cat">🚜 Next<span class="wide"> groomer</span></button><button id="drive-cat" title="Drive this groomer yourself">🎮 Drive</button><button id="send-cat" title="Send this groomer to a piste">📍 Send</button><button id="end-night">☀ Next day</button></span>
       <span class="tb-group" id="morning" hidden><button id="to-slopes"></button><button id="open-day">☀ Open the resort</button></span>
       <button id="update" hidden>⟳ New version</button>
@@ -230,6 +230,7 @@
     <div class="ph"><input id="lp-name" maxlength="24" aria-label="Lift name"><button id="lp-close" aria-label="Close">✕</button></div>
     <div id="lp-type" class="dim"></div>
     <div id="lp-acts">
+      <button id="lp-grade" hidden></button>
       <button id="lp-station" class="ghost-btn"></button>
       <button id="lp-pylons" class="ghost-btn">⊥ Edit pylons</button>
       <button id="lp-move" class="ghost-btn"></button>
@@ -237,7 +238,7 @@
       <button id="lp-wedge" class="ghost-btn" hidden></button>
     </div>
     <div id="lp-stats"></div>
-    <div id="lp-track" hidden><p id="lp-track-note" class="small"></p><button id="lp-grade">🚜 Grade the track</button></div>
+    <div id="lp-track" hidden><p id="lp-track-note" class="small"></p></div>
     <label class="slider">Line speed <input type="range" id="lp-speed" min="50" max="100" step="5"><span id="lp-speed-v"></span></label>
     <label class="slider" id="lp-density-row"><span id="lp-density-l">Carriers on the line</span> <input type="range" id="lp-density" min="40" max="100" step="10"><span id="lp-density-v"></span></label>
     <p class="dim small">Slower and fewer carriers cut running costs but lower capacity.</p>

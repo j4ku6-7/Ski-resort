@@ -2964,7 +2964,7 @@ const App = {
     $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     const be = $('#lp-bend');
     $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && Net.lineOf(l).length > 1);
-    be.innerHTML = Object.entries(BENDS).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
+    be.innerHTML = Object.entries(Lifts.bendsOf(T)).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
     be.value = Lifts.bendStyle(l);
     $('#lp-colors').innerHTML = (T.kind === 'belt' ? [] : LIFT_COLORS).map((c) => {
       const hex = '#' + c.toString(16).padStart(6, '0');
@@ -3020,7 +3020,7 @@ const App = {
     $('#lp-up-msg').textContent = plan.ok ? '' : plan.msg;
     $('#lp-remove').textContent = `Remove lift (refund ${money(w.cost / 2)})`;
     const sp = Net.pylonStylePlan(l, $('#lp-pylon').value);
-    $('#lp-bend-note').textContent = BENDS[Lifts.bendStyle(l)].desc;
+    $('#lp-bend-note').textContent = Lifts.bendsOf(T)[Lifts.bendStyle(l)].desc;
     $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
     const endOf = (e) => (e === 'a' ? l : w.tail);
     $('#lp-inspect').innerHTML = (l.shut ? `<p class="danger">❄ ${Avalanche.why(l)}.</p>` : '') + (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: gusts of ${Math.round(l.wind || 0)} km/h ${Wind.where(l)}, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when they ease.</p>` : '') +
@@ -3050,14 +3050,14 @@ const App = {
     $('#lp-path-a').hidden = $('#lp-path-b').hidden = true;      // the connections box has the footpath buttons
     // the riders' track of a drag lift
     const tr = w.secs.filter((x) => x.track);
-    $('#lp-track').hidden = !tr.length;
+    $('#lp-track').hidden = !tr.length; $('#lp-grade').hidden = true;
     if (tr.length) {
       const metres = (q) => tr.map((x) => Math.round(x.track[q] / x.track.tracks.length)), sum = (v) => v.reduce((a, x) => a + x, 0), lean = metres('lean'), bumps = metres('bumps');
       const rough = Math.max(...lean, ...bumps) >= 5, gp = rough ? Net.gradeTrackPlan(l) : null;      // (each section by itself, as the inspection does)
       $('#lp-track-note').innerHTML = !rough ? '<span class="ok">✓ Track graded</span> <span class="dim">· riders are pulled up the grey-blue line</span>'
         : `<span class="${w.secs.some((x) => x.oldTrack) ? 'dim' : 'neg'}">Track: ${sum(lean)} m leans sideways (orange), ${sum(bumps)} m bumps (red)</span>` +
           (w.secs.some((x) => x.oldTrack) ? ' <span class="dim">· built before tracks had to be graded, so it may run anyway</span>' : '');
-      $('#lp-grade').hidden = !rough;
+      $('#lp-grade').hidden = !rough; $('#lp-grade').className = w.secs.some((x) => x.oldTrack) ? 'ghost-btn' : 'primary-btn';      // (first of all: without it the lift stays closed)
       if (gp) {
         $('#lp-grade').disabled = !gp.ok;
         $('#lp-grade').textContent = gp.ok ? `🚜 Grade the track · ${fmt(gp.volume)} m³ · ${money(gp.cost)}` : `🚜 ${gp.msg}`;
