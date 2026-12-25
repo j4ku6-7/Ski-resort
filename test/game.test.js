@@ -349,8 +349,8 @@ test('hangers and cabins pass every pylon without touching it', () => {
   Game.money = 1e9;
   const n = Net.nodes.find((x) => x.base), ray = new THREE.Ray(), hits = new Set();
   // side: half the carrier's width; tube and top: how far below the rope the hanger's outer part ends and the carrier begins
-  const cars = { chair2: [0.8, 1.4, 2.6], chair4: [1.3, 1.4, 2.6], cabin6: [0.85, 0.8, 1.75], gondola: [0.95, 0.85, 1.85], gondola10: [1.1, 1, 2.15] };
-  for (const [type, [side, tube, top]] of Object.entries({ chair2: cars.chair2, chair4: cars.chair4, gondola6: cars.cabin6, gondola: cars.gondola, gondola10: cars.gondola10 })) {
+  const cars = { chair1: [0.45, 1.4, 2.6], chair2: [0.8, 1.4, 2.6], chair3: [1.05, 1.4, 2.6], chair4: [1.3, 1.4, 2.6], chair6: [1.95, 1.4, 2.3], chair8: [2.55, 1.4, 2.3], cabin6: [0.85, 0.8, 1.75], gondola: [0.95, 0.85, 1.85], gondola10: [1.1, 1, 2.15] };
+  for (const [type, [side, tube, top]] of Object.entries({ chair1: cars.chair1, chair2: cars.chair2, chair3: cars.chair3, chair4f: cars.chair4, chair4: cars.chair4, chair6: cars.chair6, chair8: cars.chair8, gondola6: cars.cabin6, gondola: cars.gondola, gondola10: cars.gondola10 })) {
     let plan = null;
     for (let a = 0; a < 6.28; a += 0.2) {
       const x = n.x + Math.cos(a) * 1100, z = n.z + Math.sin(a) * 1100;
@@ -463,7 +463,7 @@ test('carriers slow down and go round inside the stations, keep apart and never 
     }
     return null;
   };
-  for (const type of ['chair2', 'chair4', 'chair6', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s', 'mid-station']) {
+  for (const type of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s', 'mid-station']) {
     for (const l of [...Net.lifts]) Net.remove(l);
     const mid = type === 'mid-station', T = LIFT_TYPES[mid ? 'chair4' : type], lifts = [line(mid ? 'chair4' : type, base, type === 'gondola3s' ? 1300 : 700, 0, 6.2)];
     if (mid) lifts.push(line('chair4', lifts[0].b, 600, Math.atan2(lifts[0].dir.uz, lifts[0].dir.ux) + 0.3, 1.2));
@@ -528,7 +528,7 @@ test('the tyres in a station turn just as fast as the carriers under them move',
 test("in the stations the rope drops away from the open grips: to a lower bullwheel, a funitel's into the floor, a 3S's sideways", () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   const { Lifts } = vm.runInThisContext('({ Lifts })');
-  for (const type of ['chair4', 'chair6', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s']) {
+  for (const type of ['chair4', 'chair6', 'chair8', 'gondola6', 'gondola', 'gondola10', 'funitel', 'gondola3s']) {
     boot(save); Game.money = 1e9;
     const n = Net.nodes.find((x) => x.base), D = type === 'gondola3s' ? 1300 : 800;
     let l = null;

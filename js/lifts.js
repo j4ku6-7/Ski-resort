@@ -55,6 +55,14 @@ const LIFT_TYPES = {
     desc: 'Two Poma lines side by side on shared pylons: one platter on each, twice the capacity of a single Poma for less than twice the price. The uphill tracks run either side of the masts.',
   },
 
+  chair1: {
+    name: 'Single chair', windMax: 50, icon: '⑁', kind: 'aerial', model: 'chair1', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
+    maxSpan: 300, maxTowerH: 40,
+    speed: 2, interval: 7, seats: 1, maxLen: 1800,
+    baseCost: 28000, perM: 32, towerCost: 4500, opBase: 1000, opPerM: 0.7, cold: 1,
+    gauge: 3.9, towerGap: 95, towerH: 17, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x5f8f86, color: 0x2f8079,
+    desc: 'The oldest kind of chairlift: one skier to a chair, hung from one side. Very cheap, slow and quiet.',
+  },
   chair2: {
     name: 'Double chair', windMax: 55, icon: '⑂', kind: 'aerial', model: 'chair2', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
     maxSpan: 300, maxTowerH: 40,
@@ -62,6 +70,22 @@ const LIFT_TYPES = {
     baseCost: 40000, perM: 45, towerCost: 6000, opBase: 1500, opPerM: 1.0, cold: 1,
     gauge: 4.6, towerGap: 95, towerH: 17, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x8a96a3, color: 0x9aa3ad,
     desc: 'Fixed-grip double chair. Cheap but slow; long rides get cold.',
+  },
+  chair3: {
+    name: 'Triple chair', windMax: 55, icon: '⑄', kind: 'aerial', model: 'chair3', station3d: 'fixed', pylons: ['tube', 'y', 'lattice'],
+    maxSpan: 300, maxTowerH: 40,
+    speed: 2.3, interval: 6, seats: 3, maxLen: 2500,
+    baseCost: 60000, perM: 55, towerCost: 7000, opBase: 1900, opPerM: 1.2, cold: 1,
+    gauge: 5.5, towerGap: 95, towerH: 17, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x8a96a3, color: 0xc78f2c,
+    desc: 'Fixed-grip triple chair: more riders than a double for a little more money.',
+  },
+  chair4f: {
+    name: 'Fixed-grip quad', windMax: 60, icon: '⑅', kind: 'aerial', model: 'chair4f', station3d: 'fixed', pylons: ['tube', 'y', 'twin', 'lattice'],
+    maxSpan: 300, maxTowerH: 40,
+    speed: 2.3, interval: 6, seats: 4, maxLen: 2500,
+    baseCost: 80000, perM: 62, towerCost: 8000, opBase: 2300, opPerM: 1.4, cold: 1,
+    gauge: 6.5, towerGap: 100, towerH: 17, hang: 3.7, maxClear: 45, sag: 0.02, comfort: 0, station: 0x8a96a3, color: 0x3d6fb6,
+    desc: 'Four to a chair with the grips fixed to the rope: as many riders as a detachable quad for much less money, at under half the speed.',
   },
   chair4: {
     name: 'Detachable quad', windMax: 60, icon: '⑃', kind: 'aerial', model: 'chair4', pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
@@ -78,6 +102,14 @@ const LIFT_TYPES = {
     baseCost: 200000, perM: 90, towerCost: 12000, opBase: 4500, opPerM: 2, cold: 0.3,
     gauge: 8.5, towerGap: 125, towerH: 19, hang: 3.7, maxClear: 55, sag: 0.02, comfort: 2, station: 0x2f6bb3, color: 0x2b2f35,
     desc: 'High capacity, with weather bubbles and heated seats.',
+  },
+  chair8: {
+    name: '8-seat bubble chair', windMax: 75, icon: '⑇', kind: 'aerial', model: 'chair8', bubble: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice'],
+    maxSpan: 350, maxTowerH: 45,
+    speed: 5, interval: 7, seats: 8, maxLen: 3200,
+    baseCost: 280000, perM: 115, towerCost: 14000, opBase: 6000, opPerM: 2.6, cold: 0.3,
+    gauge: 10.2, towerGap: 125, towerH: 19, hang: 3.7, maxClear: 55, sag: 0.02, comfort: 3, station: 0x22262c, color: 0x2b2f35,
+    desc: 'The widest chairlift: eight abreast under a weather bubble.',
   },
   gondola6: {
     name: '6-person gondola', windMax: 70, icon: '▢', kind: 'aerial', model: 'cabin6', enclosed: true, pylons: ['mgd', 'y', 'twin', 'tube', 'lattice', 'portal'],
@@ -1716,19 +1748,21 @@ const Lifts = {
     if (model.startsWith('chair')) {
       // After photos: the hanger ends in a joint on the bail, one bent tube that arches over the riders' heads, comes
       // down either side and runs forward under the seat as the frame. Cushions one by one, a restraining bar with
-      // footrests that swings down from the bail. The old double has a slatted seat and a slimmer frame.
-      const seats = +model.slice(5), w = seats * 0.62 + 0.2, hw = w / 2, old = seats === 2, R = old ? 0.03 : 0.042, zb = -0.3, yt = -1.98, ys = -3.22;
+      // footrests that swings down from the bail. The old single and double have a slatted seat and a slimmer frame,
+      // and the single's bail comes down on one side only. Grips that never let go (up to 'chair4f') are plain.
+      const seats = parseInt(model.slice(5), 10), w = seats * 0.62 + 0.2, hw = w / 2, slats = seats <= 2, fixed = seats <= 3 || model === 'chair4f', wide = seats >= 6, R = slats ? 0.03 : 0.042, zb = -0.3, yt = -1.98, ys = -3.22;
       const bend = (pts, r, c, n = 24) => part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal'), n, r, 5, false), c, 0, 0, 0);
-      const yj = seats === 6 ? yt + 0.28 : -2;
-      grip(!old); hangTube(-yj + 0.02); box(0.16, 0.2, 0.24, 0, yj, -0.08, DARK);                                    // joint with its damper
-      seg3([0, yj, -0.05], [0, seats === 6 ? yj : yt, zb], 0.05, PAINT);
-      if (seats === 6) {                                 // a bubble chair's wide yoke: a flat triangle out to rubber mounts on the bail's shoulders
+      const yj = wide ? yt + 0.28 : -2;
+      grip(!fixed); hangTube(-yj + 0.02); box(0.16, 0.2, 0.24, 0, yj, -0.08, DARK);                                    // joint with its damper
+      seg3([0, yj, -0.05], [0, wide ? yj : yt, zb], 0.05, PAINT);
+      if (wide) {                                 // a bubble chair's wide yoke: a flat triangle out to rubber mounts on the bail's shoulders
         const a = hw - 0.5, tri = new THREE.Shape([[-a, yt], [-a, yt + 0.12], [-0.14, yt + 0.4], [0.14, yt + 0.4], [a, yt + 0.12], [a, yt], [0, yt + 0.14]].map((p) => new THREE.Vector2(...p)));
         part(new THREE.ExtrudeGeometry(tri, { depth: 0.12, bevelEnabled: false }), DARK, 0, 0, zb - 0.06);
         for (const s of [-1, 1]) box(0.2, 0.22, 0.22, s * a, yt + 0.03, zb, DARK);
       }
-      const half = (s) => [[0, yt, zb], [s * (hw - 0.42), yt, zb], [s * (hw - 0.12), yt - 0.09, zb], [s * hw, yt - 0.38, zb], [s * hw, ys + 0.32, zb - 0.02], [s * hw, ys + 0.02, zb + 0.08], [s * hw, ys - 0.06, 0.1], [s * hw, ys - 0.05, 0.36]];
-      for (const s of [-1, 1]) {
+      const half = (s) => [[0, yt, zb], [s * Math.max(0.05, hw - 0.42), yt, zb], [s * (hw - 0.12), yt - 0.09, zb], [s * hw, yt - 0.38, zb], [s * hw, ys + 0.32, zb - 0.02], [s * hw, ys + 0.02, zb + 0.08], [s * hw, ys - 0.06, 0.1], [s * hw, ys - 0.05, 0.36]];
+      const sides = seats === 1 ? [-1] : [-1, 1];
+      for (const s of sides) {
         bend(half(s), R, PAINT);
         bend([[s * hw, ys + 0.42, zb], [s * hw, ys + 0.36, 0.05], [s * hw, ys + 0.3, 0.3], [s * hw, ys + 0.02, 0.36]], R * 0.75, PAINT, 16);   // armrest
       }
@@ -1737,19 +1771,20 @@ const Lifts = {
       const SEAT = seats === 6 ? 0x8e1f1c : 0x25282d;
       for (let k = 0; k < seats; k++) {
         const x = (k - (seats - 1) / 2) * 0.62;
-        if (old) { for (const z of [-0.18, -0.04, 0.1, 0.24]) box(0.6, 0.035, 0.11, x, ys, z, 0x6d4a2c); for (const y of [0.24, 0.4, 0.56]) box(0.6, 0.1, 0.035, x, ys + y, zb + 0.01, 0x6d4a2c); continue; }
+        if (slats) { for (const z of [-0.18, -0.04, 0.1, 0.24]) box(0.6, 0.035, 0.11, x, ys, z, 0x6d4a2c); for (const y of [0.24, 0.4, 0.56]) box(0.6, 0.1, 0.035, x, ys + y, zb + 0.01, 0x6d4a2c); continue; }
         rrBox(0.57, 0.1, 0.52, 0.05, x, ys + 0.02, 0.06, SEAT); rrBox(0.57, 0.62, 0.09, 0.05, x, ys + 0.4, zb + 0.03, SEAT, -0.12);
         if (seats === 4) box(0.36, 0.16, 0.02, x, ys + 0.62, zb - 0.05, 0x3a3f46);
       }
-      if (!old) { box(w - 0.1, 0.5, 0.03, 0, ys + 0.4, zb - 0.06, 0x3a3f46); box(w - 0.1, 0.04, 0.5, 0, ys - 0.05, 0.05, 0x3a3f46); }        // shells behind and under the cushions
+      if (!slats) { box(w - 0.1, 0.5, 0.03, 0, ys + 0.4, zb - 0.06, 0x3a3f46); box(w - 0.1, 0.04, 0.5, 0, ys - 0.05, 0.05, 0x3a3f46); }        // shells behind and under the cushions
       // the bar, down, with a footrest for each pair
       const yb = ys + 0.42, zf = 0.52, yf = -3.66;
-      for (const s of [-1, 1]) bend([[s * (hw - 0.02), yt - 0.55, zb], [s * (hw - 0.03), yb + 0.35, 0.05], [s * (hw - 0.06), yb + 0.04, 0.42], [s * (hw - 0.2), yb, zf]], R * 0.65, METAL, 18);
+      for (const s of sides) bend([[s * (hw - 0.02), yt - 0.55, zb], [s * (hw - 0.03), yb + 0.35, 0.05], [s * (hw - 0.06), yb + 0.04, 0.42], [s * (hw - 0.2), yb, zf]], R * 0.65, METAL, 18);
       seg3([-hw + 0.18, yb, zf], [hw - 0.18, yb, zf], R * 0.75, DARK);
-      for (let k = 0; k < seats / 2; k++) {
-        const x = (k - (seats / 2 - 1) / 2) * 1.24;
-        seg3([x, yb, zf], [x, yf + 0.03, 0.64], R * 0.6, METAL); seg3([x - 0.42, yf, 0.64], [x + 0.42, yf, 0.64], 0.028, METAL);
-        for (const u of [-0.3, 0.3]) box(0.2, 0.03, 0.12, x + u, yf + 0.01, 0.64, DARK);
+      const rests = Math.ceil(seats / 2), gap = (seats * 0.62) / rests, reach = Math.min(0.42, gap / 2 - 0.03);
+      for (let k = 0; k < rests; k++) {
+        const x = (k - (rests - 1) / 2) * gap;
+        seg3([x, yb, zf], [x, yf + 0.03, 0.64], R * 0.6, METAL); seg3([x - reach, yf, 0.64], [x + reach, yf, 0.64], 0.028, METAL);
+        for (const u of [0.12 - reach, reach - 0.12]) box(0.2, 0.03, 0.12, x + u, yf + 0.01, 0.64, DARK);
       }
     } else if (model === 'cabin6') cabin(1.7, 2.0, 1.6, 2.1);
     else if (model === 'gondola') cabin(1.9, 2.1, 1.8, 2.15);
@@ -2016,9 +2051,9 @@ const Lifts = {
     return geo;
   },
 
-  bubbleGeometry() {
+  bubbleGeometry(seats = 6) {
     // a clear shell swung down over the riders: an arc from behind their heads to their knees, rounded in at both ends
-    const hw = (6 * 0.62 + 0.36) / 2, U = 14, V = 14, pos = [], idx = [];
+    const hw = (seats * 0.62 + 0.36) / 2, U = 14, V = 14, pos = [], idx = [];
     for (let i = 0; i <= U; i++) for (let k = 0; k <= V; k++) {
       const u = -1 + (2 * i) / U, r = 1 - 0.34 * Math.pow(Math.abs(u), 5), a = -0.45 + (k / V) * 2.35;          // 0: straight up, on towards the front
       pos.push(u * hw, -2.98 + Math.cos(a) * 0.98 * r, -0.05 + Math.sin(a) * 0.95 * r);
@@ -2032,7 +2067,7 @@ const Lifts = {
     this.initAssets();
     const mat = Looks.tinted();                         // the lift's colour goes on the white parts only: steel, rubber and glass keep theirs
     const meshes = {};
-    for (const m of ['chair2', 'chair4', 'chair6', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
+    for (const m of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
       const make = (geo) => {
         const im = new THREE.InstancedMesh(geo, mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
         im.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -2042,8 +2077,11 @@ const Lifts = {
       const far = this.carrierGeometry(m, 0.28);
       meshes[m] = make(this.carrierGeometry(m)); if (far) meshes[m].far = make(far);
     }
-    const bub = new THREE.InstancedMesh(this.bubbleGeometry(), Looks.surf(0xd98a3a, 'plain', { transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, rough: 0.05, metal: 0.2, env: 1.3 }), 5000);
-    bub.count = 0; bub.frustumCulled = false; bub.renderOrder = 4; scene.add(bub); meshes.bubble = bub;
+    const shell = Looks.surf(0xd98a3a, 'plain', { transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, rough: 0.05, metal: 0.2, env: 1.3 });
+    for (const n of [6, 8]) {
+      const bub = new THREE.InstancedMesh(this.bubbleGeometry(n), shell, 5000);
+      bub.count = 0; bub.frustumCulled = false; bub.renderOrder = 4; scene.add(bub); meshes[`chair${n}Bub`] = bub;
+    }
     return meshes;
   },
 
@@ -3951,7 +3989,7 @@ const Lifts = {
   carrierExtent(T) {
     const m = T.model || '';
     if (T.kind === 'surface') return { hw: m === 'poma' ? 1.7 : 3.2, depth: 0 };   // riders on the snow, as drawn
-    const w = m.startsWith('chair') ? (+m.slice(5)) * 0.62 + 0.2
+    const w = m.startsWith('chair') ? parseInt(m.slice(5), 10) * 0.62 + 0.2
       : { cabin6: 1.7, gondola: 1.9, cabin10: 2.2, funitel: 3.6, cabin3s: 2.75, tram: 4.2, tramGroup: 2.3, tramL: 2.3 }[m] || 1.2;
     return { hw: (w / 2) * carScale(m), depth: this.hangOf(T) };
   },
@@ -3970,7 +4008,7 @@ const Lifts = {
     this._carBox = this._carBox || {};
     if (this._carBox[model]) return this._carBox[model];
     const b = new THREE.Box3();
-    for (const g of [this.carrierGeometry(model), ...(model === 'chair6' ? [this.bubbleGeometry()] : ['funitel', 'cabin3s'].includes(model) ? [this.carrierGeometry(model + 'Car')] : [])]) { g.computeBoundingBox(); b.union(g.boundingBox); g.dispose(); }
+    for (const g of [this.carrierGeometry(model), ...(model === 'chair6' || model === 'chair8' ? [this.bubbleGeometry(parseInt(model.slice(5), 10))] : ['funitel', 'cabin3s'].includes(model) ? [this.carrierGeometry(model + 'Car')] : [])]) { g.computeBoundingBox(); b.union(g.boundingBox); g.dispose(); }
     return (this._carBox[model] = { hw: Math.max(-b.min.x, b.max.x), hd: Math.max(-b.min.z, b.max.z), y0: b.min.y, y1: b.max.y });
   },
   hallL(T) { return T.model === 'cabin3s' || T.model === 'funitel' ? 62 : T.enclosed ? 50 : 42; },     // a terminal's length

@@ -1521,7 +1521,7 @@ const Net = {
   upgradePlan(l, type) {
     if (l.line && this.lineOf(l).length > 1) return { ok: false, msg: `Remove the ${l.T.bends ? 'bends' : 'stations'} on this line before changing its type`, cost: 0 };
     if (l.exit && LIFT_TYPES[type].kind !== 'surface') return { ok: false, msg: 'Remove its middle drop-off first: only drag lifts have one', cost: 0 };
-    const P = (n) => ({ x: n.x, z: n.z, node: n });
+    const P = (n) => ({ x: n.x, z: n.z, node: n, keep: true });     // (a change of type never turns a lift round)
     const plan = this.liftPlan(type, P(l.a), P(l.b), true, false, false);
     plan.cost = l.planned ? 0 : Math.max(0, plan.cost - l.cost * 0.5);
     if (plan.ok && plan.cost > Game.money) { plan.ok = false; plan.msg = 'Not enough money'; }
@@ -3261,7 +3261,7 @@ const Game = {
       const im = pick(cm[model], x, y, z, 220), i = im.count;
       if (i >= im.instanceMatrix.count) return;
       M.compose(V.set(x, y, z), q, S.set(1, sy, 1)); im.setColorAt(i, col); im.setMatrixAt(i, M); im.count = i + 1;
-      if (model === 'chair6') cm.bubble.setMatrixAt(cm.bubble.count++, M);
+      const bub = cm[model + 'Bub']; if (bub) bub.setMatrixAt(bub.count++, M);
     };
     // swinging shows at real and slow speeds; faster, it would only flicker, so it fades out
     const swingK = this.paused ? this._swingK || 0 : clamp((14 - gs) / 8, 0, 1);
