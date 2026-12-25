@@ -1542,6 +1542,24 @@ test('steep open slopes slide after heavy snow, forest and barriers hold them, a
   } finally { Math.random = real; Terrain.H.set(keep); Terrain.trees.alive.set(alive); Terrain.version++; }
 });
 
+test('before the resort opens slopes come down only when the player shoots them, and groomers clear the pistes meanwhile', () => {
+  boot(sample().save);
+  const { Avalanche, Groom, DAWN, DAY_START } = vm.runInThisContext('({ Avalanche, Groom, DAWN, DAY_START })'), real = Math.random;
+  Game.money = 1e9; Game.shoot.auto = false; while (Game.cats.length < 4) Groom.buy('p15');
+  for (const s of Avalanche.slopes()) if (Avalanche.state(s) === 'open') Avalanche.build(Avalanche.plan(s, 'tower'), 'tower');
+  try {
+    Math.random = () => 0.999; Game.pack = 0; Game.swept.clear(); for (const r of Net.runs) r.heap = null; Game.weather = { ...Game.weather, fresh: 90, wind: 20 }; Avalanche.night();
+    const n = Avalanche.waiting().length, run = (min) => { for (let t = 0; t < min * 60; t += 6) Game.update(0.2); }; assert.ok(n > 1);
+    Game.speed = 1; Game.paused = false; Game.morning = true; Game.time = DAWN; Math.random = () => 0;                  // whatever could happen by chance does
+    run(20); assert.equal(Avalanche.waiting().length, n, 'nothing comes down by itself'); assert.ok(Math.abs(Game.time - DAWN - 1200) < 10);
+    const s = Avalanche.waiting().find((x) => Avalanche.lies(Avalanche.slide(x)).size); assert.ok(s && Avalanche.fire(s)); run(2);
+    assert.equal(Avalanche.slide(s), null, 'shot from the map'); assert.ok(Avalanche.waiting().length < n);
+    const heaps = Groom.buried(), left = () => heaps.reduce((a, r) => a + (r.heap ? r.heap.left : 0), 0), was = left(); assert.ok(was > 0);
+    Groom.send(heaps); run(60); assert.ok(left() < was, 'the groomers are at it'); assert.ok(!Game.skiers.length);
+    run(120); assert.equal(Game.time, DAY_START - 1, 'and the day waits for the opening'); assert.equal(copy(Game.serialize()).time, DAY_START);
+  } finally { Math.random = real; Game.morning = false; }
+});
+
 test('an avalanche sets off the slope below it, a big one also slopes further away, and whoever is buried costs you', () => {
   boot(sample().save);
   const { Avalanche, Wind, DAY_START, DAY_END } = vm.runInThisContext('({ Avalanche, Wind, DAY_START, DAY_END })'); Wind.share.fill(0.82);

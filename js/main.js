@@ -665,6 +665,7 @@ const App = {
     this.bindDriving();
     this.bindGroomPanel(); this.bindAvaPanel(); this.bindSnowPanel(); this.bindWindPanel();
     $('#rp-dig').onclick = () => { const r = this.panelRun; if (r && r.heap) this.sendCats([r], !r.heap.sent); this.refreshRunPanel(); };
+    $('#to-slopes').onclick = () => this.toSlopes(); $('#open-day').onclick = () => this.openDay();
     $('#dawn-btns').onclick = (e) => { const b = e.target.closest('[data-dawn]'); if (b) this.dawnPress(b.dataset.dawn); };
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
@@ -924,7 +925,8 @@ const App = {
     let hint = '';
     const at = h ? `<span class="dim">${Math.round(Terrain.elev(h.y))} m · slope ${Math.round(Terrain.slope(h.x, h.z) * 100)}%</span>` : '';
     $('#finish-run').hidden = $('#undo-run').hidden = $('#drop-bend').hidden = true;
-    if (t === 'select' && Game.night) hint = this.sending ? `<b>Tap the piste</b> that the ${CATS[this.sending.type].name} should groom now` : this.nightHint();
+    if (t === 'select' && Game.morning) hint = this.morningHint();
+    else if (t === 'select' && Game.night) hint = this.sending ? `<b>Tap the piste</b> that the ${CATS[this.sending.type].name} should groom now` : this.nightHint();
     else if (t === 'select' && this.touch) hint = 'One finger moves the map. Two zoom, turn and tilt it. Tap a lift, a run or a restaurant for its options.';
     else if (t === 'select') hint = 'Drag to rotate · right-drag to pan · scroll to zoom toward the cursor · WASD/arrows move · Q/E turn · double-click to fly there · click a lift, a run or a restaurant for its options.';
     else if (t === 'bulldoze') hint = 'Click a lift, run or restaurant to remove it (50% refund).';
@@ -1802,9 +1804,13 @@ const App = {
   // Before the resort opens, what the night has loaded is shot, one group of slopes after the other: aim, fire, watch it come down, send groomers to what it buried.
   openDawn() {
     if (Game.over || Game.time !== DAY_START || !Avalanche.calls()) return;
+    Game.morning = true; Game.time = DAWN; this.toSlopes();
+  },
+  // From there the player can go to the map and back as often as they like (toMap, toSlopes): until 8:30 everything can be built and changed, and the clock and the groomers run on.
+  toSlopes() {
     const c = this.camera.position.clone().sub(this.controls.target);
     this.setTool('select'); document.body.classList.add('dawn'); $('#dawn').hidden = false;
-    Game.morning = true; Game.time = DAWN; this.daySpeed = Game.speed; this.setSpeed(5 / TIME_SCALE);
+    this.daySpeed = Game.speed; this.setSpeed(5 / TIME_SCALE);
     this.dawn = { left: Avalanche.sectors(), now: [], down: [], back: [this.controls.target.clone(), c.length(), c] };
     this.nextSector();
   },
@@ -1825,7 +1831,8 @@ const App = {
   dawnPress(what) {
     const D = this.dawn;
     if (what === 'next') this.nextSector();
-    else if (what === 'open') this.closeDawn();
+    else if (what === 'map') this.toMap();
+    else if (what === 'open') this.openDay();
     else if (what === 'dig') { this.sendCats(Groom.buried(), true); this.refreshDawn(); }
     else if (what === 'skip') D.wait = D.gap = D.end = 0;
     else if (D.stage === 'aim') {
@@ -1850,30 +1857,42 @@ const App = {
     else if (D.end < 0 || !A.flows.some((f) => f.lines.some((l) => l.d < l.n - 0.01))) { if (D.end < 0) for (const f of A.flows) f.t = 1e6; D.stage = 'done'; A.damage(D.down); A.close(); D.left = D.left.map((g) => g.filter((x) => A.slide(x))).filter((g) => g.length); this.refreshDawn(); Save.write(); }
   },
   refreshDawn() {
-    const D = this.dawn, A = Avalanche, shots = (list) => money(list.reduce((a, s) => a + A.guns(s).reduce((c, g) => c + GUARDS[g.type].shot, 0), 0)), sum = (F) => fmt(Math.round(F.reduce((a, f) => a + f.m3, 0) / 100) * 100), s = (n) => (n > 1 ? 's' : ''), B = [];
+    const D = this.dawn, A = Avalanche, shots = (list) => money(list.reduce((a, s) => a + A.guns(s).reduce((c, g) => c + GUARDS[g.type].shot, 0), 0)), sum = (F) => fmt(Math.round(F.reduce((a, f) => a + f.m3, 0) / 100) * 100), s = (n) => (n > 1 ? 's' : ''), away = [['map', '🛠 Build meanwhile'], ['open', '☀ Open the resort']], B = [];
     let text = '';
     if (D.stage === 'aim') {
       const more = [...new Set(D.now.flatMap((x) => A.chain(x).map((c) => c.s)))].filter((x) => !D.now.includes(x)), F = [...D.now, ...more].map((x) => A.slide(x)).filter(Boolean), fix = F.reduce((a, f) => a + A.repairs(f), 0), hit = [...new Set(F.flatMap((f) => [...A.lies(f).keys()].map((r) => r.name)))];
       text = `<b>Above ${A.names([...new Set(D.now.map((x) => x.name.replace(/^above | \(\d+\)$/g, '')))])}</b><br>${D.now.length > 1 ? `${D.now.length} slopes, ` : ''}${sum(F)} m³ of snow${more.length ? `, with ${more.length} more slope${s(more.length)} that this sets off` : ''}. ` +
         (hit.length ? `It would bury ${A.names(hit)}` : 'It would bury no piste') + (fix > 500 ? ` and <span class="neg">break about ${money(Math.round(fix / 1000) * 1000)}</span>.` : '.');
-      B.push(['fire', `💥 Detonate · ${shots(D.now)}`, 'fire'], ...(D.left.length ? [['all', `💥 All ${D.now.length + D.left.flat().length} · ${shots([...D.now, ...D.left.flat()])}`]] : []), ['next', 'Leave it'], ['open', '☀ Open the resort']);
+      B.push(['fire', `💥 Detonate · ${shots(D.now)}`, 'fire'], ...(D.left.length ? [['all', `💥 All ${D.now.length + D.left.flat().length} · ${shots([...D.now, ...D.left.flat()])}`]] : []), ['next', 'Leave it'], ...away);
     } else if (D.stage === 'done') {
-      const heaps = Groom.buried(), wait = heaps.filter((r) => !r.heap.sent), under = D.down.length ? heaps.filter((r) => D.down.some((f) => f.under.has(r))) : wait, off = D.down.length - D.shot, n = Game.cats.length, left = A.waiting().length, last = heaps.length > wait.length && Groom.allClear();
+      const heaps = Groom.buried(), wait = heaps.filter((r) => !r.heap.sent), under = D.down.length ? heaps.filter((r) => D.down.some((f) => f.under.has(r))) : wait, off = D.down.length - D.shot, n = Game.cats.length, left = A.waiting().length, busy = this.clearing();
       text = (D.down.length ? `<b>${sum(D.down)} m³ came down${off > 0 ? `, ${off} slope${s(off)} set off by the others` : ''}.</b><br>` : '') + (under.length ? `Buried: <b>${A.names(under.map((r) => r.name))}</b>. ` : D.down.length ? 'It stopped before your pistes. ' : '') +
         (wait.length ? `${wait.length > under.length ? `${under.length ? 'With those from before ' : ''}${wait.length} piste${wait.length > 1 ? 's stay' : ' stays'} closed` : 'Closed'} until groomers have cleared the snow${n ? `, ${Game.cats.filter((c) => !c.dig).length} of ${n} are free` : ', and you have none: buy one under 🚜 Grooming'}. ` : '') +
-        (last ? `🚜 Groomers are at it, ${last < DAY_END ? `all clear about ${clock(last)}` : 'but not done today'}. ` : '') + (!D.left.length && left ? `${left} slope${s(left)} still loaded: what lies below stays closed.` : '');
+        (busy ? `${busy}No need to wait here: they carry on while you build, and after opening. ` : '') + (!D.left.length && left ? `${left} slope${s(left)} still loaded: what lies below stays closed.` : '');
       if (wait.length && n) B.push(['dig', `🚜 Send groomers${wait.length > 1 ? ` to ${wait.length} pistes` : ''}`, 'fire dig']);
-      B.push(D.left.length ? ['next', `Next slopes ▸ ${D.left.length} left`] : ['open', '☀ Open the resort']);
+      B.push(...(D.left.length ? [['next', `Next slopes ▸ ${D.left.length} left`]] : []), ...away);
     } else B.push(['skip', 'Skip ▸▸']);
     $('#dawn-text').innerHTML = text; $('#dawn-btns').innerHTML = B.map(([k, t, c]) => `<button data-dawn="${k}"${c ? ` class="${c}"` : ''}>${t}</button>`).join('');
     this.updateHud();
   },
-  closeDawn() {
+  // how far the groomers are that were sent to buried pistes
+  clearing() { const last = Groom.buried().some((r) => r.heap.sent) && Groom.allClear(); return last ? `🚜 Groomers are at it, ${last < DAY_END ? `all clear about ${clock(last)}` : 'but not done today'}. ` : ''; },
+  toMap() {
     const [t, dist, dir] = this.dawn.back;
     this.dawn = null; document.body.classList.remove('dawn'); $('#dawn').hidden = true;
+    this.setSpeed(this.daySpeed); this.flyTo(t, dist, dir); this.updateHud(); this.updateHover();
+  },
+  // by hand, or by itself at 8:30 when the player is on the map
+  openDay() {
+    if (this.dawn) this.toMap();
     Groom.work(DAY_START - Game.time);                                               // (the groomers carry on until then)
-    Game.morning = false; Game.time = DAY_START; Avalanche.today(); this.setSpeed(this.daySpeed);
-    this.flyTo(t, dist, dir); this.updateHud(); Save.write(true);
+    Game.morning = false; Game.time = DAY_START; Avalanche.today();
+    const n = Avalanche.waiting().length; UI.toast(`☀ The resort is open.${n ? ` ${n} slope${n > 1 ? 's are' : ' is'} still loaded: what lies below stays closed until you shoot, see ❄ Avalanches.` : ''}`);
+    this.updateHud(); this.updateHover(); Save.write(true);
+  },
+  morningHint() {
+    const n = Groom.buried().filter((r) => !r.heap.sent).length;
+    return `<b>The resort opens at ${clock(DAY_START)}.</b> Until then you can build and change everything. ${this.clearing()}` + (n ? `<span class="warn">${n} buried piste${n > 1 ? 's wait' : ' waits'} for groomers</span>, see ❄ Avalanches.` : '');
   },
   // go along with the next team of groomers at work, until the map is moved
   nextCat() {
@@ -3330,7 +3349,7 @@ const App = {
     this.sun.target.position.set(Terrain.W / 2, 0, Terrain.D / 2); this.sun.target.updateMatrixWorld();
     this.sun.intensity = 0.55 + 0.4 * Math.sin(Math.PI * f);
     this.showWeather(dt);
-    this.steer(); this.goAlong(dt); this.dawnStep(dt);
+    this.steer(); this.goAlong(dt); this.dawnStep(dt); if (Game.morning && !this.dawn && Game.time >= DAY_START - 1) this.openDay();
     this.updateCamera(dt);
     this.controls.update();
     Looks.followShadow(this.sun, this.controls.target, this.camera.position.distanceTo(this.controls.target));
@@ -3396,7 +3415,7 @@ const App = {
     const danger = UI.dangers()[0];
     $('#danger').hidden = !danger || Game.dayOver;
     if (danger) $('#danger').textContent = danger;
-    $('#status').textContent = Game.night ? 'Groomers at work' : Game.open ? (Game.time < LAST_ARRIVAL ? `${Math.round(Game.demandPerHour())} arrivals/h` : 'Ticket office closed') : 'Closed — build a lift and a run';
+    $('#status').textContent = Game.night ? 'Groomers at work' : Game.morning ? `Opens at ${clock(DAY_START)}` : Game.open ? (Game.time < LAST_ARRIVAL ? `${Math.round(Game.demandPerHour())} arrivals/h` : 'Ticket office closed') : 'Closed — build a lift and a run';
     for (const l of Net.lifts) {
       const q = l.queue.length, inner = l.T.bends && Lifts.partnerBelow(l);
       if (l.windHold && !inner && !Lifts.partnerBelow(l)) { l.label.show(true); l.label.set(`🌬️ ${l.name} · wind ${Math.round(l.wind || 0)} km/h`); l.label.el.classList.add('long'); continue; }
@@ -3409,7 +3428,8 @@ const App = {
     }
     if (this.panelLift) this.refreshLiftPanel();
     if (this.panelRun) this.refreshRunPanel();
-    this.pisteLabels(); this.driveText(); if (Game.night && this.tool === 'select') this.updateHover();
+    this.pisteLabels(); this.driveText(); if ((Game.night || Game.morning) && !this.dawn && this.tool === 'select') this.updateHover();
+    { const n = Game.morning && !this.dawn ? Avalanche.waiting().length : 0; $('#morning').hidden = !Game.morning || !!this.dawn; $('#to-slopes').hidden = !n; $('#to-slopes').textContent = `💥 ${n} loaded slope${n > 1 ? 's' : ''}`; }
     this.refreshGroomPanel(); this.refreshAvaPanel(); this.refreshSnowPanel(); this.refreshWindPanel();
     if (this.panelFood) this.refreshFoodPanel();
     if ((this.planTimer = (this.planTimer || 0) + 1) % 8 === 0) this.refreshPlans();

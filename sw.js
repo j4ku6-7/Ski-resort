@@ -2,7 +2,7 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-0qo4Bb68dhZqfQHz52DOZpNUSgn5YxqgkNGkp+04IMc=',
+  'index.html': 'sha256-Oew2mlFeUR5LKJ8K9O7/a/JHPMYx5wsJ4HJMVkmWVMY=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
   'css/style.css': 'sha256-Y9DApnnSNHtg8vbk8GK6Yxqa6jMa8ABEmGcboXmedpA=',
@@ -28,9 +28,9 @@ const FILES = {
   'js/groom.js': 'sha256-migJqiKkDCxubU+lVC5EFSm6hfMFnf7p2meeHu7T8MY=',
   'js/wind.js': 'sha256-Aa7X8JLQRmq+0QgR1c3ZCpTiSbtA02yFjspA0QOYUYM=',
   'js/snow.js': 'sha256-39ak/P/DVgtdKfKnNHFggLdUGnRMncH/sNV0FK4NjnA=',
-  'js/avalanche.js': 'sha256-g+Fzv9/ETmiyjztAD3gc2pffr28fdPN4N6cP1YDFNbs=',
-  'js/game.js': 'sha256-E6bVlYTYrNh+yYjD0I1ENjQD1TjxDp2rUEO3o2TfUAI=',
-  'js/main.js': 'sha256-Y1xnbnlvUB+CY2YKjK2H4CcdI7YoKg0qm3Nhq9syKz4=',
+  'js/avalanche.js': 'sha256-G9//ttdbqBW+5TmBhvzsMyeq08aG2gzzvGrhhiJ6JqI=',
+  'js/game.js': 'sha256-e3zftKPrrpw0UNZC412whe2A6Rk1bmOyRtarVTOa2gc=',
+  'js/main.js': 'sha256-KqZOMTd/SHbcea2si4JeBCRZWAs5gWdBOxQpSe/QOdw=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');

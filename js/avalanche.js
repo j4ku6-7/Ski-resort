@@ -346,7 +346,7 @@ const Avalanche = {
         const more = this.chain(j.s).length, hit = this.release(j.s, j.by ? 'blast' : 'patrol', j.by || []); this.damage(hit);
         if (more || hit.some((x) => x.under.size)) UI.toast(`❄ The slope ${j.s.name} is down${more ? `, and set off ${more} more` : ''}.${this.covered(hit)}`);
       }
-      else if (Math.random() < (this.risk(j.s) * BY_DAY * FIRE) / (DAY_END - DAY_START)) {
+      else if (!Game.morning && Math.random() < (this.risk(j.s) * BY_DAY * FIRE) / (DAY_END - DAY_START)) {         // (before opening only what the player shoots)
         const hit = this.release(j.s, 'itself');
         UI.toast(`❄ An avalanche came down ${j.s.name}${hit.length > 1 ? ` and set off ${hit.length - 1} more` : ''}.${this.covered(hit)}`);
         this.damage(hit);

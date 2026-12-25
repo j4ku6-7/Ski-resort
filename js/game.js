@@ -2145,7 +2145,7 @@ const Game = {
   update(dtReal) {
     if (this.paused || this.dayOver || this.over) return;
     let dt = dtReal * TIME_SCALE * this.speed;
-    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); if (this.night) { Snow.until(this.time); Groom.drive(dt); } Groom.tell(Groom.dig(dt)); return; }
+    if (this.night || this.morning) { this.time = Math.min(this.time + dt, this.night ? DAY_END + SHIFT : DAY_START - 1); if (this.night) { Snow.until(this.time); Groom.drive(dt); } else Avalanche.step(dt); Groom.tell(Groom.dig(dt)); return; }
     while (dt > 0 && !this.dayOver) { const h = Math.min(dt, 2); this.step(h); dt -= h; }
   },
 
