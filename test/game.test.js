@@ -575,7 +575,7 @@ const midOnSlope = (types) => {
   assert.ok(high > 10, `one of them was on a slope: ${high}`);
 };
 test('a mid-station on a slope keeps chairs and gondolas out of the snow', () => midOnSlope(['gondola', 'chair6', 'gondola3s']));
-test('a mid-station on a slope keeps funitel and tramway cabins out of the snow', () => midOnSlope(['funitel', 'tram', 'tramGroup']));
+test('a mid-station on a slope keeps funitel and tramway cabins out of the snow', () => midOnSlope(['funitel', 'tram', 'tramRound', 'tramGroup']));
 
 test('pylons from older saves are fitted to the hall of a mid-station', () => {
   const { Lifts } = vm.runInThisContext('({ Lifts })');
@@ -729,7 +729,7 @@ test('a cable car cabin stops level with its platform, on lines with pylons and 
 
 test('at a tramway mid-station each section has its own berth, level with the platform', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
-  for (const type of ['tram', 'tramGroup']) {
+  for (const type of ['tram', 'tramRound', 'tramGroup']) {
     boot(save); Game.money = 1e9; Game.time = 10 * 3600;
     const n = Net.nodes.find((x) => x.base), at = (a) => ({ x: n.x + Math.cos(a) * 1300, z: n.z + Math.sin(a) * 1300 });
     const plan = [...Array(63)].map((_, k) => at(k / 10)).filter((q) => Terrain.inside(q.x, q.z)).map((q) => Net.liftPlan(type, { x: n.x, z: n.z, node: n }, q)).find((q) => q.ok);
@@ -797,6 +797,27 @@ test('guests go nowhere they cannot get home from', () => {
   for (const r of runsFrom(l.b)) r.planned = true;
   Net.version++;
   assert.ok(Game.rides(l, l.a, 0), 'where nobody gets home the pistes are not finished: they go, and the game says who gets stuck');
+});
+
+test('a rotating cable car turns its cabins right round once a trip, under a hanger that does not turn', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9; Game.time = 10 * 3600;
+  const n = Net.nodes.find((x) => x.base), at = (a) => ({ x: n.x + Math.cos(a) * 1300, z: n.z + Math.sin(a) * 1300 });
+  const l = Net.buildLift([...Array(63)].map((_, k) => at(k / 10)).filter((q) => Terrain.inside(q.x, q.z)).map((q) => Net.liftPlan('tramRound', { x: n.x, z: n.z, node: n }, q)).find((q) => q.ok));
+  assert.equal(Lifts.carModel(l), 'tramR');
+  l.opt.open = true;
+  const M = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), yaws = [], turned = [];
+  const yaw = (mesh, i) => { mesh.getMatrixAt(i, M); M.decompose(p, q, s); return new THREE.Euler().setFromQuaternion(q, 'YXZ').y; };
+  for (let k = 0; k < 1200; k++) {
+    Game.stepLift(l, 0.5); Game.render();
+    const hang = Game.carMeshes.tramR, cab = Game.carMeshes.tramRCabin;
+    assert.equal(cab.count, 2, 'two cabins under two hangers'); assert.equal(hang.count, 2);
+    yaws.push(yaw(hang, 0));
+    turned.push(Math.atan2(Math.sin(yaw(cab, 0) - yaw(hang, 0)), Math.cos(yaw(cab, 0) - yaw(hang, 0))));
+  }
+  assert.ok(Math.max(...yaws) - Math.min(...yaws) < 0.2, 'the hanger keeps its heading');
+  assert.ok(turned.some((a) => Math.abs(a) > 3), 'half way up the cabin faces back');
+  assert.ok(turned.some((a) => Math.abs(a) < 1e-3), 'at the stations it is square again');
 });
 
 test('a single-cabin tramway has one cabin on one track and no pylons: up with one queue, down with the other', () => {

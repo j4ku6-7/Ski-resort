@@ -163,6 +163,17 @@ const LIFT_TYPES = {
     cabinHW: 2.1, floorDepth: 8.1, capHint: 400,
     desc: 'Two big cabins shuttle back and forth, each riding on two track ropes and pulled by a haul rope, with spans over cliffs and very few towers. Low capacity, but the views are spectacular.',
   },
+  // After the Titlis Rotair: a tramway whose round cabins turn right round once on every trip (as the cabins of 2014 do;
+  // the first ones, of 1992, turned only their floor). Stations, ropes and sizes are the tramway's.
+  tramRound: {
+    name: 'Rotating cable car', windMax: 90, icon: '◎', kind: 'tram', model: 'tram', rotates: true, enclosed: true, ropes: [-2, 0, 2], ropeY: [0, -2, 0], haulRope: 1, saddles: true, pylons: ['lattice', 'portal'],
+    maxSpan: 3000, maxTowerH: 120,
+    speed: 10, seats: 80, dwell: 90, maxLen: 5000,
+    baseCost: 900000, perM: 260, towerCost: 90000, opBase: 11000, opPerM: 3.2, cold: 0,
+    gauge: 10, towerGap: 1400, towerH: 36, hang: 7.7, maxClear: Infinity, sag: 0.035, comfort: 7, station: 0x1f4f9a, color: 0x1f5fb4,
+    cabinHW: 2.1, floorDepth: 8.1, capHint: 400,
+    desc: 'Like the Titlis Rotair: two big round cabins that turn right round once on the way, so everyone sees the whole view.',
+  },
   // A group jig-back (Gruppenpendelbahn), after the Ankogelbahn: on each track a group of 2 or 3 small
   // cabins close together, clamped to the haul rope, shuttling back and forth like a tramway. Bicable
   // (2S): one track rope per track, the haul rope just below it. `seats` is per cabin here.
@@ -637,6 +648,7 @@ const Lifts = {
   coverOf(l) { const s = this.stationStyle(l); return { austria: 'building', zermatt: 'solar' }[s] || s; },
   carModel(l) {
     const m = l.T.model;
+    if (l.T.rotates) return 'tramR';                  // its hanger; the round cabin ('tramRCabin') turns under it
     return m === 'cabin3s' || m === 'tram' ? m + ({ austria: 'A', zermatt: 'Z' }[this.stationStyle(l)] || '')
       : m === 'tbar' && ['lattice', 'beam', 'diesel'].includes(this.stationStyle(l)) ? 'tbarO' : m;
   },
@@ -1849,6 +1861,61 @@ const Lifts = {
       body({ w, h, d, top, r: A ? 0.28 : 0.75, lo: A ? 0.16 : 0.42, hi: 0.88, sides, ends: [-0.4, 0, 0.4], door: 0.85, post: DARK, belt: A ? null : 0xe8e8e4, waist: A ? 0.12 : 0.34, foot: A ? 0.92 : 0.86, head: 0.93, roofC: METAL });
       box(w * 0.8, 0.14, d * 0.84, 0, bot - 0.06, 0, 0x2b2f35);
       for (const sx of [-1, 1]) { box(0.05, 0.05, d * 0.8, sx * w * 0.42, top + 0.38, 0, METAL); for (const z of [-0.4, 0, 0.4]) box(0.05, 0.38, 0.05, sx * w * 0.42, top + 0.19, z * d, METAL); }
+    } else if (model === 'tramR') {
+      // the rotating car's hanger: the arm comes down beside the saddles to a frame across the cabin's roof, and a
+      // short drum in the middle of it carries the turning cabin
+      mast(-4.5, 0.26, 0.34, GALV, 0.09, 5);
+      part(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 16), DARK, 0, -4.56, 0);
+    } else if (model === 'tramRCabin') {
+      // round, after the Titlis Rotair: a domed roof and a band in the lift's colour, a tall ring of windows, a white
+      // skirt with the name on two sides, and a shallow dish underneath painted with rings
+      const R = 2.05, bot = -8.05, WHITE = 0xeef0f2, ring = (r, y, t, c) => part(new THREE.TorusGeometry(r, t, 6, 40).rotateX(Math.PI / 2), c, 0, y, 0);
+      const drum = (r, y0, y1, c) => part(new THREE.CylinderGeometry(r, r, y1 - y0, 40, 1, true), c, 0, (y0 + y1) / 2, 0);
+      const bowl = (pts, c) => part(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 40), c, 0, 0, 0);
+      bowl([[0.01, bot - 0.42], [1.2, bot - 0.35], [R - 0.12, bot - 0.05], [R, bot + 0.1]], WHITE);
+      for (const [r, y] of [[0.45, -0.405], [0.95, -0.372], [1.5, -0.23]]) ring(r, bot + y, 0.045, 0x5b9bd5);
+      drum(R, bot + 0.1, bot + 1.05, WHITE); drum(R - 0.05, bot + 1.05, bot + 2.8, GLASS); drum(R + 0.02, bot + 2.8, bot + 3.15, PAINT);
+      bowl([[R + 0.02, bot + 3.15], [R * 0.82, bot + 3.34], [R * 0.45, bot + 3.43], [0.01, bot + 3.45]], PAINT);
+      for (const y of [bot + 1.05, bot + 2.8]) ring(R, y, 0.04, METAL);
+      for (let k = 0; k < 16; k++) {                      // mullions; the doors, on both sides, have the wider posts
+        const a = ((k + 0.5) / 16) * 2 * Math.PI, door = Math.abs(Math.sin(a)) > 0.97;
+        const post = new THREE.BoxGeometry(door ? 0.11 : 0.055, 1.75, 0.05).rotateY(a);
+        part(post, door ? METAL : PAINT, R * Math.sin(a), bot + 1.93, R * Math.cos(a));
+      }
+      if (!far) {
+        // the letters: strokes on a grid 6 high, laid round the skirt
+        const G = { T: ['06 46', '26 20'], I: ['06 00'], L: ['06 00 30'], S: ['36 06 03 33 30 00'], R: ['00 06 36 33 03', '13 30'], O: ['00 06 36 30 00'], A: ['00 05 16 26 35 30', '02 32'] };
+        const W = { T: 4, I: 0.6, L: 3, S: 3, R: 3, O: 3, A: 3 }, tris = {};
+        const write = (text, a0, y0, sx, sy, t, c) => {              // a0: the angle the text starts at
+          let u = 0;
+          const at = (x, y) => { const a = a0 + (u * sx + x) / R; return [(R + 0.015) * Math.sin(a), y0 + y, (R + 0.015) * Math.cos(a)]; };
+          for (const ch of text) {
+            for (const line of G[ch]) {
+              const pts = line.split(' ').map((q) => [+q[0] * sx, +q[1] * sy]);
+              for (let k = 0; k + 1 < pts.length; k++) {
+                const [[ax, ay], [bx, by]] = [pts[k], pts[k + 1]], len = Math.hypot(bx - ax, by - ay), nx = (-(by - ay) / len) * t, ny = ((bx - ax) / len) * t, ex = ((bx - ax) / len) * t, ey = ((by - ay) / len) * t;
+                for (let j = 0; j < 4; j++) {                        // in short pieces, to follow the curve
+                  const f = (q) => [ax - ex + (bx - ax + 2 * ex) * q, ay - ey + (by - ay + 2 * ey) * q], [px, py] = f(j / 4), [qx, qy] = f((j + 1) / 4);
+                  const v = [at(px - nx, py - ny), at(qx - nx, qy - ny), at(qx + nx, qy + ny), at(px + nx, py + ny)];
+                  (tris[c] || (tris[c] = [])).push(v[0], v[1], v[2], v[0], v[2], v[3]);
+                }
+              }
+            }
+            u += W[ch] + 1.2;
+          }
+        };
+        const span = (text, sx) => [...text].reduce((n, ch) => n + (W[ch] + 1.2) * sx, -1.2 * sx);
+        const small = span('ROTAIR', 0.052), big = span('TITLIS', 0.11), gap = 0.14;
+        for (const side of [0, Math.PI]) {
+          const a0 = side - (small + gap + big) / 2 / R;
+          write('ROTAIR', a0, bot + 0.36, 0.052, 0.045, 0.022, 0x1d4e9e);
+          write('TITLIS', a0 + (small + gap) / R, bot + 0.3, 0.11, 0.095, 0.042, 0xd32027);
+        }
+        for (const [c, list] of Object.entries(tris)) {
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(list.flat(), 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(list.length * 2), 2)); g.computeVertexNormals(); part(g, +c, 0, 0, 0);
+        }
+      }
     } else if (model === 'tramL') {
       // Lomnický štít (Von Roll, cabin by Gangloff, 1989), after close-ups: a small, angular cabin for 15, its ends folded out at the
       // waist, on two flat bars that flare onto the roof, one either side of the ropes.
@@ -2067,7 +2134,7 @@ const Lifts = {
     this.initAssets();
     const mat = Looks.tinted();                         // the lift's colour goes on the white parts only: steel, rubber and glass keep theirs
     const meshes = {};
-    for (const m of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
+    for (const m of ['chair1', 'chair2', 'chair3', 'chair4f', 'chair4', 'chair6', 'chair8', 'cabin6', 'gondola', 'cabin10', 'funitel', 'funitelCar', 'cabin3s', 'cabin3sCar', 'cabin3sA', 'cabin3sZ', 'tramA', 'tramZ', 'tramR', 'tramRCabin', 'tramL', 'tramLCar', 'tbarO', 'tram', 'tramCar', 'tramGroup', 'tramGroupCar', 'tramRider', 'tbar', 'pomaRod', 'poma', 'surfRod', 'surfRodO', 'tbarEnd', 'pomaEnd']) {
       const make = (geo) => {
         const im = new THREE.InstancedMesh(geo, mat, m === 'tramRider' ? 2000 : m.startsWith('tram') ? 256 : 5000);
         im.setColorAt(0, new THREE.Color(1, 1, 1));

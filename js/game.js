@@ -3189,7 +3189,7 @@ const Game = {
     const v = this._tv.set(p.dx, p.dy, p.dz).applyQuaternion(this._qi.copy(q).invert());
     return out.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, Math.abs(v.z) > 1e-6 ? -Math.atan(v.y / v.z) : 0));
   },
-  _qs: new THREE.Quaternion(), _qe: new THREE.Quaternion(), _qw: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
+  _qs: new THREE.Quaternion(), _qr: new THREE.Quaternion(), _qe: new THREE.Quaternion(), _qw: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
 
   render() {
     const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
@@ -3346,7 +3346,10 @@ const Game = {
             up = Math.max(up, q.y - Lifts.deflect(l, p.side, (q.x - l.a.x) * ux + (q.z - l.a.z) * uz) - p.y - (p.dy / h) * u * hc);
           }
           p.y += up;
-          putCar(body, p.x, p.y, p.z, p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q);
+          const hung = p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q;
+          putCar(body, p.x, p.y, p.z, hung);
+          // a rotating car's round cabin turns once between the stations: its doors face the platform at both ends
+          if (T.rotates) putCar('tramRCabin', p.x, p.y, p.z, this._qr.copy(hung).multiply(this._qp.setFromAxisAngle(UP, (d / L) * 2 * Math.PI)));
           putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
         }
         if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
