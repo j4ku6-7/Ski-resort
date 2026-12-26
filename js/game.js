@@ -7,7 +7,7 @@ const TRAM_ACCEL = 0.8;                // m/s², a tramway's cabins starting and
 const DAY_START = 8.5 * 3600, LAST_ARRIVAL = 14.5 * 3600, DAY_END = 16.5 * 3600;
 const SNAP = 25 /* how near an end must come to something to join it, m at most */, WALK = 220 /* the longest footpath, m */, RUN_WIDTH = 34, RUN_COST_PER_M = 25, RUN_OP_PER_M = 1.8;
 const FIXED_OP = 3000;                 // lodges, staff, ticket office per day
-const TREE_COST = 150;                 // felling + hauling one tree
+const TREE_COST = 85;                  // felling + hauling one tree
 const EARTH_COST = 0.5;                // € per m³ of cut-and-fill
 const RUN_WIDTHS = [16, 60];              // how narrow and wide a run can be (m); RUN_WIDTH is the usual one, and what prices per metre are for
 const RUN_DEG = [13, 20, 31];            // steepest a shaped blue, red and black run gets (degrees), a little under the colours' limits
@@ -75,8 +75,8 @@ const WEATHER = {
            next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
 };
 const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
-const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0);
-const PEOPLE = 3;                       // people drawn 3x real size (1.7 m -> about 5 m), so they show on the map
+const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0), ABOUT = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+const PEOPLE = () => 2.5 * Lifts.real;  // how big people are drawn: at real size (the models are 2.5 units to the metre)
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
 
 // Villages: where some guests stay. One joined to the lifts and runs is where they start and end the
@@ -484,15 +484,12 @@ function disposeGroup(obj) {
 function makeNodeVisual(n) {
   const g = new THREE.Group();
   g.position.set(n.x, n.y, n.z);
-  if (n.village) {
-    g.add(makeVillageVisual(n));
-  } else if (n.base) {
-    g.add(Looks.lodge(n));
-  } else if (n.food) {
-    g.add(makeFoodVisual(n));
-  } else {
-    g.add(Looks.runEnd()); g.userData.post = true;
-  }
+  // buildings are drawn in units, like the lifts, and shown at real size
+  const add = (make) => { const o = Lifts.inUnits(LIFT_TYPES.tbar, make, [n]); o.scale.multiplyScalar(Lifts.real); g.add(o); };
+  if (n.village) add(() => makeVillageVisual(n));
+  else if (n.base) add(() => Looks.lodge(n));
+  else if (n.food) add(() => makeFoodVisual(n));
+  else { add(() => Looks.runEnd()); g.userData.post = true; }
   return g;
 }
 
@@ -541,7 +538,7 @@ function makeVillageVisual(n) {
 // Restaurant: glass ground floor, timber upper floor, flat roof, a long terrace. Platform: see Looks.
 function makeFoodVisual(n) {
   const T = FOOD_TYPES[n.food.type], P = new Parts(), g = new THREE.Group();
-  Looks[T.deck ? 'platform' : n.food.type](P, new THREE.Matrix4(), T, n.food.drop || 0);     // drop: how far the ground falls away under the building
+  Looks[T.deck ? 'platform' : n.food.type](P, new THREE.Matrix4(), T, (n.food.drop || 0) / Lifts.real);     // drop: how far the ground falls away under the building
   g.rotation.y = n.food.rot || 0;
   return Looks.finish(P, g);
 }
@@ -572,9 +569,9 @@ const Net = {
   addNode(x, z, opts = {}) {
     const n = Object.assign({ id: this.seq.node++, x, z, y: Terrain.height(x, z), base: false, name: null, lifts: [], runs: [], links: [] }, opts);
     n.vis = makeNodeVisual(n); this.group.add(n.vis);
-    if (n.village) n.label = Labels.add(`<span class="ico">🏘</span>${n.name}`, 'base village', { x: n.x, y: n.y + 50, z: n.z });
-    else if (n.base) n.label = Labels.add(`<span class="ico">⌂</span>${n.name}`, 'base', { x: n.x, y: n.y + 40, z: n.z });
-    if (n.food) n.label = Labels.add(`<span class="ico">${FOOD_TYPES[n.food.type].icon}</span>${n.food.name}`, 'base', { x: n.x, y: n.y + 30, z: n.z });
+    if (n.village) n.label = Labels.add(`<span class="ico">🏘</span>${n.name}`, 'base village', { x: n.x, y: n.y + 50 * Lifts.real, z: n.z });
+    else if (n.base) n.label = Labels.add(`<span class="ico">⌂</span>${n.name}`, 'base', { x: n.x, y: n.y + 40 * Lifts.real, z: n.z });
+    if (n.food) n.label = Labels.add(`<span class="ico">${FOOD_TYPES[n.food.type].icon}</span>${n.food.name}`, 'base', { x: n.x, y: n.y + 30 * Lifts.real, z: n.z });
     this.nodes.push(n);
     return n;
   },
@@ -625,7 +622,8 @@ const Net = {
   },
 
   // section: part of a bent line (a curve pylon at one end), which may be shorter and flatter
-  liftPlan(type, p, q, free = false, manual = false, place = true, section = false) {
+  // as: for a section of a line that is being moved, which side its riders go up on (see Lifts.sides)
+  liftPlan(type, p, q, free = false, manual = false, place = true, section = false, as = null) {
     type = LIFT_ALIASES[type] || type;
     const T = LIFT_TYPES[type];
     let a = p, b = q, ya = this.pointY(p), yb = this.pointY(q);
@@ -654,10 +652,13 @@ const Net = {
     if (wing && wing[0]) ya += Lifts.raise(T, a, [b, joinWith.a]);         // the station they share stands as high as the slope needs
     if (wing && wing[1]) yb += Lifts.raise(T, b, [a, joinWith.b]);
     if (T.single) yb += Lifts.summitRise(T, a, ya, b, yb);
-    const P = Lifts.profile(T, a, ya, b, yb, manual && T.pylons.length ? [] : null, wing);
-    const trees = Terrain.treesNear([a, b], T.gauge + 8).length;
+    // the line as it would be: which side the riders go up on depends on which way it bends
+    const line = joinWith && T.bends ? (joinWith.b === a.node ? [...this.linePoints(joinWith), b] : [a, ...this.linePoints(joinWith)]) : null;
+    const sides = as || (line ? Lifts.sides(T, Lifts.bendWays(line), Lifts.bendStyle(joinWith)) : {});
+    const P = Lifts.profile(T, a, ya, b, yb, manual && T.pylons.length ? [] : null, wing, sides);
+    const trees = Terrain.treesNear([a, b], (T.gauge + 8) * Lifts.scale(T)).length;
     let towersCost = 0;
-    for (const t of P.prof.slice(1, -1)) if (!t.mouth) towersCost += Lifts.towerPrice(T, t.h != null ? t.h : t.y - P.ground(t.s));
+    for (const t of P.prof.slice(1, -1)) if (!t.mouth) towersCost += Lifts.towerPrice(T, t.h != null ? t.h : (t.y - P.ground(t.s)) / Lifts.hScale(T));
     const build = T.baseCost + T.perM * len + towersCost, cost = build + trees * TREE_COST;
     const grade = T.kind === 'belt' || T.kind === 'surface' ? Lifts.maxGroundGrade(P) : 0;
     const aName = (/^[aeiou8]/i.test(T.name) ? 'An ' : 'A ') + T.name.toLowerCase();
@@ -669,6 +670,7 @@ const Net = {
     else if (dam) msg = dam;
     else if (T.single && Lifts.inspect(T, P, a).issues.length) msg = `${aName} has no pylons, and in one free span its cabin would hit the ground here. Pick a line over a valley or up to a steep peak`;
     else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
+    else if (sides.mixed) msg = Lifts.ONE_WAY;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
     // one station building instead of two terminals; a bend has no station at all, just a curve pylon
     let shared = joinWith ? (T.bends ? T.baseCost * 0.6 - T.bendCost : T.baseCost * 0.4) : 0;
@@ -679,6 +681,8 @@ const Net = {
     if (T.kind === 'surface' && !msg) {
       const tc = Lifts.trackCheck(T, P, a), k = tc.tracks.length || 1, m = Math.round((tc.lean + tc.bumps) / k);
       if (m >= 10) roughM = m, rough = `${m} m of the riders' track needs grading (red/orange on the line) before it opens`;
+      // a new bend that swaps the cables of what is built moves its track too
+      if (joinWith && !section && sides.swap !== !!(joinWith.profileP && joinWith.profileP.swap)) rough = [Lifts.swapNote(sides.swap), rough].filter(Boolean).join(' · ');
     }
     return { ok: !msg, msg, steep, rough, roughM, grade, a, b, ya, yb, hl, len, vert, cost: cost - shared, build: build - shared, trees, towers: P.towers, P, T, type,
              manual: manual && T.pylons.length > 0, joinWith, wing, bendDeg, crossed: typeof crossed !== 'undefined' ? crossed : [] };
@@ -699,7 +703,7 @@ const Net = {
     }));
     if (!atCurve(l)) Game.queueLayout(l);              // and where its queue will stand
   },
-  clearForLift(l) { Terrain.clearTrees([l.a, l.b], l.T.gauge + 8); if (l.exit) Terrain.clearTrees([l.exit], 10); this.clearSites(l); },
+  clearForLift(l) { Terrain.clearTrees([l.a, l.b], (l.T.gauge + 8) * Lifts.scale(l.T)); if (l.exit) Terrain.clearTrees([l.exit], 10); this.clearSites(l); },
   // is (x, z) in one of these oriented rectangles, or within `gap` of it?
   within(fps, x, z, gap) {
     return fps.some((F) => { const dx = x - F.cx, dz = z - F.cz; return Math.abs(dx * F.ux + dz * F.uz) < F.hl + gap && Math.abs(-dx * F.uz + dz * F.ux) < F.hw + gap; });
@@ -709,7 +713,7 @@ const Net = {
   works() { return [...Snow.sites(), ...Avalanche.sites()]; },
   footprints(except = []) {
     const out = [];
-    for (const n of this.nodes) if (n.base) out.push({ ...(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13, hw: 13 } : Lifts.lodgeFootprint(n)), node: n });
+    for (const n of this.nodes) if (n.base) out.push({ ...(n.village ? { cx: n.x, cz: n.z, ux: 1, uz: 0, hl: 13 * Lifts.real, hw: 13 * Lifts.real } : Lifts.lodgeFootprint(n)), node: n });
     for (const n of this.nodes) if (n.food) out.push({ ...this.foodFootprint(n), node: n });
     for (const l of this.lifts) {
       if (except.includes(l)) continue;
@@ -914,8 +918,8 @@ const Net = {
     const flat = (p, q) => Math.hypot(q.x - p.x, q.z - p.z), up = (p, q) => Terrain.height(q.x, q.z) - Terrain.height(p.x, p.z);
     const name = (k) => (k === 0 ? 'bottom station' : k === n ? 'top station' : T.bends ? 'curve pylon' : 'mid-station');
     const leg = (p, q, many) => {
-      const key = [p.x, p.z, q.x, q.z, many].join();
-      if (!memo.has(key)) memo.set(key, this.liftPlan(l.type, { x: p.x, z: p.z }, { x: q.x, z: q.z }, true, false, false, many));
+      const key = [p.x, p.z, q.x, q.z, many, sides.swap].join();
+      if (!memo.has(key)) memo.set(key, this.liftPlan(l.type, { x: p.x, z: p.z }, { x: q.x, z: q.z }, true, false, false, many, sides));
       return memo.get(key);
     };
     const spots = pts.map((p, k) => {                 // where each point comes to stand
@@ -928,6 +932,7 @@ const Net = {
         : { k, tag: 'Joined to nothing', msg: `The ${name(k)} is joined to nothing, over ${WALK} m from where it was. Put it on a piste, a lodge or a station, or join it later` });
       return own ? { ...at, node: q } : { ...at, home: near.length ? { x: q.x, z: q.z, node: q } : null };
     });
+    const sides = Lifts.sides(T, Lifts.bendWays(spots), Lifts.bendStyle(l));      // of the line as it would be
     const legs = [], dirs = [], turns = [], src = [], crossed = new Set(), max = T.bends ? T.maxBend : 90;
     let trees = 0, price = 0, more = 0;
     for (let i = 0; i < n; i++) {
@@ -947,9 +952,11 @@ const Net = {
         if (hits.some((g) => !was || !Lifts.overlaps(was, g)) && !bad.some((b) => b.k === k)) bad.push({ k, msg: `The ${name(k)} would overlap another building` });
       });
       for (const x of this.crossings(A, B, l)) crossed.add(x.name);
-      if (!src[i].planned) trees += Terrain.treesNear([A, B], T.gauge + 8).length;
+      if (!src[i].planned) trees += Terrain.treesNear([A, B], (T.gauge + 8) * Lifts.scale(T)).length;
     }
     if (crossed.size) warn.push({ msg: `Crosses ${[...crossed].join(', ')}` });
+    if (sides.mixed && !Lifts.sidesOf(l).mixed) bad.push({ msg: Lifts.ONE_WAY });
+    if (sides.swap !== Lifts.sidesOf(l).swap) warn.push({ msg: Lifts.swapNote(sides.swap) });
     let keep = null;
     for (const x of secs) if (src.includes(x)) keep = x; else if (x.planned !== keep.planned) bad.push({ msg: 'Part of this lift is only a plan: build it or delete it before you take out the bend there' });
     // only what is longer than before is paid for, new curve pylons and the trees
@@ -1001,7 +1008,7 @@ const Net = {
     for (const x of now) { const L = Math.hypot(x.b.x - x.a.x, x.b.z - x.a.z), ux = (x.b.x - x.a.x) / L, uz = (x.b.z - x.a.z) / L; x.dir = { ux, uz, px: -uz, pz: ux }; }       // (each is drawn after its neighbours' directions)
     for (const x of now) {
       this.rebuildLift(x);
-      Object.assign(x.label.pos, { x: x.a.x, y: x.a.y + Math.max(x.T.towerH, 6) + 26, z: x.a.z });
+      Object.assign(x.label.pos, { x: x.a.x, y: x.a.y + Math.max(x.T.towerH, 6) * Lifts.hScale(x.T) + 26 * Lifts.scale(x.T), z: x.a.z });
       const own = x.customTowers, had = x.issues.length;
       if (!own || !had) continue;
       x.customTowers = null; this.rebuildLift(x);                                 // do automatic pylons fit the new line better?
@@ -1034,9 +1041,9 @@ const Net = {
       if (d < best) { best = d; q = y; s = t; side = p.off < 0 ? -1 : 1; }
     }
     s = Lifts.exitSpot(q, s);
-    if (s == null) return { ...out, msg: `No room for a drop-off here: it takes ${Math.round(18.5 * T.speed)} m between two pylons, ${E.clear} m from the stations` };
-    const off = side * (T.gauge + (T.dual ? T.ropes[1] : 0) + E.out), { ux, uz, px, pz } = q.dir, p = { x: q.a.x + ux * s + px * off, z: q.a.z + uz * s + pz * off };
-    const rise = (Terrain.height(p.x, p.z) - Terrain.height(p.x - px * side * E.out, p.z - pz * side * E.out)) / E.out;       // from the track to the exit
+    if (s == null) return { ...out, msg: `No room for a drop-off here: it takes ${Math.round(18.5 * T.speed)} m between two pylons, ${Math.round(E.clear * Lifts.scale(T))} m from the stations` };
+    const u = Lifts.scale(T), out1 = E.out * u, off = side * ((T.gauge + (T.dual ? T.ropes[1] : 0)) * u + out1), { ux, uz, px, pz } = q.dir, p = { x: q.a.x + ux * s + px * off, z: q.a.z + uz * s + pz * off };
+    const rise = (Terrain.height(p.x, p.z) - Terrain.height(p.x - px * side * out1, p.z - pz * side * out1)) / out1;       // from the track to the exit
     Object.assign(out, p, { l: q, s, side, up: this.whole(l).slice(0, this.whole(l).indexOf(q)).reduce((a, y) => a + y.profileP.hl, 0) + s });
     const n = this.nearestNode(p.x, p.z, near, except), r = this.nearestRunPoint(p.x, p.z, near, null, true), far = (o) => (o ? Math.hypot(o.x - p.x, o.z - p.z) : Infinity);
     if (far(n) < 5) out.node = n;                      // (an earlier exit's place, where pistes still start)
@@ -1096,7 +1103,7 @@ const Net = {
   },
   // A lift that has moved: its exit stays if the track still passes beside it, or else goes along, with a path to the pistes left behind.
   fitExit(l, n) {
-    const q = this.whole(l).find((x) => { const e = Lifts.exitAt(x, n), d = Math.abs(e.off) - x.T.gauge; return d > 5 && d < 20 && Math.abs(Lifts.exitSpot(x, e.s) - e.s) < 1; });
+    const q = this.whole(l).find((x) => { const u = Lifts.scale(x.T), e = Lifts.exitAt(x, n), d = Math.abs(e.off) - Lifts.gauge(x.T); return d > 5 * u && d < 20 * u && Math.abs(Lifts.exitSpot(x, e.s) - e.s) < 1; });
     if (q) { this.joinExit(q, n); return true; }
     const p = this.exitPlan(l, n.x, n.z, n);
     if (!p.l) return false;
@@ -1158,7 +1165,8 @@ const Net = {
   foodFootprint(n, type = n.food.type, rot = n.food.rot || 0) {
     const T = FOOD_TYPES[type], ux = Math.sin(rot), uz = Math.cos(rot), td = T.td;
     const back = T.d / 2 + 2, ahead = T.d / 2 - 2 + td, mid = (ahead - back) / 2;   // building behind, terrace ahead
-    return { cx: n.x + ux * mid, cz: n.z + uz * mid, ux, uz, hl: (ahead + back) / 2, hw: T.w / 2 + 2 };
+    const k = Lifts.real;
+    return { cx: n.x + ux * mid * k, cz: n.z + uz * mid * k, ux, uz, hl: ((ahead + back) / 2) * k, hw: (T.w / 2 + 2) * k };
   },
   // Where a restaurant of this type would go at (x, z): it joins the nearest station, lodge or piste
   // within FOOD_REACH by a footpath, and faces its terrace down the fall line.
@@ -1350,7 +1358,7 @@ const Net = {
     if (l.issues.length || l.planned) l.opt.open = false;
     if (l.issues.length && !l.planned && l.track) l.awaitTrack = true;   // opens by itself once the track is graded
     this.group.add(l.vis);
-    l.label = Labels.add('', 'queue', { x: A.x, y: A.y + Math.max(T.towerH, 6) + 26, z: A.z });
+    l.label = Labels.add('', 'queue', { x: A.x, y: A.y + Math.max(T.towerH, 6) * Lifts.hScale(T) + 26 * Lifts.scale(T), z: A.z });
     A.lifts.push(l); B.lifts.push(l); this.lifts.push(l);
     if (plan.joinWith || (T.bends && l.line)) {       // now that it's registered: the other section's terminal becomes the shared station,
       const beside = [Lifts.partnerBelow(l), Lifts.partnerAbove(l)].filter(Boolean);   // and a bent line's ends know which are curve pylons
@@ -1374,7 +1382,7 @@ const Net = {
         this.group.remove(n.vis); disposeGroup(n.vis);
         n.vis = makeNodeVisual(n); this.group.add(n.vis);
       }
-      if (n.label) n.label.pos.y = n.y + 40;
+      if (n.label) n.label.pos.y = n.y + 40 * Lifts.real;
     }
     for (const p of this.paths.filter((p) => moved(p.a, p.b))) {          // footpaths follow the new ground
       this.paths.splice(this.paths.indexOf(p), 1);
@@ -1393,7 +1401,7 @@ const Net = {
       if (!moved(l.a, l.b)) continue;
       this.group.remove(l.vis); Lifts.dispose(l.vis);
       Lifts.build(l); this.group.add(l.vis);
-      l.label.pos.y = l.a.y + Math.max(l.T.towerH, 6) + 26;
+      l.label.pos.y = l.a.y + Math.max(l.T.towerH, 6) * Lifts.hScale(l.T) + 26 * Lifts.scale(l.T);
     }
     for (const l of this.lifts) if (l.awaitTrack && !l.planned && this.lifts.includes(l)) {   // the ground changed: does it pass now?
       if (this.lineInfo(l).issues.length) continue;
@@ -1431,6 +1439,8 @@ const Net = {
 
   rebuildLift(l) {
     l._ql = null; this.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); this.group.add(l.vis);
+    // a new bend can swap a T-bar's cables: every section of the line has to follow
+    for (const x of this.whole(l)) if (x !== l && x.profileP && x.profileP.swap !== l.profileP.swap) this.rebuildLift(x);
   },
 
   // A bent Poma is one lift, stored as sections between its curve pylons: these see it whole.
@@ -1717,8 +1727,8 @@ const Net = {
   liftAtDeck(dense) {
     for (const l of this.lifts) {
       if (l.planned || !l.upPath) continue;
-      const T = l.T, onSnow = T.kind === 'surface' || T.kind === 'belt', reach = (T.gauge || 0) * 2 + BRIDGE_WIDTH / 2 + 4, pts = l.upPath.pts;
-      const up = onSnow ? T.towerH || 3 : 3, down = onSnow ? 0 : Lifts.hangOf(T);
+      const T = l.T, onSnow = T.kind === 'surface' || T.kind === 'belt', reach = Lifts.gauge(T) * 2 + BRIDGE_WIDTH / 2 + 4, pts = l.upPath.pts;
+      const up = onSnow ? (T.towerH || 3) * Lifts.hScale(T) : 3, down = onSnow ? 0 : Lifts.hangOf(T);
       for (const d of dense) {
         if (!d.deck) continue;
         for (let k = 1; k < pts.length; k++) {
@@ -1882,7 +1892,7 @@ const Net = {
     if (e.kind === 'lift') {
       const T = e.T, towers = e.customTowers || Lifts.autoTowers(T, e.a, Lifts.level(e, 'a'), e.b, Lifts.level(e, 'b'), Lifts.wings(e));
       const build = (atCurve(e) ? T.bendCost : T.baseCost) + T.perM * e.len + Lifts.towersValue(T, towers, Lifts.pylonType(e)) + Lifts.cabinsCost(e) + (e.exit ? Lifts.EXIT.cost : 0) + e.wedges.length * Lifts.wedgePrice(T);
-      return { build, total: build + Terrain.treesNear([e.a, e.b], T.gauge + 8).length * TREE_COST };
+      return { build, total: build + Terrain.treesNear([e.a, e.b], (T.gauge + 8) * Lifts.scale(T)).length * TREE_COST };
     }
     let earth = 0;
     if (e.gradeDeg) { const w = Terrain.computeEarthwork(runEarthOp(e.dense, e.width)); earth = (w.cut + w.fill) * EARTH_COST; }
@@ -2041,6 +2051,7 @@ const Game = {
     Net.reset(scene);
     for (const p of map.places) if (p.kind === 'base') Net.addNode(p.x, p.z, { base: true, name: p.name });
     for (const p of map.places) if (p.kind === 'village') Net.addNode(p.x, p.z, { base: true, village: true, name: p.name, beds: p.beds || 1 });
+    this.thinExtra(false);
     this.views = map.places.filter((p) => p.kind === 'view').map((p, i) => ({ i, name: p.name, x: p.x, z: p.z, elev: p.elev }));
 
     const cloth = Looks.tinted(); cloth.side = THREE.DoubleSide;             // limbs are open tubes: a bent joint shows sleeve inside, not snow behind
@@ -2127,6 +2138,18 @@ const Game = {
   scenery() { return 1 - clamp(1 - this.forestLeft() - 0.1, 0, 0.5) * 1.2; },
 
   dig(op) { Terrain.applyEarthwork(op); this.earthworks.push(op); },
+  // the second layer of trees (from Terrain.trees.first on) makes way for what was there before it
+  clearExtra(places, radius) { Terrain.cutTrees(Terrain.treesNear(places, radius).filter((i) => i >= Terrain.trees.first)); },
+  thinExtra(oldSave) {
+    for (const f of [...Net.footprints(), ...Net.works()]) this.clearExtra([{ x: f.cx, z: f.cz }], Math.hypot(f.hl, f.hw) + 3);
+    if (!oldSave) return;
+    // a save from before that layer: it goes wherever trees were felled, and along every lift and run
+    const T = Terrain.trees;
+    for (let i = 0; i < T.first; i++) if (!T.alive[i]) this.clearExtra([{ x: T.pts[3 * i], z: T.pts[3 * i + 1] }], 22);
+    for (const l of Net.lifts) if (!l.planned) { this.clearExtra([l.a, l.b], (l.T.gauge + 8) * Lifts.scale(l.T)); if (l.exit) this.clearExtra([l.exit], 10); }
+    for (const r of Net.runs) if (!r.planned) Terrain.cutTrees(runTrees(r.dense, r.width).filter((i) => i >= T.first));
+    for (const op of this.earthworks) if (op.pts) this.clearExtra(op.pts, op.half);
+  },
   cutAt(x, z, r) {
     const idx = Terrain.treesNear([{ x, z }], r);
     const n = Math.min(idx.length, Math.floor(Math.max(0, this.money) / TREE_COST));
@@ -2209,20 +2232,21 @@ const Game = {
   queueLayout(l, down) {
     const c = l._ql && l._ql.v === Net.version ? l._ql : (l._ql = { v: Net.version }), key = down ? 'down' : 'up';
     if (c[key]) return c[key];
-    const e = Lifts.way(l, down), n = down ? l.b : l.a, { ux, uz } = l.dir, { row, col } = Lifts.QUEUE, step = row / 2;
+    const e = Lifts.way(l, down), n = down ? l.b : l.a, { ux, uz } = l.dir, { row, col } = Lifts.queueSize(l.T), step = row / 2;
     const pylons = Net.lifts.flatMap((x) => (x.profileP ? x.profileP.prof.slice(1, -1).map((t) => ({ cx: x.a.x + x.dir.ux * t.s, cz: x.a.z + x.dir.uz * t.s, ux: 1, uz: 0, hl: 1.5, hw: 1.5 })) : []));
     const queues = [];
     for (const x of Net.lifts) {                     // the way in to every other lift, and the crowds of those before this one
       if (x === l || x.planned || atCurve(x) || Math.hypot(x.a.x - n.x, x.a.z - n.z) > 250) continue;
-      const q = Lifts.way(x), d = x.dir, at = (k) => ({ cx: x.a.x + d.ux * (q.z + q.dz * k) + d.uz * (q.x + q.dx * k), cz: x.a.z + d.uz * (q.z + q.dz * k) - d.ux * (q.x + q.dx * k) });
+      const q = Lifts.way(x), d = x.dir, { row, col } = Lifts.queueSize(x.T), step = row / 2, at = (k) => ({ cx: x.a.x + d.ux * (q.z + q.dz * k) + d.uz * (q.x + q.dx * k), cz: x.a.z + d.uz * (q.z + q.dz * k) - d.ux * (q.x + q.dx * k) });
       queues.push({ ...at(q.straight / 2), ux: d.ux * q.dz + d.uz * q.dx, uz: d.uz * q.dz - d.ux * q.dx, hl: q.straight / 2, hw: (q.cols * col) / 2 + 1 });
       if (x.id < l.id) { const o = this.queueLayout(x, false); for (let r = q.rows; r < q.rows + 14; r += 2) { const p = o.P[Math.round((q.d0 + r * row) / step)]; queues.push({ cx: p.x, cz: p.z, ux: p.dx, uz: p.dz, hl: row, hw: (Lifts.abreast(q, r) * col) / 2 + 1 }); } }
     }
     const fps = Net.footprints().concat(pylons, queues).filter((F) => Math.hypot(F.cx - n.x, F.cz - n.z) < 200);
     const wide = (r) => Lifts.abreast(e, r) * col, len = 200;       // (100 rows: more than ever wait)
     let best = null, least = Infinity;
-    for (const R of [16, 9]) for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4]) {
-      const P = []; let x = n.x + ux * e.z + uz * e.x, z = n.z + uz * e.z - ux * e.x, cost = Math.abs(turn) * 2 + (R < 16 ? 12 : 0);
+    const us = Lifts.scale(l.T);
+    for (const R of [16 * us, 9 * us]) for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4]) {
+      const P = []; let x = n.x + ux * e.z + uz * e.x, z = n.z + uz * e.z - ux * e.x, cost = Math.abs(turn) * 2 + (R < 16 * us ? 12 : 0);
       for (let k = 0; k < len; k++) {
         const a = Math.atan2(e.dx, e.dz) + turn * clamp((k * step - e.straight) / (Math.abs(turn) * R || 1), 0, 1), dx = ux * Math.cos(a) + uz * Math.sin(a), dz = uz * Math.cos(a) - ux * Math.sin(a);
         P.push({ x, z, dx, dz }); x += dx * step; z += dz * step;
@@ -2262,7 +2286,7 @@ const Game = {
     if (fixed && l.fleet) { l.fleet = l.mag = null; l.launch = []; }        // no magazine: a platter comes by every few seconds
     if (pool && !l.launch) l.launch = [];             // rope position at which each platter in use left
     if (pool) { const f = Lifts.pomaFleet(l); if (l.mag == null || l.mag > f) l.mag = f; l.fleet = f; }
-    if (!open && !l.downCarriers.length && !(pool && l.launch.length) && !Net.whole(l).some((x) => x.carriers.length)) {   // stopped (a bent line as a whole)
+    if (!open && !l.downCarriers.length && !(pool && l.launch.length) && !Net.whole(l).some((x) => x.carriers.length || (T.bends && l.line && Lifts.running(x)))) {   // stopped (a bent line as a whole: it is one rope)
       if (pool) l.mag = l.fleet;                     // the staff put every platter back in the magazine
       return;
     }
@@ -3142,6 +3166,7 @@ const Game = {
     Net.pruneNodes();
     for (const r of Net.runs) Net.seq.run = Math.max(Net.seq.run, r.piste + 1, r.id + 1);
     if (d.trees) Terrain.applyTreeMask(d.trees);
+    this.thinExtra(d.trees && atob(d.trees).length < Math.ceil(Terrain.trees.total / 8));
     for (const l of Net.lifts) if (!l.planned) Net.clearSites(l);     // older saves: trees were left standing inside stations
     Object.assign(this, { money: d.money, day: d.day, time: d.time, rep: d.rep, debtDays: d.debtDays || 0 });
     this.weather = d.weather && WEATHER[d.weather.kind] ? { dir: 7, ...d.weather } : this.newWeather(null);                       // (it had no direction in older saves)
@@ -3197,7 +3222,7 @@ const Game = {
     const v = this._tv.set(p.dx, p.dy, p.dz).applyQuaternion(this._qi.copy(q).invert());
     return out.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, Math.abs(v.z) > 1e-6 ? -Math.atan(v.y / v.z) : 0));
   },
-  _qs: new THREE.Quaternion(), _qr: new THREE.Quaternion(), _qe: new THREE.Quaternion(), _qw: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
+  _qs: new THREE.Quaternion(), _qr: new THREE.Quaternion(), _qe: new THREE.Quaternion(), _qw: new THREE.Quaternion(), _qf: new THREE.Quaternion(), _qt: new THREE.Quaternion(), _qi: new THREE.Quaternion(), _qp: new THREE.Quaternion(), _tv: new THREE.Vector3(), _ax: new THREE.Vector3(1, 0, 0),
 
   render() {
     const M = this._m, V = this._v, S = this._s, tint = this._tint || (this._tint = new THREE.Color()), turn = this._turn || (this._turn = new THREE.Euler(0, 0, 0, 'YXZ')), Q = this._q;
@@ -3216,7 +3241,7 @@ const Game = {
     const gs = this.paused ? 0 : TIME_SCALE * this.speed, ease = gs ? 1 - Math.exp((-4 * gdt) / gs) : 0;       // (gdt / gs: real seconds)
     Groom.draw(gdt); Avalanche.draw(gdt); Snow.draw(gdt);
     const frame = this._frame = (this._frame || 0) + 1, far2 = (0.6 + 26 * gdt) ** 2;
-    const put = (pose, s, x, y, z, yaw, sc = PEOPLE, pitch = 0, lean = 0) => {
+    const put = (pose, s, x, y, z, yaw, sc = PEOPLE(), pitch = 0, lean = 0) => {
       // from one thing to the next (a piste's end to the queue, the queue to a chair) they move over instead of jumping
       const jump = s.fr === frame - 1 ? (s.px - x) ** 2 + (s.pz - z) ** 2 : 0;
       if (jump > far2 && jump < 22500) { const o = s.off || (s.off = { x: 0, y: 0, z: 0 }); o.x += s.px - x; o.y += s.py - y; o.z += s.pz - z; }
@@ -3238,7 +3263,7 @@ const Game = {
         const swing = s.edge.width * 0.33, off = Math.sin(s.d / 28 + s.wig) * swing;
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off;
         const w = Math.atan2((Math.cos(s.d / 28 + s.wig) * swing) / 28, 1);           // heading of the turn against the run's
-        put('ski', s, x, p.deck ? Math.max(p.y, Terrain.height(x, z)) : Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE, -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 28 + s.wig) * 0.3);
+        put('ski', s, x, p.deck ? Math.max(p.y, Terrain.height(x, z)) : Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE(), -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 28 + s.wig) * 0.3);
       } else if (s.state === 'eat' && s.seated && s.place) {
         const p = s.place, k = s.seat;
         if (p.food) {
@@ -3246,17 +3271,17 @@ const Game = {
           if (k % 3 === 0 || (k >> 2) % (cols * rows) >= cols * rows) continue;   // some sit inside
           const c = (k >> 2) % cols, r = Math.floor(((k >> 2) % (cols * rows)) / cols);
           const lx = -T.w / 2 - 1 + 1.5 + c * 3, lz = T.d / 2 - 0.5 + r * 3, ro = p.food.rot || 0;
-          put('foot', s, p.x + lx * Math.cos(ro) + lz * Math.sin(ro), p.y + 1.5, p.z - lx * Math.sin(ro) + lz * Math.cos(ro), lookOf(s), PEOPLE * 0.8);
+          put('foot', s, p.x + lx * Math.cos(ro) + lz * Math.sin(ro), p.y + 1.5, p.z - lx * Math.sin(ro) + lz * Math.cos(ro), lookOf(s), PEOPLE());
         } else {
           if (k % 2) continue;                          // half sit inside the lodge
           const a = (k % 360) * Math.PI / 180, rr = 30 + (k % 13);
-          put('foot', s, p.x + Math.cos(a) * rr * 0.9, Terrain.height(p.x + Math.cos(a) * rr * 0.9, p.z + Math.sin(a) * rr * 0.7), p.z + Math.sin(a) * rr * 0.7, lookOf(s), PEOPLE * 0.8);
+          put('foot', s, p.x + Math.cos(a) * rr * 0.9, Terrain.height(p.x + Math.cos(a) * rr * 0.9, p.z + Math.sin(a) * rr * 0.7), p.z + Math.sin(a) * rr * 0.7, lookOf(s), PEOPLE());
         }
       } else if (s.state === 'free') {
         const p = s.line.path.at(s.d, TMP), h = Math.hypot(p.dx, p.dz) || 1;
         const off = Math.sin(s.d / 12 + s.wig) * 7;                          // short, quick turns
         const x = p.x - (p.dz / h) * off, z = p.z + (p.dx / h) * off, w = Math.atan2(Math.cos(s.d / 12 + s.wig) * 7 / 12, 1);
-        put('ski', s, x, Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE, -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 12 + s.wig) * 0.35);
+        put('ski', s, x, Terrain.height(x, z), z, Math.atan2(p.dx, p.dz) - w, PEOPLE(), -Math.atan(p.dy / h) * Math.cos(w), Math.sin(s.d / 12 + s.wig) * 0.35);
       } else if (s.state === 'view') {
         put('foot', s, s.viewAt.x, s.viewAt.y != null ? s.viewAt.y : Terrain.height(s.viewAt.x, s.viewAt.z), s.viewAt.z, lookOf(s));
       } else if (s.state === 'walk') {
@@ -3265,10 +3290,10 @@ const Game = {
       }
     }
     let col = null;
-    const putCar = (model, x, y, z, q, sy = 1) => {
+    const putCar = (model, x, y, z, q, sy = 1, size = 1) => {
       const im = pick(cm[model], x, y, z, 220), i = im.count;
       if (i >= im.instanceMatrix.count) return;
-      M.compose(V.set(x, y, z), q, S.set(1, sy, 1)); im.setColorAt(i, col); im.setMatrixAt(i, M); im.count = i + 1;
+      M.compose(V.set(x, y, z), q, S.set(size, sy * size, size)); im.setColorAt(i, col); im.setMatrixAt(i, M); im.count = i + 1;
       const bub = cm[model + 'Bub']; if (bub) bub.setMatrixAt(bub.count++, M);
     };
     // swinging shows at real and slow speeds; faster, it would only flicker, so it fades out
@@ -3294,15 +3319,15 @@ const Game = {
         const d = ph < tUp ? run(ph) : ph < tUp + T.dwell ? L : ph < 2 * tUp + T.dwell ? L - run(ph - tUp - T.dwell) : 0;
         // a group tramway's cabins run one behind the other; the group docks out on the level track in front
         // of each station, as any cabins do at a mid-station: its middle travels between the middles of the berths
-        const n = Lifts.cabins(l), gap = T.groupGap || 0, J = [Lifts.tramBerth(T, Lifts.below(l)), Lifts.tramBerth(T, Lifts.above(l))];
-        const w = Lifts.loadW(T, n) / n, hc = (T.group ? 1.05 : 2.6) * CS, cars = l._cars || (l._cars = []), loads = [[], []];
+        const n = Lifts.cabins(l), us = Lifts.scale(T), gap = (T.groupGap || 0) * us, J = [Lifts.tramBerth(T, Lifts.below(l)), Lifts.tramBerth(T, Lifts.above(l))];
+        const w = Lifts.loadW(T, n) / n, hc = (T.group ? 1.05 : 2.6) * CS * us, cars = l._cars || (l._cars = []), loads = [[], []];
         let c = 0;
         [[l.upPath, l.quat], [l.downPath, l.quatDown]].slice(0, T.single ? 1 : 2).forEach(([path, q], side) => {   // side 0: the up track
           const mid = J[side] + (path.length - J[0] - J[1]) * (d / L);
           for (let k = 0; k < n; k++, c++) {
             const p = this.trackAt(path, mid + (k - (n - 1) / 2) * gap, cars[c] || (cars[c] = {}));
             p.path = path; p.d = mid + (k - (n - 1) / 2) * gap; p.q = q; p.side = side; p.s = (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;   // along the line from the bottom
-            loads[side].push({ s: p.s, w, half: hc });
+            loads[side].push({ s: p.s / us, w, half: hc / us });         // (the rope is worked in units)
           }
         });
         cars.length = c;
@@ -3343,61 +3368,65 @@ const Game = {
         sw.length = cars.length;
         for (const p of cars) {
           // on the sagging rope, the carriage lying along it (its ends on either side of the dip)
-          const sl = (Lifts.deflect(l, p.side, p.s + hc) - Lifts.deflect(l, p.side, p.s - hc)) / (2 * hc);
+          const sag = (side, s) => Lifts.deflect(l, side, s / us) * us, sl = (sag(p.side, p.s + hc) - sag(p.side, p.s - hc)) / (2 * hc);
           const h = Math.hypot(p.dx, p.dz), along = Math.sign(p.dx * ux + p.dz * uz) || 1;
-          p.y -= Lifts.deflect(l, p.side, p.s);
+          p.y -= sag(p.side, p.s);
           p.dy -= along * h * sl;
           // its rollers ride on top of the saddles: lifted where a bend in the track would cut into it
           let up = 0;
           for (const u of [-1, -0.5, 0.5, 1]) {
             const q = this.trackAt(p.path, p.d + u * hc, TMP);
-            up = Math.max(up, q.y - Lifts.deflect(l, p.side, (q.x - l.a.x) * ux + (q.z - l.a.z) * uz) - p.y - (p.dy / h) * u * hc);
+            up = Math.max(up, q.y - sag(p.side, (q.x - l.a.x) * ux + (q.z - l.a.z) * uz) - p.y - (p.dy / h) * u * hc);
           }
           p.y += up;
           const hung = p.th ? this._qs.copy(p.q).multiply(this._qp.setFromAxisAngle(this._ax, p.th)) : p.q;
-          putCar(body, p.x, p.y, p.z, hung);
+          putCar(body, p.x, p.y, p.z, hung, 1, us);
           // a rotating car's round cabin turns once between the stations: its doors face the platform at both ends
-          if (T.rotates) putCar('tramRCabin', p.x, p.y, p.z, this._qr.copy(hung).multiply(this._qp.setFromAxisAngle(UP, (d / L) * 2 * Math.PI)));
-          putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt));   // the carriage follows the rope's slope
+          if (T.rotates) putCar('tramRCabin', p.x, p.y, p.z, this._qr.copy(hung).multiply(this._qp.setFromAxisAngle(UP, (d / L) * 2 * Math.PI)), 1, us);
+          putCar(T.model + 'Car', p.x, p.y, p.z, this.tiltAlong(p.q, p, this._qt), 1, us);   // the carriage follows the rope's slope
         }
         if (l.riders) [[l.upPath, l.quat], [l.downPath, l.quatDown]].forEach(([path, q], side) => {
           for (const r of l.riders[side]) {                // at their fixed places, riding down with the sagging track ropes
             const p = this.trackAt(path, r.d, TMP);
-            p.y -= Lifts.deflect(l, side, r.s);
-            putCar('tramRider', p.x, p.y, p.z, this.tiltAlong(q, p, this._qt));
+            p.y -= Lifts.deflect(l, side, r.s) * Lifts.scale(T);
+            putCar('tramRider', p.x, p.y, p.z, this.tiltAlong(q, p, this._qt), 1, Lifts.scale(T));
           }
         });
       } else if (T.kind === 'surface') {
         Lifts.turnWheels(l, l.dist);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
-        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : Lifts.stationStyle(l) === 'mast' ? 'surfRodO' : 'surfRod', box = (T.model === 'poma' ? POMA_POLE : 1) * CS;   // where the rod comes out of the spring box
-        const round = (p, q) => (l.T.bends && l.line ? this._qw.setFromAxisAngle(UP, Math.atan2(p.dx, p.dz)) : q);      // it turns with the rope round a bend
+        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : 'surfRod', k = Lifts.scale(T), cs = CS * k, pole = T.model === 'poma' ? 0 : TBAR_POLE * k, box = (T.model === 'poma' ? POMA_POLE : 1) * cs;   // where the rod comes out of the spring box
+        // with swapped cables the hangers are turned about, their arms being on the other side of the rope
+        const flip = l.profileP.swap, over = (q) => (flip ? this._qf.copy(q).multiply(ABOUT) : q);
+        const round = (p, q) => over(l.T.bends && l.line ? this._qw.setFromAxisAngle(UP, Math.atan2(p.dx, p.dz)) : q);      // it turns with the rope round a bend
         const hang = (p, q, lenY) => {
-          putCar(body, p.x, p.y, p.z, q);
-          const top = p.y - box, len = Math.max(0.4, top - lenY);
-          putCar(rod, p.x, top, p.z, q, len / CS);
-          putCar(end, p.x, top - len, p.z, T.model === 'poma' ? this._qp.copy(q).multiply(LYING) : q);      // the platter sits on a bent end
+          putCar(body, p.x, p.y, p.z, q, 1, k);
+          const top = p.y - box, len = Math.max(pole || 0.4 * k, top - lenY);
+          if (pole) putCar('surfRodO', p.x, top - len + pole, p.z, q, pole / cs, k);
+          if (len - pole > 0.01) putCar(rod, p.x, top, p.z, q, (len - pole) / cs, k);
+          putCar(end, p.x, top - len, p.z, T.model === 'poma' ? this._qp.copy(q).multiply(LYING) : q, 1, k);      // the platter sits on a bent end
         };
         // it pulls: the rider at d along the rope trails behind the clamp, the pole slanting down from it
         // to the platter or T behind them (upright only where the rope starts and ends). A Poma's pole is one piece with
         // its arm; a T-bar's arm and spring box hang plumb, clear of the wheels behind them, and only the cord slants (from hung m under the rope)
         const next = roundBend(l), beyond = next && next.ropeUp, bent = atCurve(l), hung = T.model === 'tbar' ? box : 0;              // (round a curve pylon the rope goes on in the next section)
         const pull = (rope, d) => {
-          const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * CS, qe = this._qe.copy(round(p, l.quat));
-          const x = p.x - (p.dx / h) * back, z = p.z - (p.dz / h) * back, y = Terrain.height(p.x, p.z) + 0.75 * CS;
+          const p = rope.at(d, TMP), h = Math.hypot(p.dx, p.dz) || 1, back = 0.31 * cs, qe = this._qe.copy(round(p, l.quat));
+          const x = p.x - (p.dx / h) * back, z = p.z - (p.dz / h) * back, y = Terrain.height(p.x, p.z) + 0.75 * cs;
           const ahead = d + Math.max(0, Math.min(0.8 * (p.y - y - hung), bent ? Infinity : d * 0.6, beyond ? Infinity : rope.length - d)), g = ahead > rope.length && beyond ? beyond.at(ahead - rope.length, TMP) : rope.at(ahead, TMP);
-          const q0 = round(g, l.quat), out = box - hung, v = this._tv.set(x - g.x, y - g.y + hung, z - g.z), len = Math.max(out + 0.4, v.length()); v.normalize();
-          const tx = g.x + v.x * out, ty = g.y - hung + v.y * out, tz = g.z + v.z * out;
+          const q0 = round(g, l.quat), out = box - hung, v = this._tv.set(x - g.x, y - g.y + hung, z - g.z), len = Math.max(out + (pole || 0.4 * k), v.length()); v.normalize();
+          const tx = g.x + v.x * out, ty = g.y - hung + v.y * out, tz = g.z + v.z * out, c = len - out - pole, px = tx + v.x * c, py = ty + v.y * c, pz = tz + v.z * c;      // c: the cable a T-bar has out of its box; (px, py, pz): where its pole starts
           const q = this._qt.copy(q0).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(q0).invert())));
-          putCar(body, g.x, g.y, g.z, hung ? q0 : q);
-          putCar(rod, tx, ty, tz, q, (len - out) / CS);
-          putCar(end, x, y, z, qe);
+          putCar(body, g.x, g.y, g.z, hung ? q0 : q, 1, k);
+          if (c > 0.01) putCar(rod, tx, ty, tz, q, c / cs, k);
+          if (pole) putCar('surfRodO', px, py, pz, q, pole / cs, k);
+          putCar(end, x, y, z, qe, 1, k);
         };
         if (T.model === 'poma') {                    // only the platters in use are on the rope, the others hang in the magazine
           const spare = 14;                              // a few always hang there, to swap for broken ones
           for (let k = 0, n = Math.min(l.mag == null ? Infinity : spare + l.mag, l.stock.length); k < n; k++) hang(l.stock[k], l.quat, l.stock[k].low);
-          const low = (p) => Math.max(p.y - POMA_PERCH, Terrain.height(p.x, p.z) + 1);      // reeled in, clear of the snow
+          const us = Lifts.scale(T), low = (p) => Math.max(p.y - POMA_PERCH * us, Terrain.height(p.x, p.z) + us);      // reeled in, clear of the snow
           const k = Lr / (L || 1);
           if (Lifts.fixedPlatters(l)) { for (let d = (l.dist % sp); d < (L || 1); d += sp) for (let j = 0; j < T.seats; j++) pull(j && l.ropeUp2 ? l.ropeUp2 : l.ropeUp, d * k); }
           else for (const c of l.carriers) c.riders.forEach((s, j) => {
@@ -3408,22 +3437,27 @@ const Game = {
             const second = r.line && l.downPath2, down = second ? l.downPath2 : l.downPath, up = second ? l.ropeUp2 : l.ropeUp, over = r.d - down.length;
             if (r.d >= 0 && over <= 0) { const p = down.at(r.d, TMP); hang(p, round(p, l.quatDown), low(p)); continue; }
             // round a bullwheel, 2 m past the rope's end: from one rope (A) to the other (B)
-            const top = r.d < 0, e = top ? 1 : -1, t = top ? r.d + 4 + Math.PI * (T.dual ? T.ropes[1] / 2 : T.gauge) : over;
+            const top = r.d < 0, e = top ? 1 : -1, t = top ? r.d + (4 + Math.PI * (T.dual ? T.ropes[1] / 2 : T.gauge)) * us : over;
             const A = (top ? up : down).at(top ? up.length : down.length, this._pa || (this._pa = {})), B = (top ? down : up).at(0, this._pb || (this._pb = {}));
-            const rx = (A.x - B.x) / 2, rz = (A.z - B.z) / 2, R = Math.hypot(rx, rz) || 1, th = clamp((t - 2) / R, 0, Math.PI);
-            const past = Math.max(0, t - 2 - Math.PI * R), s = Math.min(t, 2) - past + R * Math.sin(th), c = Math.cos(th), sn = Math.sin(th);
-            const w = c + (l.stock.length && !top ? (0.36 * past * past) / R : 0);              // (off the rope, onto the magazine's rail)
+            const rx = (A.x - B.x) / 2, rz = (A.z - B.z) / 2, R = Math.hypot(rx, rz) || 1, th = clamp((t - 2 * us) / R, 0, Math.PI);
+            const past = Math.max(0, t - 2 * us - Math.PI * R), s = Math.min(t, 2 * us) - past + R * Math.sin(th), c = Math.cos(th), sn = Math.sin(th);
+            const w = c + (l.stock.length && !top ? (0.36 * past * past) / (R * us) : 0);              // (off the rope, onto the magazine's rail)
             const g = { x: (A.x + B.x) / 2 + rx * w + e * ux * s, y: A.y + (B.y - A.y) * (th / Math.PI), z: (A.z + B.z) / 2 + rz * w + e * uz * s };
             hang(g, this._qs.setFromAxisAngle(UP, Math.atan2(e * ux * c - (rx / R) * sn, e * uz * c - (rz / R) * sn)), low(g));
           }
         } else {                                       // T-bars: up with the riders, round the bullwheels and back down on the rope
           const W = Lifts.ways(l);
-          for (let d = Lifts.phase(l, false); d < L; d += sp) pull(l.ropeUp, (d * Lr) / L);           // (each at its riders)
-          for (let d = Lifts.phase(l, true) * W.k; d < l.downPath.length; d += sp * W.k) { const p = l.downPath.at(d, TMP); hang(p, round(p, l.quatDown), p.y - box - 1.2); }
-          for (const w of W.list) Lifts.inside(w, (s) => { const p = Lifts.wayAt(w, s, TMP); hang(p, this._qw.setFromAxisAngle(UP, p.yaw), p.y - box - 1.2); });
+          // only a bar with somebody on it is pulled down to them; an empty one hangs as it does on the way down
+          const ph = Lifts.phase(l, false), taken = new Set(l.carriers.filter((c) => c.riders.some(Boolean)).map((c) => Math.round((c.d - ph) / sp)));
+          for (let k = 0, d = ph; d < L; d += sp, k++) {
+            if (taken.has(k)) pull(l.ropeUp, (d * Lr) / L);
+            else { const p = l.ropeUp.at((d * Lr) / L, TMP); hang(p, round(p, l.quat), p.y - box); }
+          }
+          for (let d = Lifts.phase(l, true) * W.k; d < l.downPath.length; d += sp * W.k) { const p = l.downPath.at(d, TMP); hang(p, round(p, l.quatDown), p.y - box); }
+          for (const w of W.list) Lifts.inside(w, (s) => { const p = Lifts.wayAt(w, s, TMP); hang(p, over(this._qw.setFromAxisAngle(UP, p.yaw)), p.y - box); });
         }
       } else if (T.model) {
-        const sp = v * Lifts.interval(l), W = Lifts.ways(l), down0 = Lifts.loop(l).down;
+        const sp = v * Lifts.interval(l), W = Lifts.ways(l), down0 = Lifts.loop(l).down, us = Lifts.scale(T);
         const sOf = (p) => (p.x - l.a.x) * ux + (p.z - l.a.z) * uz;
         // the carriers on each track between the stations, by their distance along it
         const each = (down, cb) => {
@@ -3434,20 +3468,20 @@ const Game = {
         if (l.bogies) {                                  // the sheave bogies tip under the grips passing over them
           const g0 = l._g0 || (l._g0 = []), g1 = l._g1 || (l._g1 = []);
           g0.length = 0; g1.length = 0;
-          each(false, (d) => g0.push(sOf(l.upPath.at(d, TMP)))); each(true, (d) => g1.push(sOf(l.downPath.at(d, TMP))));
+          each(false, (d) => g0.push(sOf(l.upPath.at(d, TMP)) / us)); each(true, (d) => g1.push(sOf(l.downPath.at(d, TMP)) / us));
           Lifts.rockTrains(l, [g0, g1]);
         }
         Lifts.turnWheels(l, l.dist);
         // each carrier swings from its grip (a funitel's cabin from its carriage's joint, the carriage
         // itself lying along the ropes)
         const car = (p, y, q, th) => {
-          putCar(body, p.x, y, p.z, th ? this._qs.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, th)) : q);
-          if (T.big) putCar(T.model + 'Car', p.x, y, p.z, this.tiltAlong(q, p, this._qt));
+          putCar(body, p.x, y, p.z, th ? this._qs.copy(q).multiply(this._qp.setFromAxisAngle(this._ax, th)) : q, 1, us);
+          if (T.big) putCar(T.model + 'Car', p.x, y, p.z, this.tiltAlong(q, p, this._qt), 1, us);
         };
-        for (const side of [0, 1]) each(side === 1, (d) => { const p = (side ? l.downPath : l.upPath).at(d, TMP); car(p, p.y + Lifts.ropeDip(l, side, sOf(p)), side ? l.quatDown : l.quat, swingK ? swingK * Lifts.swingAt(l, side, d, v) : 0); });
+        for (const side of [0, 1]) each(side === 1, (d) => { const p = (side ? l.downPath : l.upPath).at(d, TMP); car(p, p.y + Lifts.ropeDip(l, side, sOf(p) / us) * us, side ? l.quatDown : l.quat, swingK ? swingK * Lifts.swingAt(l, side, d, v) : 0); });
         for (const w of W.list) {                        // and those crawling through the stations; the rails there stop their swinging
           const th0 = swingK && w.zf == null ? swingK * Lifts.swingAt(l, w.top ? 0 : 1, w.top ? l.upPath.length : l.downPath.length, v) : 0;
-          Lifts.inside(w, (s) => { const p = Lifts.wayAt(w, s, TMP); car(p, p.y, this._qw.setFromAxisAngle(UP, p.yaw), s < 6 ? th0 * (1 - s / 6) : 0); });
+          Lifts.inside(w, (s) => { const p = Lifts.wayAt(w, s, TMP); car(p, p.y, this._qw.setFromAxisAngle(UP, p.yaw), s < 6 * us ? th0 * (1 - s / (6 * us)) : 0); });
         }
       }
       const visible = !T.enclosed;
@@ -3459,26 +3493,26 @@ const Game = {
         if (w) {                                         // on a chair in a station
           const pc = Lifts.pace(w), t = out ? (c.d - W.up[1]) / v : pc.T - (W.up[0] - c.d) / v;
           const m = t < pc.H ? Lifts.crawl(pc, t) : w.S - Lifts.crawl(pc, pc.T - t);
-          sway = out && w.zf == null ? Math.max(0, 1 - m / 6) : 0;
+          sway = out && w.zf == null ? Math.max(0, 1 - m / (6 * Lifts.scale(T))) : 0;
           p = Lifts.wayAt(w, m, TMP); face = p.yaw; cx = -Math.cos(face); cz = Math.sin(face);
         } else p = l.upPath.at(c.d, TMP);
         if (T.bends && l.line) { face = Math.atan2(p.dx, p.dz); cx = -Math.cos(face); cz = Math.sin(face); }              // they turn with the track round a bend
-        const th = T.kind === 'aerial' && swingK && sway ? sway * swingK * Lifts.swingAt(l, 0, Math.min(c.d, L), v) : 0, dip = T.kind === 'aerial' ? Lifts.ropeDip(l, 0, (p.x - l.a.x) * ux + (p.z - l.a.z) * uz) : 0;
+        const th = T.kind === 'aerial' && swingK && sway ? sway * swingK * Lifts.swingAt(l, 0, Math.min(c.d, L), v) : 0, us = Lifts.scale(T), dip = T.kind === 'aerial' ? Lifts.ropeDip(l, 0, ((p.x - l.a.x) * ux + (p.z - l.a.z) * uz) / us) * us : 0;
         c.riders.forEach((s, k) => {
           if (!s) return;
           if (T.kind === 'aerial') {
-            const o = (k - (n - 1) / 2) * 0.62 * CS, sw = th ? -2.75 * CS * Math.sin(th) : 0;     // swinging with the chair
-            put('sit', s, p.x + cx * o + ux * sw, p.y + dip - 3.12 * CS * Math.cos(th), p.z + cz * o + uz * sw, face, CS * 0.95);   // to the chair's scale
+            const o = (k - (n - 1) / 2) * 0.62 * CS * us, sw = th ? -2.75 * CS * us * Math.sin(th) : 0;     // swinging with the chair
+            put('sit', s, p.x + cx * o + ux * sw, p.y + dip - 3.12 * CS * us * Math.cos(th), p.z + cz * o + uz * sw, face, CS * us * 0.95);   // to the chair's scale
           } else {                                                    // same size as chair riders, on the snow
-            const o = T.dual ? (k ? -T.gauge : T.gauge) : n > 1 ? (k ? 0.43 * CS : -0.43 * CS) : 0;   // dual Poma: one on each line
+            const cs = CS * Lifts.scale(T), o = T.dual ? (k ? -1 : 1) * Lifts.gauge(T) : n > 1 ? (k ? 0.43 * cs : -0.43 * cs) : 0;   // dual Poma: one on each line
             const x = p.x + cx * o, z = p.z + cz * o;
-            put('stand', s, x, T.dual ? Terrain.height(x, z) : p.y, z, face, CS, -Math.atan(p.dy / (Math.hypot(p.dx, p.dz) || 1)));   // to the T-bar's / platter's scale
+            put('stand', s, x, T.dual ? Terrain.height(x, z) : p.y, z, face, cs, -Math.atan(p.dy / (Math.hypot(p.dx, p.dz) || 1)));   // to the T-bar's / platter's scale
           }
         });
       }
       for (const [list, down] of [[l.queue, false], [l.downQueue || [], true]]) {      // waiting to get on, or at the top to ride down
         if (!list.length) continue;
-        const q = this.queueLayout(l, down), { row, col } = Lifts.QUEUE, shuffle = (from, to, max) => to + clamp(from - to, -max, max) - clamp((from - to) * ease, -3 * gdt, 3 * gdt);
+        const q = this.queueLayout(l, down), { row, col } = Lifts.queueSize(l.T), shuffle = (from, to, max) => to + clamp(from - to, -max, max) - clamp((from - to) * ease, -3 * gdt, 3 * gdt);
         for (let k = 0, r = 0, w; k < list.length && r < 90; k += w, r++) {
           w = Lifts.abreast(q.e, r);
           const d = q.e.d0 + r * row, loose = r < q.e.rows ? 0.2 : 1, some = list.slice(k, k + w);      // in files at the gates, a loose crowd behind
@@ -3486,7 +3520,7 @@ const Game = {
           some.sort((a, b) => a.qs - b.qs);                         // they shuffle up as it moves, without changing places in the row
           some.forEach((s, i) => {
             const u = lookOf(s); s.qd = shuffle(s.qd, d, 1.5 * row); s.qs = shuffle(s.qs, (i - (some.length - 1) / 2) * col, 99);
-            const p = this.queueSpot(q, s.qd, s.qs + ((u * 5.1) % 1 - 0.5) * 0.8 * loose, QP, ((u * 2.3) % 1 - 0.5) * loose);
+            const p = this.queueSpot(q, s.qd, s.qs + ((u * 5.1) % 1 - 0.5) * 0.8 * loose * Lifts.scale(T), QP, ((u * 2.3) % 1 - 0.5) * loose * Lifts.scale(T));
             put(T.enclosed && r < q.e.rows ? 'foot' : 'stand', s, p.x, p.y, p.z, p.yaw + (u - 3.14) * 0.12 * loose);        // skis off before the stairs to a cabin
           });
         }

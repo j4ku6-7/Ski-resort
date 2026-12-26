@@ -22,7 +22,7 @@ const SIZES = [null, 'small', 'medium', 'large', 'very large', 'extremely large'
 const SIDE = 50;                             // slopes are made of squares this wide (m)
 const SETTLE = 0.6;                          // how much of the loose snow is still loose a day later
 const TEAM = 600, TEAM_TIME = 25 * 60, FIRE = 20;       // a further patrol team: € a day; how long a team takes for one slope, and from one exploder to the next (s)
-const GUARD_SCALE = 2;                       // drawn larger than life, like people and carriers
+const GUARD_SCALE = 2.5 * Lifts.real;        // guards, exploders and snow guns: at real size
 // The physics. New snow holds on to what lies below by COHESION (Pa) and some friction; once its weight pulls harder, it goes: on 38 degrees from about CRIT cm.
 // Under way the ground brakes it, and so does turbulence, the more the faster it is (Voellmy's law). Friction 0.55 and turbulence 1800 m/s² fit 23 real slides of
 // 600 to 10 000 m³ (Dreier and others, ISSW 2014), 0.155 and 3000 are for the largest (Swiss guidelines). It presses on what it hits with FLOW · speed².
@@ -105,12 +105,12 @@ const Avalanche = {
     runs.forEach((r, id) => r.dense.forEach((p, i) => { if (!p.deck && i % 2 === 0) mark(onRun, p.x, p.z, r.width / 2 + 10, id); }));
     for (const l of lifts) {
       const P = l.profileP;
-      if (P) for (const t of P.prof.slice(1, -1)) if (!t.mouth) part(l, Lifts.towerPrice(l.T, t.h != null ? t.h : t.y - P.ground(t.s), t.type), l.a.x + l.dir.ux * t.s, l.a.z + l.dir.uz * t.s, 12, null, { s: Lifts.footAt(t), wedge: !!t.wedge });
+      if (P) for (const t of P.prof.slice(1, -1)) if (!t.mouth) part(l, Lifts.towerPrice(l.T, t.h != null ? t.h : (t.y - P.ground(t.s)) / Lifts.hScale(l.T), t.type), l.a.x + l.dir.ux * t.s, l.a.z + l.dir.uz * t.s, 12, null, { s: Lifts.footAt(t), wedge: !!t.wedge });
       for (const n of [l.a, l.b]) part(l, l.T.baseCost / 2, n.x, n.z, 25, n);
     }
     for (const n of huts) part(n, n.food ? FOOD_TYPES[n.food.type].cost : 0, n.x, n.z, 25);
     const T = Terrain.trees, trees = new Uint16Array(this.wide * (Math.ceil((nz * c) / SIDE) + 1)), at = (x, z) => Math.round(z / c) * nx + Math.round(x / c);
-    if (T) for (let i = 0; i < T.alive.length; i++) if (T.alive[i]) trees[this.key(T.pts[3 * i], T.pts[3 * i + 1])]++;
+    if (T) for (let i = 0; i < T.first; i++) if (T.alive[i]) trees[this.key(T.pts[3 * i], T.pts[3 * i + 1])]++;
     const bad = new Map();
     this.thick = (x, z) => trees[this.key(x, z)] > 2;
     this.meetsOn = (w) => {                                                         // what lies on way w, and after how many steps
@@ -330,7 +330,7 @@ const Avalanche = {
   // Why a lift of type T with profile P from a cannot pass these dams, or null. A drag lift or carpet runs on the ground; a rope may cross where its carriers clear the earth.
   clash(T, P, a, dams = this.dams()) {
     if (!dams.length) return null;
-    const ground = T.kind === 'surface' || T.kind === 'belt', C = ground ? null : Lifts.carrierExtent(T), wide = (T.gauge || 0) + (ground ? 3 : C.hw + 1);
+    const ground = T.kind === 'surface' || T.kind === 'belt', C = ground ? null : Lifts.carrierExtent(T), wide = Lifts.gauge(T) + (ground ? 3 * Lifts.scale(T) : C.hw + 1);
     let ropes = null;
     const low = (line, s) => {                                    // the height of the rope s metres along the lift
       let was = null;

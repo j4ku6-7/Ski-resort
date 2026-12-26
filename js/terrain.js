@@ -741,17 +741,24 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
 
   buildTrees() {
     const rnd = mulberry32(1234), step = 30, pts = [], g = this.treeGround();
-    for (let z = step / 2; z < g.D; z += step) {
-      for (let x = step / 2; x < g.W; x += step) {
-        const px = x + (rnd() - 0.5) * step * 0.9, pz = z + (rnd() - 0.5) * step * 0.9;
-        const e = g.elev(g.height(px, pz));
-        const tl = this.map.treeline || 1550;
-        let p = e < tl - 300 ? 0.92 : e < tl + 70 ? 0.92 * (tl + 70 - e) / 370 : 0;
-        if (g.slope(px, pz) > 0.85) p *= 0.15;
-        p *= 0.55 + 0.6 * (0.5 + 0.5 * Math.sin(px * 0.0031 + 1.3) * Math.cos(pz * 0.0027 - 0.4));
-        if (rnd() < p) pts.push(px, pz, 0.7 + rnd() * 0.7);
+    const grow = (rnd, from, share) => {
+      for (let z = from; z < g.D; z += step) {
+        for (let x = from; x < g.W; x += step) {
+          const px = x + (rnd() - 0.5) * step * 0.9, pz = z + (rnd() - 0.5) * step * 0.9;
+          const e = g.elev(g.height(px, pz));
+          const tl = this.map.treeline || 1550;
+          let p = e < tl - 300 ? 0.92 : e < tl + 70 ? 0.92 * (tl + 70 - e) / 370 : 0;
+          if (g.slope(px, pz) > 0.85) p *= 0.15;
+          p *= 0.55 + 0.6 * (0.5 + 0.5 * Math.sin(px * 0.0031 + 1.3) * Math.cos(pz * 0.0027 - 0.4));
+          if (rnd() < p * share) pts.push(px, pz, 0.7 + rnd() * 0.7);
+        }
       }
-    }
+    };
+    grow(rnd, step / 2, 1);
+    // A second layer between those, listed after them so that the trees felled in a save (by index) stay the right ones.
+    // Only the first layer counts for wind and avalanches, which are as they were.
+    const first = pts.length / 3;
+    grow(mulberry32(4321), step, 0.8);
     Snow.dry(pts);
     const count = pts.length / 3;
     // Spruces, in tiles of 500 m: only the tiles in view are drawn, the near ones with fuller branches.
@@ -783,7 +790,7 @@ float tLine(float e, float step, float f) { return abs(fract(e / step + 0.5) - 0
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(i);
     }
-    this.trees = { mesh, pts, alive: new Uint8Array(count).fill(1), total: count, left: count, B, bw, buckets, tiles: [...tiles.values()],
+    this.trees = { mesh, pts, first, alive: new Uint8Array(count).fill(1), total: count, left: count, B, bw, buckets, tiles: [...tiles.values()],
       get: (i, m) => tileOf[i].mesh.getMatrixAt(slot[i], m), set: (i, m) => { tileOf[i].mesh.setMatrixAt(slot[i], m); tileOf[i].mesh.instanceMatrix.needsUpdate = true; } };
     return mesh;
   },

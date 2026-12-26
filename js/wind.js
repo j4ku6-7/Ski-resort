@@ -105,7 +105,7 @@ const Wind = {
     const T = Terrain.trees, left = T ? T.left : 0;
     if (!this._woods || this._left !== left || this._woods.length !== this.wide * this.deep) {
       this._left = left; this._woods = new Uint16Array(this.wide * this.deep);
-      if (T) for (let i = 0; i < T.alive.length; i++) if (T.alive[i]) { const a = Math.floor(T.pts[3 * i] / SIDE), b = Math.floor(T.pts[3 * i + 1] / SIDE); if (a < this.wide && b < this.deep) this._woods[b * this.wide + a]++; }
+      if (T) for (let i = 0; i < T.first; i++) if (T.alive[i]) { const a = Math.floor(T.pts[3 * i] / SIDE), b = Math.floor(T.pts[3 * i + 1] / SIDE); if (a < this.wide && b < this.deep) this._woods[b * this.wide + a]++; }
     }
     return this._woods;
   },

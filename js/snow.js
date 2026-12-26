@@ -478,7 +478,7 @@ float iNoise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 *
     const now = performance.now() / 1000, dt = Math.min(gdt, 0.1, Math.max(0, now - (this._at || now))), P = this._puffs || (this._puffs = Avalanche.cloud.call(this, 2600)), pos = P.geometry.attributes.position, eye = Lifts.eye, rnd = (a, b) => a + Math.random() * (b - a); this._at = now;
     const near = on.map((g) => [eye ? Math.hypot(eye.x - g.x, eye.z - g.z) : 0, g]).filter(([d]) => d < 3000).sort((a, b) => a[0] - b[0]).slice(0, 60), each = dt * Math.min(45, 800 / near.length), gale = (Game.gale() / 3.6) * 0.3, lit = Groom.dark > 0.3 ? [0.66, 0.7, 0.77] : [0.8, 0.86, 0.94];
     for (const [, g] of near) for (let m = Math.random(); m < each; m++) {
-      const fan = GUNS[g.type].kw > 10, up = g.type === 'tt10' ? 9.4 : fan ? 5 : 14.4, fwd = fan ? 1.8 : 6.6, s = Math.sin(g.yaw), c = Math.cos(g.yaw), v = fan ? rnd(15, 20) : rnd(2, 4), side = rnd(-0.12, 0.12) * v, [u, w] = Wind.flow(g.x, g.z, Game.weather.dir), i = (P.next = ((P.next || 0) + 1) % pos.count);
+      const fan = GUNS[g.type].kw > 10, up = GUARD_SCALE * (g.type === 'tt10' ? 4.7 : fan ? 2.5 : 7.2), fwd = GUARD_SCALE * (fan ? 0.9 : 3.3), s = Math.sin(g.yaw), c = Math.cos(g.yaw), v = fan ? rnd(15, 20) : rnd(2, 4), side = rnd(-0.12, 0.12) * v, [u, w] = Wind.flow(g.x, g.z, Game.weather.dir), i = (P.next = ((P.next || 0) + 1) % pos.count);
       pos.setXYZ(i, g.x + s * fwd, Terrain.height(g.x, g.z) + up, g.z + c * fwd);
       P.v[i] = { vx: s * v + c * side + u * gale, vy: fan ? rnd(8, 11) : rnd(0, 1.5), vz: c * v - s * side + w * gale, size: fan ? 5 : 3.6, life: rnd(2.4, 3.8), t: 0, c: lit, thick: 0.45 + 0.4 * Math.min(1, g.out / 80), falls: fan ? -5.5 : -3.5 };
     }

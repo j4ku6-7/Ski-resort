@@ -497,7 +497,7 @@ const App = {
     const controls = this.controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.target.set(tx, ty, tz);
     controls.enableDamping = true; controls.dampingFactor = 0.12;
-    controls.maxPolarAngle = 1.45; controls.minDistance = 40; controls.maxDistance = 16000;
+    controls.maxPolarAngle = 1.45; controls.minDistance = 4; controls.maxDistance = 16000;       // 4 m: close enough for a clamp or a skier
     controls.zoomSpeed = 1.2;
     controls.screenSpacePanning = false;
     controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
@@ -1953,8 +1953,8 @@ const App = {
     this.showCat(out[(out.indexOf(this.wasFollow) + 1) % out.length]);
   },
   showCat(c) {
-    const q = c.pose, p = { x: q.x, y: q.y + 5, z: q.z }, turn = [0.8, -0.8, 2.3, -2.3, 1.55, -1.55, 0, 3.14];
-    this.flyTo(p, 95, this.clearWay([p], 95, [0.5, 0.9, 1.6].flatMap((up) => turn.map((a) => [Math.sin(q.yaw + a), up, Math.cos(q.yaw + a)]))));
+    const q = c.pose, u = Lifts.real, p = { x: q.x, y: q.y + 5 * u, z: q.z }, turn = [0.8, -0.8, 2.3, -2.3, 1.55, -1.55, 0, 3.14];
+    this.flyTo(p, 95 * u, this.clearWay([p], 95 * u, [0.5, 0.9, 1.6].flatMap((up) => turn.map((a) => [Math.sin(q.yaw + a), up, Math.cos(q.yaw + a)]))));
     this.wasFollow = this.follow = c; this.at = { x: q.x, y: q.y, z: q.z, yaw: q.yaw };
   },
   goAlong(dt) {
@@ -2288,9 +2288,9 @@ const App = {
     this.drawLine(); this.updateHover();
   },
   // look at the ground from a (below) up to b so that it runs up the screen, clear of the bars; size: how much there is to see, m
-  lookAlong(a, b, size = 0) {
+  lookAlong(a, b, size = 0, least = 300) {
     const L = flatDist(a, b) || 1, x = a.x + (b.x - a.x) * 0.42, z = a.z + (b.z - a.z) * 0.42;
-    this.flyTo({ x, y: Terrain.height(x, z), z }, Math.max(300, Math.max(L, size) * (innerWidth < innerHeight ? 1.9 : 1.5)), { x: (a.x - b.x) / L, y: 1.2, z: (a.z - b.z) / L });
+    this.flyTo({ x, y: Terrain.height(x, z), z }, Math.max(least, Math.max(L, size) * (innerWidth < innerHeight ? 1.9 : 1.5)), { x: (a.x - b.x) / L, y: 1.2, z: (a.z - b.z) / L });
   },
   isBend(k) { const d = this.draft; return d.l.T.bends && k > 0 && k < d.pts.length - 1; },
   queueLine() { if (!this.lineTimer) this.lineTimer = setTimeout(() => { this.lineTimer = null; if (this.tool === 'line') { this.drawLine(); this.updatePreview(); } }, 25); },
@@ -2300,7 +2300,7 @@ const App = {
     this.lineTags = [];
   },
   drawLine() {
-    const d = this.draft, T = d.l.T, P = d.plan = Net.linePlan(d.l, d.pts, d.memo), S = P.spots, n = S.length - 1, h = Math.max(2, Math.min(T.towerH, 15));
+    const d = this.draft, T = d.l.T, P = d.plan = Net.linePlan(d.l, d.pts, d.memo), S = P.spots, n = S.length - 1, h = Math.max(2, Math.min(T.towerH, 15)) * Lifts.hScale(T);
     this.clearLine();
     const g = this.lineVis = new THREE.Group(), C = new THREE.Color(), rope = { pos: [], col: [] }, band = { pos: [], col: [] };
     const add = (to, ...p) => { to.pos.push(...p); for (let i = 0; i < p.length; i += 3) to.col.push(C.r, C.g, C.b); };
@@ -2444,8 +2444,8 @@ const App = {
     this.setTool('pylons');
     this.applyPylons();
     const hl = flatDist(l.a, l.b), mid = { x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2, z: (l.a.z + l.b.z) / 2 }, { ux, uz, px, pz } = l.dir;
-    const side = Math.sign((this.camera.position.x - mid.x) * px + (this.camera.position.z - mid.z) * pz) || 1, dist = Math.max(150, this.fitDist(hl * 1.25, l.b.y - l.a.y + T.towerH * 2 + 30));
-    const at = (k) => ({ x: mid.x + ux * hl * k, y: mid.y + (l.b.y - l.a.y) * k + T.towerH, z: mid.z + uz * hl * k });
+    const side = Math.sign((this.camera.position.x - mid.x) * px + (this.camera.position.z - mid.z) * pz) || 1, dist = Math.max(150, this.fitDist(hl * 1.25, l.b.y - l.a.y + T.towerH * 2 * Lifts.hScale(T) + 30 * Lifts.scale(T)));
+    const at = (k) => ({ x: mid.x + ux * hl * k, y: mid.y + (l.b.y - l.a.y) * k + T.towerH * Lifts.hScale(T), z: mid.z + uz * hl * k });
     this.flyTo(mid, dist, this.clearWay([at(-0.4), at(0), at(0.4)], dist, [[px * side, 0.45, pz * side], [-px * side, 0.45, -pz * side], [px * side, 0.9, pz * side], [-px * side, 0.9, -pz * side]]));
   },
 
@@ -2518,10 +2518,10 @@ const App = {
     for (const i of e.towers.keys()) {
       const t = e.towers[i], inf = this.pylonInfo(i), hs = inf ? inf.head : t.s;
       const x = l.a.x + l.dir.ux * hs, z = l.a.z + l.dir.uz * hs, fx = l.a.x + l.dir.ux * t.s, fz = l.a.z + l.dir.uz * t.s;
-      const gy = Terrain.height(fx, fz), topY = inf ? inf.y : gy + t.h;
-      const m = new THREE.Mesh(new THREE.SphereGeometry(T.gauge + 3, 14, 10), new THREE.MeshBasicMaterial({
+      const gy = Terrain.height(fx, fz), topY = inf ? inf.y : gy + t.h * Lifts.hScale(T);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(Math.max(1.6, Lifts.gauge(T) + 3 * Lifts.scale(T)), 14, 10), new THREE.MeshBasicMaterial({
         color: i === e.sel ? 0x35e0ff : i === e.hover ? 0xffcf5a : 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
-      m.position.set(x, topY + 2, z); m.renderOrder = 13; m.userData.handle = 0.1; g.add(m);   // close up it shrinks, to leave the wheels in view
+      m.position.set(x, topY + 2 * Lifts.scale(T), z); m.renderOrder = 13; m.userData.handle = 0.1; g.add(m);   // close up it shrinks, to leave the wheels in view
       // guide line from the foot to the head, so the pylon (and its lean) reads even when tiny on screen
       const hp = (inf ? inf.heads : [{ s: hs, y: topY }]).flatMap((h) => [new THREE.Vector3(fx, gy, fz),
         new THREE.Vector3(l.a.x + l.dir.ux * h.s, h.y, l.a.z + l.dir.uz * h.s)]);
@@ -2535,12 +2535,12 @@ const App = {
       const t = e.towers[i], inf = this.pylonInfo(i), hs = inf ? inf.head : t.s;
       const x = l.a.x + l.dir.ux * hs, z = l.a.z + l.dir.uz * hs;
       const extra = (t.lean ? ` ↗${Math.round(t.lean)}°` : '') + (inf && inf.t && inf.t.linked ? ' 🔗' : '');
-      return Labels.add(`P${rank + 1} · ${Math.round(t.h)} m${extra}`, 'pylon' + (i === e.sel ? ' sel' : ''), { x, y: (inf ? inf.y : Terrain.height(x, z) + t.h) + 14, z });
+      return Labels.add(`P${rank + 1} · ${Math.round(t.h * Lifts.hScale(T))} m${extra}`, 'pylon' + (i === e.sel ? ' sel' : ''), { x, y: (inf ? inf.y : Terrain.height(x, z) + t.h * Lifts.hScale(T)) + 14 * Lifts.scale(T), z });
     });
     if (e.ghost != null) {
       const x = l.a.x + l.dir.ux * e.ghost, z = l.a.z + l.dir.uz * e.ghost, gy = Terrain.height(x, z);
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, T.towerH, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthTest: false }));
-      m.position.set(x, gy + T.towerH / 2, z); m.renderOrder = 13; m.userData.handle = 1; g.add(m);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * Lifts.scale(T), 2.4 * Lifts.scale(T), T.towerH * Lifts.hScale(T), 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthTest: false }));
+      m.position.set(x, gy + T.towerH * Lifts.hScale(T) / 2, z); m.renderOrder = 13; m.userData.handle = 1; g.add(m);
     }
     this.editGroup = g; this.scene.add(g);
     this.pylonOrder = order;
@@ -2572,9 +2572,9 @@ const App = {
       const style = Lifts.pylonType(l, sel), maxH = Lifts.maxPylonH(T, style);
       if (sel.h > maxH) sel.h = maxH;
       const r = $('#pp-h'); r.min = this.minPylon(T); r.max = maxH; r.value = sel.h;
-      $('#pp-h-v').textContent = `${Math.round(sel.h)} m · ${money(Lifts.towerPrice(T, sel.h, style))}`;
+      $('#pp-h-v').textContent = `${Math.round(sel.h * Lifts.hScale(T))} m · ${money(Lifts.towerPrice(T, sel.h, style))}`;
       $('#pp-type').innerHTML = `<option value="">Lift default (${PYLONS[Lifts.pylonType(l)].name})</option>` +
-        (T.pylons || []).map((k) => `<option value="${k}">${PYLONS[k].name} · up to ${Lifts.maxPylonH(T, k)} m</option>`).join('');
+        (T.pylons || []).map((k) => `<option value="${k}">${PYLONS[k].name} · up to ${Math.round(Lifts.maxPylonH(T, k) * Lifts.hScale(T))} m</option>`).join('');
       $('#pp-type').value = sel.type || '';
       const inf = this.pylonInfo(e.sel), tr = inf && inf.t;
       const middle = tr && tr.linked && inf.pi > tr.i && inf.pi < tr.j;
@@ -2683,14 +2683,14 @@ const App = {
     }
     // stations
     ctx.fillStyle = '#4a5562';
-    for (const s of [0, hl]) { const g = P.ground(s); ctx.fillRect(sx(s) - 6, sy(g + T.towerH), 12, sy(g) - sy(g + T.towerH)); }
+    for (const s of [0, hl]) { const g = P.ground(s); ctx.fillRect(sx(s) - 6, sy(g + T.towerH * Lifts.hScale(T)), 12, sy(g) - sy(g + T.towerH * Lifts.hScale(T))); }
     // pylons
     const order = this.pylonOrder || e.towers.map((_, i) => i);
     e.towers.forEach((t, i) => {
       const inf = this.pylonInfo(i), headS = inf ? inf.head : t.s, g = P.ground(t.s), X = sx(t.s), sel = i === e.sel, hov = i === e.hover;
-      const topY = inf ? inf.y : g + t.h, XH = sx(headS);
+      const topY = inf ? inf.y : g + t.h * Lifts.hScale(T), XH = sx(headS);
       ctx.strokeStyle = sel ? '#0aa8d6' : hov ? '#e0a400' : '#2b3440'; ctx.lineWidth = sel || hov ? 4 : 3;
-      const style = Lifts.pylonType(l, t), w = Math.max(3, (sy(g) - sy(g + t.h)) * 0.12);
+      const style = Lifts.pylonType(l, t), w = Math.max(3, (sy(g) - sy(g + t.h * Lifts.hScale(T))) * 0.12);
       ctx.beginPath();
       if (style === 'lattice') { ctx.moveTo(X - w, sy(g)); ctx.lineTo(XH, sy(topY)); ctx.lineTo(X + w, sy(g)); }
       else if (style === 'portal' || style === 'latticePortal') { ctx.moveTo(X - 4, sy(g)); ctx.lineTo(XH - 3, sy(topY)); ctx.lineTo(XH + 3, sy(topY)); ctx.lineTo(X + 4, sy(g)); }
@@ -2727,7 +2727,7 @@ const App = {
       }
       if (sel || hov || e.towers.length <= 14) {
         ctx.fillStyle = '#1b2430'; ctx.font = (sel ? 'bold ' : '') + '11px system-ui, sans-serif';
-        ctx.fillText(`P${order.indexOf(i) + 1} ${Math.round(t.h)} m${t.lean ? ` ${Math.round(t.lean)}°` : ''}`, XH - 18, sy(topY) - 10);
+        ctx.fillText(`P${order.indexOf(i) + 1} ${Math.round(t.h * Lifts.hScale(T))} m${t.lean ? ` ${Math.round(t.lean)}°` : ''}`, XH - 18, sy(topY) - 10);
       }
     });
     // ghost pylon under the mouse
@@ -2735,7 +2735,7 @@ const App = {
       const { s, h } = this.profGhost, g = P.ground(s);
       ctx.setLineDash([5, 4]); ctx.strokeStyle = '#2b3440'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(sx(s), sy(g)); ctx.lineTo(sx(s), sy(g + h)); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#1b2430'; ctx.fillText(`+ ${Math.round(h)} m · ${money(Lifts.towerPrice(T, h, Lifts.pylonType(l)))}`, sx(s) + 6, sy(g + h) - 4);
+      ctx.fillStyle = '#1b2430'; ctx.fillText(`+ ${Math.round(h * Lifts.hScale(T))} m · ${money(Lifts.towerPrice(T, h, Lifts.pylonType(l)))}`, sx(s) + 6, sy(g + h * Lifts.hScale(T)) - 4);
     }
   },
 
@@ -2744,7 +2744,7 @@ const App = {
     const at = (ev) => {
       const r = cv.getBoundingClientRect(), v = this.profileView(), x = ev.clientX - r.left, y = ev.clientY - r.top;
       const s = v.xs(x), T = this.edit.l.T, g = v.P.ground(clamp(s, 0, v.hl));
-      return { v, x, y, s, h: clamp(v.ys(y) - g, this.minPylon(T), Lifts.maxPylonH(T, Lifts.pylonType(this.edit.l))) };
+      return { v, x, y, s, h: clamp((v.ys(y) - g) / Lifts.hScale(T), this.minPylon(T), Lifts.maxPylonH(T, Lifts.pylonType(this.edit.l))) };
     };
     const near = (p) => {
       let best = null, bd = 9;
@@ -2801,9 +2801,9 @@ const App = {
     if (!e || !this.pylonFocus) return;
     const l = e.l, t = e.towers[i], inf = this.pylonInfo(i), { ux, uz, px, pz } = l.dir, c = this.camera.position;
     const hs = inf ? inf.head : t.s, x = l.a.x + ux * hs, z = l.a.z + uz * hs;
-    const g = Terrain.height(l.a.x + ux * t.s, l.a.z + uz * t.s), top = inf ? inf.y : g + t.h, tall = top - g;
+    const g = Terrain.height(l.a.x + ux * t.s, l.a.z + uz * t.s), top = inf ? inf.y : g + t.h * Lifts.hScale(l.T), tall = top - g;
     const span = Math.abs(hs - t.s) * 2 + (inf && inf.heads.length > 1 ? Math.abs(inf.heads[1].s - inf.heads[0].s) : 0);
-    const p = { x, y: g + tall * 0.55, z }, dist = Math.max(50, this.fitDist(span + l.T.gauge * 2 + 16, tall * 1.3 + 8));
+    const u = Lifts.scale(l.T), p = { x, y: g + tall * 0.55, z }, dist = Math.max(50 * u, this.fitDist(span + (l.T.gauge * 2 + 16) * u, tall * 1.3 + 8 * u));
     const side = Math.sign((c.x - x) * px + (c.z - z) * pz) || 1, end = Math.sign((c.x - x) * ux + (c.z - z) * uz) || 1;
     const ways = [0.32, 0.75].flatMap((up) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([s, a]) => [px * side * s + ux * end * a * 0.35, up, pz * side * s + uz * end * a * 0.35]));
     this.flyTo(p, dist, this.clearWay([p, { x, y: top, z }], dist, ways));
@@ -3015,13 +3015,14 @@ const App = {
     ps.value = Lifts.pylonType(l);
     $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     const be = $('#lp-bend');
-    $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && Net.lineOf(l).length > 1);
+    $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && (Net.lineOf(l).length > 1 || T.model === 'tbar'));   // (a straight T-bar too: it decides which ways it may bend)
     be.innerHTML = Object.entries(Lifts.bendsOf(T)).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
     be.value = Lifts.bendStyle(l);
     $('#lp-colors').innerHTML = (T.kind === 'belt' ? [] : LIFT_COLORS).map((c) => {
       const hex = '#' + c.toString(16).padStart(6, '0');
       return `<button class="swatch${(l.opt.color != null ? l.opt.color : T.color) === c ? ' on' : ''}" data-c="${c}" style="background:${hex}" aria-label="Colour ${hex}"></button>`;
     }).join('');
+    $('#lp-focus').onclick = () => { const p = Net.linePoints(Net.head(l)); this.lookAlong(p[0], p[p.length - 1], 0, 120); };      // the whole lift in view
     for (const b of $('#lp-colors').querySelectorAll('.swatch')) b.onclick = () => { Net.recolorLift(l, +b.dataset.c); Save.write(); this.openLiftPanel(l); };
     $('#lp-color-row').hidden = T.kind === 'belt';
     const sel = $('#lp-up');
@@ -3073,7 +3074,7 @@ const App = {
     $('#lp-remove').textContent = `Remove lift (refund ${money(w.cost / 2)})`;
     const sp = Net.pylonStylePlan(l, $('#lp-pylon').value);
     $('#lp-bend-note').textContent = Lifts.bendsOf(T)[Lifts.bendStyle(l)].desc;
-    $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Lifts.maxPylonH(T, Lifts.pylonType(l))} m.`;
+    $('#lp-pylon-note').textContent = `${PYLONS[Lifts.pylonType(l)].desc} Max height ${Math.round(Lifts.maxPylonH(T, Lifts.pylonType(l)) * Lifts.hScale(T))} m.`;
     const endOf = (e) => (e === 'a' ? l : w.tail);
     $('#lp-inspect').innerHTML = (l.shut ? `<p class="danger">❄ ${Avalanche.why(l)}.</p>` : '') + (l.windHold ? `<p class="danger">🌬️ Stopped by the wind: gusts of ${Math.round(l.wind || 0)} km/h ${Wind.where(l)}, over the ${l.T.windMax} km/h a ${T.name.toLowerCase()} can run in. It starts again when they ease.</p>` : '') +
       `<p class="dim small">Gusts now ${Math.round(Wind.gusts(l))} km/h ${Wind.where(l)} · ${l.T.windMax > 900 ? 'no wind stops it' : `runs up to ${l.T.windMax} km/h · ${this.windy(l.T, Wind.parts(l).map((x) => [x.profileP, x.a]))}`}</p>` + (w.issues.length ? `<p class="danger">⚠ ${l.planned ? 'Would fail' : 'Failed'} safety inspection: ${[...new Set(w.issues)].join('; ')}</p>` : '') +
@@ -3135,7 +3136,8 @@ const App = {
       Save.write(); this.refreshLiftPanel();
     };
     $('#lp-bend').onchange = (e) => {
-      Lifts.setBend(L(), e.target.value);
+      if (Lifts.sides(L().T, Lifts.bendWays(Net.linePoints(Net.head(L()))), e.target.value).mixed) this.toast('This lift bends both ways, which only the two-wheel portal can do');
+      else Lifts.setBend(L(), e.target.value);
       Save.write(); this.refreshLiftPanel();
     };
     $('#lp-cabins').onchange = (e) => {
@@ -3349,10 +3351,10 @@ const App = {
       const dy = (Terrain.height(t.x, t.z) - t.y) * Math.min(1, dt * 6);
       t.y += dy; c.position.y += dy;
     }
-    const floor = Terrain.inside(c.position.x, c.position.z) ? Terrain.height(c.position.x, c.position.z) + 12 : -Infinity;
+    const floor = Terrain.inside(c.position.x, c.position.z) ? Terrain.height(c.position.x, c.position.z) + 1.5 : -Infinity;
     if (c.position.y < floor) c.position.y = floor;
     // near plane follows the zoom so close-ups don't clip and far views don't z-fight
-    const near = clamp(dist / 400, 0.5, 20);
+    const near = clamp(dist / 400, 0.3, 20);
     if (Math.abs(near - c.near) / c.near > 0.2) { c.near = near; c.updateProjectionMatrix(); }
     // pylon handles keep a readable on-screen size
     if (this.editGroup) for (const m of this.editGroup.children) if (m.userData.handle) m.scale.setScalar(Math.max(m.userData.handle, c.position.distanceTo(m.position) / 350));

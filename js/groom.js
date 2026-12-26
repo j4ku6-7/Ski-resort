@@ -19,7 +19,7 @@ const WEAR = 0.00012, WEAR_FAIR = 0.35;      // how much one guest cuts up a red
 const PUSH = 3000, CAT_ROAD = 6;             // m³ of avalanche snow a groomer levels in an hour, for each hectare an hour it grooms (an estimate); how fast it drives (m/s)
 const WINCH = 1000, CABLE_SAG = 9e-5;         // how far a winch's cable reaches (m); its weight over twice its pull (1/m): 11 mm of steel, half a kilo a metre, pulled with 3 t
 const DRIVE = { till: 10, go: 18, back: 7, turn: 0.9, grip: 0.5, room: 5 };       // one the player drives, as it looks (m/s): grooming, over snow that is done, backwards; how fast it turns (1/s); the steepest it climbs without a winch; how near its middle gets to trees (m)
-const CAT_SCALE = 2.3;                       // drawn larger than life, like people and carriers
+const CAT_SCALE = 2.5 * Lifts.real;          // at real size
 const SNOW_WORK = 40, SNOW_WEAR = 60;        // cm of new snow that take twice the work, and that ruin a piste left alone
 
 const Groom = {
