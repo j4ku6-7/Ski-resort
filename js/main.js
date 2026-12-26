@@ -1039,7 +1039,7 @@ const App = {
         this.liftLine.material.color.set(plan.ok ? 0x3dff9a : 0xff4d4d);
         this.liftLine.visible = true;
         const cap = (T.seats * (T.group ? T.group[0] : 1) / (T.kind === 'tram' ? (plan.len / T.speed + T.dwell) * (T.single ? 2 : 1) : T.interval)) * 3600;   // as Lifts.interval
-        hint = (plan.joinWith ? `<b class="join">Continues ${plan.joinWith.name} ${T.bends ? `round a curve pylon (turns ${Math.round(plan.bendDeg)}°, max ${T.maxBend}°)` : `through an ${plan.bendDeg > 3 ? `angle station (turns ${Math.round(plan.bendDeg)}°)` : 'intermediate station'}`}</b> · ` : '') +
+        hint = (plan.joinWith ? `<b class="join">Continues ${plan.joinWith.name} ${T.bends ? `round a curve pylon (turns ${Math.round(plan.bendDeg)}°, max ${Lifts.maxBend(T, Lifts.bendStyle(plan.joinWith))}°)` : `through an ${plan.bendDeg > 3 ? `angle station (turns ${Math.round(plan.bendDeg)}°)` : 'intermediate station'}`}</b> · ` : '') +
           (d.from && !plan.joinWith ? `<b class="join">Transfer station: skiers change from ${d.from.name} to this ${T.name.toLowerCase()} beside its top station</b>` +
             (Lifts.canHaveStations(d.from.T) && this.liftType !== d.from.type ? ` <span class="dim">(pick ${d.from.T.name} to share one station and let them ride through)</span>` : '') + ' · ' : '') +
           (plan.a.moved || plan.b.moved ? '<span class="dim">Station moved next to the existing building, joined by a footpath</span> · ' : '') +
@@ -3016,7 +3016,8 @@ const App = {
     $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     const be = $('#lp-bend');
     $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && (Net.lineOf(l).length > 1 || T.model === 'tbar'));   // (a straight T-bar too: it decides which ways it may bend)
-    be.innerHTML = Object.entries(Lifts.bendsOf(T)).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
+    const turns = T.bends ? Lifts.sharpest(Net.linePoints(Net.head(l))) : 0;                     // a type that can't turn that far is greyed out
+    be.innerHTML = Object.entries(Lifts.bendsOf(T)).map(([k, b]) => `<option value="${k}"${turns > Lifts.maxBend(T, k) + 0.5 ? ' disabled' : ''}>${b.name}${turns > Lifts.maxBend(T, k) + 0.5 ? ` (up to ${Lifts.maxBend(T, k)}°)` : ''}</option>`).join('');
     be.value = Lifts.bendStyle(l);
     $('#lp-colors').innerHTML = (T.kind === 'belt' ? [] : LIFT_COLORS).map((c) => {
       const hex = '#' + c.toString(16).padStart(6, '0');
@@ -3136,7 +3137,9 @@ const App = {
       Save.write(); this.refreshLiftPanel();
     };
     $('#lp-bend').onchange = (e) => {
-      if (Lifts.sides(L().T, Lifts.bendWays(Net.linePoints(Net.head(L()))), e.target.value).mixed) this.toast('This lift bends both ways, which only the two-wheel portal can do');
+      const pts = Net.linePoints(Net.head(L())), most = Lifts.maxBend(L().T, e.target.value);
+      if (Lifts.sharpest(pts) > most + 0.5) this.toast(`That curve pylon takes bends of up to ${most}°; this lift turns ${Math.round(Lifts.sharpest(pts))}°`);
+      else if (Lifts.sides(L().T, Lifts.bendWays(pts), e.target.value).mixed) this.toast('This lift bends both ways, which that curve pylon can\'t do');
       else Lifts.setBend(L(), e.target.value);
       Save.write(); this.refreshLiftPanel();
     };

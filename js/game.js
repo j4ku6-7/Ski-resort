@@ -669,7 +669,7 @@ const Net = {
     else if (len > T.maxLen) msg = `Too long. ${aName} can be at most ${fmt(T.maxLen)} m`;
     else if (dam) msg = dam;
     else if (T.single && Lifts.inspect(T, P, a).issues.length) msg = `${aName} has no pylons, and in one free span its cabin would hit the ground here. Pick a line over a valley or up to a steep peak`;
-    else if (joinWith && T.bends && bendDeg > T.maxBend) msg = `A curve pylon can turn the line by at most ${T.maxBend}° (this is ${Math.round(bendDeg)}°)`;
+    else if (joinWith && T.bends && bendDeg > Lifts.maxBend(T, Lifts.bendStyle(joinWith))) msg = `This curve pylon can turn the line by at most ${Lifts.maxBend(T, Lifts.bendStyle(joinWith))}° (this is ${Math.round(bendDeg)}°)`;
     else if (sides.mixed) msg = Lifts.ONE_WAY;
     else if (joinWith && bendDeg > 90) msg = `An angle station can turn the line by at most 90° (this is ${Math.round(bendDeg)}°)`;
     // one station building instead of two terminals; a bend has no station at all, just a curve pylon
@@ -933,7 +933,7 @@ const Net = {
       return own ? { ...at, node: q } : { ...at, home: near.length ? { x: q.x, z: q.z, node: q } : null };
     });
     const sides = Lifts.sides(T, Lifts.bendWays(spots), Lifts.bendStyle(l));      // of the line as it would be
-    const legs = [], dirs = [], turns = [], src = [], crossed = new Set(), max = T.bends ? T.maxBend : 90;
+    const legs = [], dirs = [], turns = [], src = [], crossed = new Set(), max = T.bends ? Lifts.maxBend(T, Lifts.bendStyle(l)) : 90;
     let trees = 0, price = 0, more = 0;
     for (let i = 0; i < n; i++) {
       const A = spots[i], B = spots[i + 1], d = flat(A, B);

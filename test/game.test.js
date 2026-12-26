@@ -989,7 +989,7 @@ function bendWheels(low, high, what, hits) {
       if (close.some(([x, y, z]) => ray.intersectTriangle(x, y, z, false, hit) && hit.distanceTo(from) <= len)) { hits.add(`${what}: steelwork in a big wheel`); break; }
     }
   }
-  assert.equal(big, bow ? 2 : 3, `${what}: every big wheel with a rope on it`); assert.ok(wheels > (bow ? 8 : 10), `${what}: ${wheels} wheels checked`);
+  assert.equal(big, low.profileP.bendB.bar.maxBend ? 0 : bow ? 2 : 3, `${what}: every big wheel with a rope on it`); assert.ok(wheels > (bow ? 8 : 10), `${what}: ${wheels} wheels checked`);
 }
 function struck(lifts, near, n, move, lines = POMA_LINES(), skip = []) {
   const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = steelOf(lifts, near), hits = new Set();
@@ -1143,11 +1143,12 @@ test('a planned right bend leaves a running T-bar alone, a moved line can\'t ben
 test('T-bars pass every type of T-bar curve pylon without touching it, and both ropes run round it without a kink', () => {
   const save = sample().save; save.lifts = []; save.runs = [];
   const { BAR_BENDS } = vm.runInThisContext('({ BAR_BENDS })'), kinds = Object.keys(BAR_BENDS), hits = new Set();
-  for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false], [0.12, true]]) {
+  for (const [turn, steeper] of [[0.5, true], [-0.5, true], [0.5, false], [-0.5, false], [0.12, true], [0.25, true], [-0.25, false]]) {
     boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
     const [low, high] = bentBar(turn, (l, h) => { const { t } = bendRopeOf(h, h.a, h.T.gauge, false, 1); return t && (t.mode === 'hold') === steeper && ![l, h].some((x) => x.issues.some((m) => /^Too steep/.test(m))); });       // steeper above the bend: held down (and no steeper than a T-bar may run)
     assert.equal(Net.lineOf(low).length, 2); const at = low.b, near = (p, d) => Math.hypot(p.x - at.x, p.z - at.z) < d * scaleOf(low), V = (p) => new THREE.Vector3(p.x, p.y, p.z);
     for (const kind of kinds) {
+      if (Math.abs(turn) * 57.3 > Lifts.maxBend(low.T, kind)) continue;
       Lifts.setBend(low, kind); const what = `${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}`; assert.deepEqual([low, high].map((l) => Lifts.bendStyle(l)), [kind, kind]);
       for (const [A, B] of [[low.ropeUp, high.ropeUp], [high.downPath, low.downPath]]) {
         const p = [...A.pts, ...B.pts].map(V), u = A.pts.length, d = [];
@@ -1176,7 +1177,8 @@ test('T-bars pass every type of T-bar curve pylon without touching it, and both 
       for (const part of struck([low, high], (p) => near(p, 26), Math.ceil(150 / scaleOf(low)), (l, i) => { l.dist = 1000 + i * 0.16 * scaleOf(l); }, TBAR_LINES())) hits.add(`${what}: ${part}`);
       bendWheels(low, high, what, hits);
     }
-    boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [kinds.at(-1), kinds.at(-1)], 'after loading');
+    const last = Lifts.bendStyle(Net.lifts[0]);
+    boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => Lifts.bendStyle(l)), [last, last], 'after loading');
   }
   assert.deepEqual([...hits], []);
 });
@@ -2132,6 +2134,24 @@ test('a lodge or village sits on its own ground from the moment it is placed', (
   const nodes = [...Net.nodes.filter((n) => n.base), Net.addNode(spot.x + 120, spot.z + 90, { base: true, name: 'new' })];
   assert.ok(nodes.length > 1);
   for (const n of nodes) assert.equal(bounds(n.vis), bounds(make(n)), n.name);
+});
+
+test('a curve pylon with rows of small wheels turns the line by 15 degrees at most', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const { Lifts } = vm.runInThisContext('({ Lifts })'), [low] = bentBar(0.4), pts = Net.linePoints(low);
+  assert.ok(Lifts.sharpest(pts) > 15 && Lifts.maxBend(low.T, 'rows') === 15 && Lifts.maxBend(low.T, 'whirl') === low.T.maxBend);
+  for (const ways of [[1], [-1], [1, -1]]) assert.deepEqual(Lifts.sides(low.T, ways, 'rows'), { swap: false, mixed: false }, 'turns either way with the cables as they are');
+  const [a, b] = [0.2, 0.33].map((t) => Lifts.sharpest([{ x: 0, z: 0 }, { x: 100, z: 0 }, { x: 100 + 100 * Math.cos(t), z: 100 * Math.sin(t) }]));
+  assert.ok(Math.abs(a - 11.46) < 0.1 && Math.abs(b - 18.9) < 0.1);
+  Net.remove(Net.lineOf(low)[1]);
+  Net.remove(Net.lineOf(low)[0]);
+  const [x, top] = bentBar(0.05, (l) => Lifts.sharpest(Net.linePoints(l)) < 14); Lifts.setBend(x, 'rows');
+  const pts2 = Net.linePoints(x), [, mid, end] = pts2, was = x.dir, side = Math.sign(was.ux * top.dir.uz - was.uz * top.dir.ux);
+  const turned = (by) => { const dx = end.x - mid.x, dz = end.z - mid.z, c = Math.cos(by * side), s = Math.sin(by * side); return { x: mid.x + dx * c - dz * s, z: mid.z + dx * s + dz * c, node: end.node }; };
+  const bad = (by) => Net.linePlan(x, [pts2[0], mid, turned(by)]).bad.map((b) => b.msg).join('|');
+  assert.match(bad(0.35), /Turns \d+° \(max 15°\)/);
+  assert.doesNotMatch(bad(0), /\(max 15°\)/);
 });
 
 test('the wheels on a lift are drawn when it is looked at from beside it, and only then', () => {
