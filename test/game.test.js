@@ -2133,3 +2133,19 @@ test('a lodge or village sits on its own ground from the moment it is placed', (
   assert.ok(nodes.length > 1);
   for (const n of nodes) assert.equal(bounds(n.vis), bounds(make(n)), n.name);
 });
+
+test('the wheels on a lift are drawn when it is looked at from beside it, and only then', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  boot(save); Game.money = 1e9;
+  const { Lifts } = vm.runInThisContext('({ Lifts })'), n = Net.nodes.find((x) => x.base);
+  for (const type of ['tbar', 'gondola']) {
+    let plan = null;
+    for (let a = 0; a < 6.28 && !(plan && plan.ok); a += 0.2) plan = Net.liftPlan(type, { x: n.x, z: n.z, node: n }, { x: n.x + Math.cos(a) * 500, z: n.z + Math.sin(a) * 500 });
+    const l = Net.buildLift(plan), p = l.upPath.pts[Math.floor(l.upPath.pts.length / 2)];
+    assert.ok(Math.hypot(p.x, p.z) > 2000, 'far from the map corner, where the old test of distance happened to work');
+    const drawn = (dx) => { Lifts.eye = new THREE.Vector3(p.x + dx, p.y, p.z); Game.render(); return l.spin.filter((s) => s.items.every((it) => it.R < 1 && !it.way)).reduce((a, s) => a + s.mesh.count, 0); };
+    assert.ok(drawn(0) > 20, `${type}: no wheels beside it`);
+    assert.equal(drawn(3000), 0, `${type}: wheels drawn 3 km off`);
+    Lifts.eye = null; Net.remove(l);
+  }
+});

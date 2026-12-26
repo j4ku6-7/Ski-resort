@@ -3800,7 +3800,7 @@ const Lifts = {
       for (const it of sp.items) {
         if (it.R < 1) {                                                                       // a sheave is less than a pixel from 500 m
           let o = it.base.elements; if (it.bogie) o = M.multiplyMatrices(it.bogie.Wc, it.base).elements;
-          if (e && (o[12] - e.x) ** 2 + (o[13] - e.y) ** 2 + (o[14] - e.z) ** 2 > 250000) continue;
+          if (e && (o[12] * k0 - e.x) ** 2 + (o[13] * k0 - e.y) ** 2 + (o[14] * k0 - e.z) ** 2 > 250000) continue;      // (they stand in the lift's own units)
         }
         let turn = pos;
         if (it.way) {                                                                         // a tyre turns just as fast as the carriers go where it is
