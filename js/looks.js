@@ -205,7 +205,7 @@ float surface(inout vec3 c) {
   get M() {
     const s = (...a) => this.surf(...a), M = {
       plaster: s(0xe8e0d0, 'plaster'), wood: s(0x8a5a34, 'wood'), dark: s(0x4f3222, 'wood'), log: s(0x8d5c34, 'log'), deck: s(0xa07850, 'wood', { snow: 0.12 }), stone: s(0x99938a, 'stone', { snow: 0.6 }),
-      roof: s(0x4a3a30, 'shingle', { snow: 0.93 }), slate: s(0x4b5058, 'shingle', { snow: 0.45 }), snow: s(0xe9eff7, 'plaster', { rough: 0.85 }), concrete: s(0xa9a69e, 'concrete', { snow: 0.6 }),
+      roof: s(0x4a3a30, 'shingle', { snow: 0.93 }), slate: s(0x4b5058, 'shingle', { snow: 0.45 }), tile: s(0x2c313b, 'shingle', { snow: 0.1 }), snow: s(0xe9eff7, 'plaster', { rough: 0.85 }), concrete: s(0xa9a69e, 'concrete', { snow: 0.6 }),
       steel: s(0x5d656e, 'galv', { metal: 0.6, env: 0.8 }), galv: s(0xa7aeb5, 'galv', { metal: 0.6, env: 0.9 }), trim: s(0xf0ece2, 'plain', { rough: 0.7 }), shutter: s(0x2f5d3c, 'plain', { rough: 0.7 }), shutterRed: s(0x9c2f27, 'plain', { rough: 0.7 }),
       glass: s(0x40566a, 'plain', { rough: 0.07, metal: 0.8, env: 1.0 }), clear: s(0xa9c6d8, 'plain', { rough: 0.05, metal: 0.2, env: 1.2, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }),
       red: s(0xb9342a, 'plain', { rough: 0.8 }), white: s(0xefece4, 'plain', { rough: 0.8 }), gold: s(0xd8b04a, 'plain', { rough: 0.3, metal: 0.9, env: 1.2 }), black: s(0x24272b, 'plain'),

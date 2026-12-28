@@ -2,7 +2,7 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-8+NusipYnbzDcK19BdQJ16E70FtDFrKd/gTEKL5xFUY=',
+  'index.html': 'sha256-FYPGXoZREtupIn13bQhGNyTMJ+8x6MbuKqxs5vUE8XA=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
   'css/style.css': 'sha256-u5ey8RwUEeApL0HsK3fqezosAbQLLwIEc1r1Nv8LwZ8=',
@@ -20,17 +20,17 @@ const FILES = {
   'data/lagrave.js': 'sha256-2v8OosCC8N3Q7mraX2OUil8ZnP7wR/27CUJk2rzeNbk=',
   'data/wind.js': 'sha256-80H1iGvewtlzuhdbgmnhEx8Fjpob5xP/EzP4fZSCYXE=',
   'data/water.js': 'sha256-aLdK11mt162HEoTVTXXrU83Ohz+sithRv40wDmz8VdU=',
-  'js/looks.js': 'sha256-6ILQtfRdThu7AyR0vrs2vgX3SslSzzT04bUdjRCq1eM=',
+  'js/looks.js': 'sha256-7Oo6QltDQ0p9PeqQPOnmegy4BDxA4OPI2wYnRt+6uvk=',
   'js/terrain.js': 'sha256-4pcV1bq7W2Z9QpEZCHfmIDEgn+O/s8DEzC1+DXnbUoA=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-1+Q7w2AGjQ1eUXHKq/R7k8C8fv4ZnKut/l9MSEKNrto=',
+  'js/lifts.js': 'sha256-eDEqtgzk3+mlsN/jld4MswaBp8EDH0KcTcaVOTUOx0A=',
   'js/piste.js': 'sha256-nr47NAZXy+LkC/8GqWdWys2kU0j3pSXgFpjYyfGb1VM=',
   'js/groom.js': 'sha256-3PsNJ9ej6iSQ/WN9AzUJ6TmR0D9laL6kryvqWEHGed4=',
   'js/wind.js': 'sha256-FV3r5StY4hH0u/TvUPMON/A2qJFFKzMxdX1/h2vbglQ=',
   'js/snow.js': 'sha256-eHLgY2H05s6eExiuG2Tk9e46JnxhSLK1GCzraJyUUHo=',
   'js/avalanche.js': 'sha256-fU4Z+GXBAciGfIX1Vsyt7jTpKSZP8itR1vTcZc0RyEE=',
-  'js/game.js': 'sha256-4Q919tLwkIPrnrpaD3ycFGQMZwWmJYqv03gtGOexKkU=',
-  'js/main.js': 'sha256-gt6Ngy1TU7wYbilS5MkA/9FQ+ulxyUsONu7xMW5eDp8=',
+  'js/game.js': 'sha256-13cOPYKjUQDplW1V1p5VF44tuOGxSYwtS8hB6+sOFn8=',
+  'js/main.js': 'sha256-7x5IgY5AeweLEtyXkUowyg1z73YthjJcuyfr0VyTMc4=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');

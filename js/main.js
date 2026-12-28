@@ -629,8 +629,14 @@ const App = {
         if (down.moved) this.strokeMove();
       }
     });
+    // a finger's tap on the map can open a panel under it, and the tap's own click (which comes after) mustn't press what
+    // has just appeared there; the next touch starts afresh
+    let tapped = 0;
+    addEventListener('pointerdown', () => { tapped = 0; }, true);
+    addEventListener('click', (e) => { if (performance.now() - tapped < 700 && !el.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } }, true);
     addEventListener('pointerup', (e) => {
       if (!down || !e.isPrimary) return;
+      if (this.touch) tapped = performance.now();
       const still = !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < (this.touch ? 10 : 6), click = down.b === 0 && e.button === 0 && still;
       if (down.b === 2 && still && this.tool === 'run' && this.draft.done) this.dropHandle();
       if (down.b === 2 && still && this.tool === 'line') this.dropBend((this.grabLine() || {}).k);
@@ -2573,8 +2579,8 @@ const App = {
       if (sel.h > maxH) sel.h = maxH;
       const r = $('#pp-h'); r.min = this.minPylon(T); r.max = maxH; r.value = sel.h;
       $('#pp-h-v').textContent = `${Math.round(sel.h * Lifts.hScale(T))} m · ${money(Lifts.towerPrice(T, sel.h, style))}`;
-      $('#pp-type').innerHTML = `<option value="">Lift default (${PYLONS[Lifts.pylonType(l)].name})</option>` +
-        (T.pylons || []).map((k) => `<option value="${k}">${PYLONS[k].name} · up to ${Math.round(Lifts.maxPylonH(T, k) * Lifts.hScale(T))} m</option>`).join('');
+      $('#pp-type').innerHTML = `<option value="">Lift default (${Lifts.pylonName(T, Lifts.pylonType(l))})</option>` +
+        (T.pylons || []).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)} · up to ${Math.round(Lifts.maxPylonH(T, k) * Lifts.hScale(T))} m</option>`).join('');
       $('#pp-type').value = sel.type || '';
       const inf = this.pylonInfo(e.sel), tr = inf && inf.t;
       const middle = tr && tr.linked && inf.pi > tr.i && inf.pi < tr.j;
@@ -2997,7 +3003,8 @@ const App = {
     if (shared && T.bends) $('#lp-shared').hidden = true;
     else if (shared) $('#lp-shared').textContent = `The carriers ride through the stations, so all ${Net.lineOf(l).length} sections of this line run at the same speed and with the same carriers.`;
     $('#lp-open').checked = Net.lineInfo(l).open;
-    const st = $('#lp-style'), styles = Object.entries(Lifts.stylesOf(T)), styled = styles.length > 0;
+    // (a T-bar's tube-frame station has no photo behind it: offered only where a lift already stands on it)
+    const st = $('#lp-style'), styles = Object.entries(Lifts.stylesOf(T)).filter(([k]) => T.model !== 'tbar' || k !== 'tatra' || Lifts.stationStyle(l) === k), styled = styles.length > 0;
     $('#lp-style-row').hidden = !styled;
     if (styled) {
       st.innerHTML = styles.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
@@ -3011,7 +3018,7 @@ const App = {
       cs.value = Lifts.cabins(l);
     }
     const ps = $('#lp-pylon');
-    ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${PYLONS[k].name}</option>`).join('');
+    ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)}</option>`).join('');
     ps.value = Lifts.pylonType(l);
     $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     const be = $('#lp-bend');
@@ -3152,7 +3159,7 @@ const App = {
     $('#lp-pylon').onchange = (e) => {
       const l = L(), r = Net.setPylonStyle(l, e.target.value);
       if (!r.ok) { UI.toast(r.msg); e.target.value = Lifts.pylonType(l); return; }
-      UI.toast(`${l.name}: ${PYLONS[e.target.value].name.toLowerCase()} pylons${r.charge > 0 ? ` for ${money(r.charge)}` : r.charge < 0 ? `, refund ${money(-r.charge)}` : ''}`);
+      UI.toast(`${l.name}: pylons now “${Lifts.pylonName(l.T, e.target.value)}”${r.charge > 0 ? ` for ${money(r.charge)}` : r.charge < 0 ? `, refund ${money(-r.charge)}` : ''}`);
       Save.write(); this.refreshLiftPanel();
     };
     $('#lp-up-go').onclick = () => {

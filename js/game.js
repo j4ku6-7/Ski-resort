@@ -605,7 +605,9 @@ const Net = {
       r.a.runs = r.a.runs.filter((x) => x !== r); r.b.runs = r.b.runs.filter((x) => x !== r);
       this.group.remove(r.vis); disposeGroup(r.vis); r.label.remove();
     }
+    const even = (k) => ((r1[k] || 0) * L1 + (r2[k] || 0) * r2.len) / (L1 + r2.len || 1);      // (the halves' state, by their lengths)
     const m = this.addRunEdge({ a: r1.a, b: r2.b, dense, drop: r1.a.y - r2.b.y, cost: (r1.cost || 0) + (r2.cost || 0), points: thinLine(dense),
+      wear: even('wear'), cover: even('cover'), skied: Math.max(r1.skied || 0, r2.skied || 0), natural: r1.natural || r2.natural,
       diff: Math.max(r1.diff, r2.diff), maxG: Math.max(r1.maxG || 0, r2.maxG || 0), gradeDeg: r1.gradeDeg || r2.gradeDeg, cross: Math.max(r1.cross || 0, r2.cross || 0),
       piste: r1.piste, planned: r1.planned, width: r1.width, make: r1.make || r2.make, cm: r1.cm && r2.cm && Float32Array.from([...r1.cm, ...r2.cm]) });
     const [h, g] = [r1.heap, r2.heap && { ...r2.heap, at: r2.heap.at.map(([x, z, d]) => [x, z, d + L1]) }];      // avalanche snow on either half stays
@@ -1605,16 +1607,16 @@ const Net = {
     const secs = this.whole(l);
     if (secs.length > 1 && !this._styling) {          // one style for the whole bent line
       const plans = secs.map((x) => this.pylonStylePlan(x, style)), charge = plans.reduce((a, p) => a + p.charge, 0);
-      if (plans.some((p) => p.tooTall)) return { ok: false, msg: `Some pylons are taller than ${PYLONS[style].name.toLowerCase()} pylons allow (${Lifts.maxPylonH(l.T, style)} m)` };
+      if (plans.some((p) => p.tooTall)) return { ok: false, msg: `Some pylons are taller than “${Lifts.pylonName(l.T, style)}” pylons allow (${Lifts.maxPylonH(l.T, style)} m)` };
       if (charge > Game.money) return { ok: false, msg: 'Not enough money' };
       this._styling = true;
       for (const x of secs) this.setPylonStyle(x, style);
       this._styling = false;
       return { ok: true, charge };
     }
-    if (PYLONS[style] && PYLONS[style].perPylon) return { ok: false, msg: `${PYLONS[style].name} is chosen per pylon in the pylon editor` };
+    if (PYLONS[style] && PYLONS[style].perPylon) return { ok: false, msg: `${Lifts.pylonName(l.T, style)} is chosen per pylon in the pylon editor` };
     const p = this.pylonStylePlan(l, style);
-    if (p.tooTall) return { ok: false, msg: `Some pylons are taller than ${PYLONS[style].name.toLowerCase()} pylons allow (${Lifts.maxPylonH(l.T, style)} m)` };
+    if (p.tooTall) return { ok: false, msg: `Some pylons are taller than “${Lifts.pylonName(l.T, style)}” pylons allow (${Lifts.maxPylonH(l.T, style)} m)` };
     if (p.charge > Game.money) return { ok: false, msg: 'Not enough money' };
     if (p.charge > 0) Game.spend(p.charge); else Game.money -= p.charge;
     l.opt.pylon = style;
@@ -3124,12 +3126,13 @@ const Game = {
     this.guards = (d.guards || []).filter((g) => GUARDS[g.type] && (!GUARDS[g.type].dam || (g.pts || []).length > 1)).map((g) => (g.cost || g.free ? g : { ...g, free: g.squares ? g.squares.length : 1 }));      // (older versions put up free ones themselves)
     for (const l of d.lifts) {
       const plan = Net.liftPlan(l.type, P(byId.get(l.a)), P(byId.get(l.b)), true, false, false);
-      if (l.towers) plan.customTowers = l.towers;
+      const gone = PYLON_ALIASES[plan.T.model] || {}, opt = l.opt && gone[l.opt.pylon] ? { ...l.opt, pylon: gone[l.opt.pylon] } : l.opt;
+      if (l.towers) plan.customTowers = l.towers.map((t) => (gone[t.type] ? { ...t, type: gone[t.type] } : t));
       if (l.wedges) plan.wedges = l.wedges;
       plan.planned = !!l.planned;
       plan.joinWith = null; plan.line = l.line || null; plan.exit = byId.get(l.exit);
       plan.oldTrack = l.oldTrack || (!d.tracks && LIFT_TYPES[l.type].kind === 'surface');
-      const built = Net.buildLift(plan, true, l.opt, l.name);
+      const built = Net.buildLift(plan, true, opt, l.name);
       if (l.awaitTrack) built.awaitTrack = true;
       if (Number.isFinite(l.cost)) built.cost = l.cost;           // older saves: priced as new
     }
@@ -3526,6 +3529,7 @@ const Game = {
         }
       }
     }
+    Lifts.liftPins([this.carMeshes.tbarB, this.carMeshes.tbarOB]);      // (now that the hangers are where they are)
     for (const m of drawn) if (m.count) for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor, 3]]) if (a) { a.updateRange.count = m.count * n; a.needsUpdate = true; }
   },
 };
