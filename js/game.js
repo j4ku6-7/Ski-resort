@@ -991,7 +991,7 @@ const Net = {
     head.line = legs.length > 1 ? head.line || this.newLine() : null;
     for (const x of secs) if (!src.includes(x)) {     // the section above a bend that is taken out
       this.lifts.splice(this.lifts.indexOf(x), 1); this.group.remove(x.vis); Lifts.dispose(x.vis); x.label.remove();
-      head.cost += x.cost;
+      head.cost += x.cost; head.retPaid = (head.retPaid || 0) + (x.retPaid || 0);
     }
     let reset = false;
     legs.forEach((q, i) => {
@@ -1004,7 +1004,9 @@ const Net = {
     });
     legs.forEach((q, i) => {                          // the stretch above a new bend
       const x = src[i];
-      if (x === src[i - 1]) this.buildLift({ ...q, a: { node: at[i] }, b: { node: at[i + 1] }, planned: x.planned, oldTrack: x.oldTrack, line: head.line }, true, { ...x.opt }, x.name).cost = 0;
+      if (x !== src[i - 1]) return;
+      const above = this.buildLift({ ...q, a: { node: at[i] }, b: { node: at[i + 1] }, planned: x.planned, oldTrack: x.oldTrack, line: head.line }, true, { ...x.opt }, x.name);
+      above.cost = above.retPaid || 0;              // (only its share of a way down, paid as it was built)
     });
     const now = this.lineOf(head), built = now.filter((x) => !x.planned), len = built.reduce((a, x) => a + x.len, 0);
     for (const x of now) { const L = Math.hypot(x.b.x - x.a.x, x.b.z - x.a.z), ux = (x.b.x - x.a.x) / L, uz = (x.b.z - x.a.z) / L; x.dir = { ux, uz, px: -uz, pz: ux }; }       // (each is drawn after its neighbours' directions)
@@ -1441,8 +1443,24 @@ const Net = {
 
   rebuildLift(l) {
     l._ql = null; this.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); this.group.add(l.vis);
-    // a new bend can swap a T-bar's cables: every section of the line has to follow
-    for (const x of this.whole(l)) if (x !== l && x.profileP && x.profileP.swap !== l.profileP.swap) this.rebuildLift(x);
+    this.settleDown(l);
+    // a new bend can swap a T-bar's cables, or move a split lift's way down: every section of the line has to follow
+    for (const x of this.whole(l)) if (x !== l && x.profileP && (x.profileP.swap !== l.profileP.swap || x.downKey !== l.downKey)) this.rebuildLift(x);
+  },
+  // A split lift's own return pylons: metres along the way down, from the bottom, kept on the line's first section.
+  // Adds one at s, or takes away the one of the player's there.
+  toggleDownPylon(l, s) {
+    const head = this.head(l), at = head.opt.ret || [], i = at.findIndex((v) => Math.abs(v - s) < 12);
+    head.opt.ret = i >= 0 ? at.filter((_, k) => k !== i) : [...at, +s.toFixed(1)];
+    for (const x of this.whole(head)) this.rebuildLift(x);
+  },
+  // A split lift's way down is paid for on its own, whatever changed the line: what it now costs more (or less) than was
+  // paid (retPaid, saved with the lift), and its strip through the trees. Not while a save is being loaded.
+  settleDown(l) {
+    if (l.planned || this.loading) return;
+    const d = (l.retCost || 0) - (l.retPaid || 0);
+    if (d) { l.cost += d; Game.spend(d); l.retPaid = l.retCost; }
+    Lifts.clearDown(l);
   },
 
   // A bent Poma is one lift, stored as sections between its curve pylons: these see it whole.
@@ -1849,6 +1867,9 @@ const Net = {
       const posts = Piste.posts(r, met); if (posts) r.vis.add(posts);
     }
     this.stale.clear();
+    if (this.padVersion === this.version) return;
+    this.padVersion = this.version;                       // a piste laid or removed beside a split lift's way down: redraw its pads
+    for (const l of this.lifts) if (l.retLine && l.retMasts.map((m) => +Lifts.besidePiste(m)).join('') !== l.retPads) this.rebuildLift(l);
   },
   // where the finished runs in a box lie, for drawing one that meets them
   fieldsNear(box, except = null) {
@@ -3106,7 +3127,7 @@ const Game = {
         n.links.length ? { links: n.links.map((m) => m.id) } : {},
         n.food ? { food: { type: n.food.type, name: n.food.name, rot: n.food.rot, drop: n.food.drop } } : {})),
       bases: Net.nodes.filter((n) => n.base).map((n) => ({ id: n.id, name: n.name })),
-      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, wedges: l.wedges.length ? l.wedges : undefined, planned: l.planned || undefined, line: l.line || undefined, exit: l.exit ? l.exit.id : undefined, cost: l.cost,
+      lifts: Net.lifts.map((l) => ({ type: l.type, a: l.a.id, b: l.b.id, opt: l.opt, name: l.name, towers: l.customTowers, wedges: l.wedges.length ? l.wedges : undefined, planned: l.planned || undefined, retPaid: l.retPaid || undefined, line: l.line || undefined, exit: l.exit ? l.exit.id : undefined, cost: l.cost,
         oldTrack: l.oldTrack || undefined, awaitTrack: l.awaitTrack || undefined })),
       tracks: 1,                                    // drag-lift tracks must be graded (older saves' lifts are exempt)
       runs: Net.runs.map((r) => ({ a: r.a.id, b: r.b.id, points: r.points, bridges: bridgeSpans(r.dense).length ? saveBridges(r.dense) : undefined, gradeDeg: r.gradeDeg, width: r.width === RUN_WIDTH ? undefined : r.width, wear: +r.wear.toFixed(3), cover: +r.cover.toFixed(2) || undefined, skied: r.skied || undefined, natural: r.natural || undefined, cm: r.cm && [...r.cm].map(Math.round), make: r.make || undefined, diff: r.diff, maxG: r.maxG, piste: r.piste, planned: r.planned || undefined, cost: r.cost })),
@@ -3124,6 +3145,7 @@ const Game = {
     for (const n of d.nodes) byId.set(n.id, Net.addNode(n.x, n.z, n.food ? { food: { ...n.food } } : {}));
     const P = (n) => ({ x: n.x, z: n.z, node: n, keep: true });
     this.guards = (d.guards || []).filter((g) => GUARDS[g.type] && (!GUARDS[g.type].dam || (g.pts || []).length > 1)).map((g) => (g.cost || g.free ? g : { ...g, free: g.squares ? g.squares.length : 1 }));      // (older versions put up free ones themselves)
+    Net.loading = true;
     for (const l of d.lifts) {
       const plan = Net.liftPlan(l.type, P(byId.get(l.a)), P(byId.get(l.b)), true, false, false);
       const gone = PYLON_ALIASES[plan.T.model] || {}, opt = l.opt && gone[l.opt.pylon] ? { ...l.opt, pylon: gone[l.opt.pylon] } : l.opt;
@@ -3135,6 +3157,7 @@ const Game = {
       const built = Net.buildLift(plan, true, opt, l.name);
       if (l.awaitTrack) built.awaitTrack = true;
       if (Number.isFinite(l.cost)) built.cost = l.cost;           // older saves: priced as new
+      if (l.retPaid > 0) built.retPaid = l.retPaid;
     }
     for (const n of d.nodes) for (const m of n.links || []) if (byId.get(m)) Net.linkNodes(byId.get(n.id), byId.get(m));
     const was = [];                                 // the colours the runs were saved with
@@ -3161,6 +3184,7 @@ const Game = {
     this.fitted = d.halls > 1 ? [] : Net.fitMidStations(Net.lifts.filter((l) => !d.halls || l.T.kind === 'tram')).map((l) => l.name);   // older saves: mid-stations had shorter halls
     Net.lifts.forEach((l, i) => { if (l.line && d.lifts[i].opt.open && !l.planned && !l.issues.length) l.opt.open = true; });   // it may have failed while its other section was missing
     this.untangled = Net.untangleStations();                       // older saves: pull overlapping stations apart
+    Net.loading = false;
     // saves from the 20 m terrain: the finer ground shows bumps it smoothed over, so lift hand-placed pylons clear of them
     this.raised = (d.cell || 20) > Terrain.cell ? Net.clearFinerGround() : [];
     this.wheeled = d.wheelLoad ? [] : Net.addWheelsForLoad();         // older saves: enough wheels for the spans' load

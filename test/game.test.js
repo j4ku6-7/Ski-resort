@@ -456,7 +456,11 @@ test('T-bar hangers go round the wheel of every station type without touching it
       assert.ok(tris.length > 100, `${style}: no station found`);
       const L = l.upPath.length;
       // (2.5 m behind the start stands the boarding gate, which riders push through)
-      if (riderBlocked(tris, trackPoints(l.upPath, end === 'bot' ? -5 : L - 10, end === 'bot' ? 10 : L - 0.5).filter((_, i) => end !== 'bot' || i !== 5))) hits.add(`${style}, ${end}: steel on the riders' track`);
+      // (a queue that stands further out than the rope: from the gate they step across to it)
+      const out = Math.abs(Lifts.way(l).x) - l.T.gauge * k, track = trackPoints(l.upPath, end === 'bot' ? -5 : L - 10, end === 'bot' ? 10 : L - 0.5);
+      if (end === 'bot') track.forEach(({ p, t }, i) => { const v = new THREE.Vector3(-t.z, 0, t.x); p.addScaledVector(v, Math.sign((p.x - node.x) * v.x + (p.z - node.z) * v.z) * out * Math.min(1, Math.max(0, (5 - i * 0.5) / 2))); });
+      assert.ok(Math.abs(out - (style === 'legs' ? 3 * k : 0)) < 1e-6, `${style}: the queue is ${out} m out`);
+      if (riderBlocked(tris, track.filter((_, i) => end !== 'bot' || i !== 5))) hits.add(`${style}, ${end}: steel on the riders' track`);
       for (let d = 0; d < way.length; d += 0.4 * k) spots.push(way.at(d, {}));
       for (let d = 0; d < 12 * k; d += 0.4 * k) spots.push(l.downPath.at(end === 'top' ? d : l.downPath.length - d, {}));
       for (const p of spots) {
@@ -991,18 +995,18 @@ function steelOf(lifts, near) {
 const dense = (pts) => pts.flatMap((p, i) => { const b = i && pts[i - 1], n = b ? Math.ceil(p.distanceTo(b) / 0.3) || 1 : 1; return b ? Array.from({ length: n }, (_, k) => b.clone().lerp(p, (k + 1) / n)) : [p]; });
 // at a T-bar bend each wheel turns the way its rope runs (else it goes into hits), and no steelwork stands in a big wheel's rim or spokes
 function bendWheels(low, high, what, hits) {
-  const { Lifts } = vm.runInThisContext('({ Lifts })'), bow = !!low.profileP.bendB?.bar.pins;
+  const { Lifts } = vm.runInThisContext('({ Lifts })'), bow = !!low.profileP.bendB?.bar.pins, split = !!low.profileP.bendB?.bar.split;
   assert.equal(Lifts.carModel(low).endsWith('B'), bow, `${what}: the capped clamps go with the pinned wheel`); assert.equal(Lifts.carModel(high), Lifts.carModel(low));
   // [along the axle, radius] of a big wheel's flanges and rim (its axle is x, its radius 1)
-  const RIM = { eight: [[-0.064, 1.04], [0, 0.986], [0.064, 1.04]], wide: [[-0.028, 0.99], [0, 0.985], [0.03, 1.02]], stud: [[-0.028, 0.99], [0, 0.985], [0.053, 1.075]] };
+  const RIM = { eight: [[-0.064, 1.04], [0, 0.986], [0.064, 1.04]], wide: [[-0.028, 0.99], [0, 0.985], [0.03, 1.02]], yellow8: [[-0.064, 1.04], [0, 1], [0.064, 1.04]], stud: [[-0.028, 0.99], [0, 0.985], [0.053, 1.075]] };
   const at = low.b, near = (p, d) => Math.hypot(p.x - at.x, p.z - at.z) < d * scaleOf(low), V = (p) => new THREE.Vector3(p.x, p.y, p.z);
-  const along = [[low.ropeUp, high.ropeUp], [high.downPath, low.downPath]].flatMap(([A, B]) => { const pts = dense([...A.pts, ...B.pts].map(V)); return pts.slice(1).map((p, i) => ({ p, t: p.clone().sub(pts[i]).normalize() })).filter((q) => near(q.p, 32)); });
+  const along = [[low.ropeUp, high.ropeUp], ...(split ? [] : [[high.downPath, low.downPath]])].flatMap(([A, B]) => { const pts = dense([...A.pts, ...B.pts].map(V)); return pts.slice(1).map((p, i) => ({ p, t: p.clone().sub(pts[i]).normalize() })).filter((q) => near(q.p, 32)); });
   const steel = steelOf([low, high], (p) => near(p, 40)), ray = new THREE.Ray(), hit = new THREE.Vector3(), c = new THREE.Vector3(), a = new THREE.Vector3();
   let wheels = 0, big = 0;
   for (const l of [low, high]) for (const { key, mesh, items } of l.spin) for (const it of items) {
     const W = inWorld(mesh, it.base), k = scaleOf(l), R = it.R * k;
     c.setFromMatrixPosition(W); a.setFromMatrixColumn(W, 0).normalize();
-    if (!['eight', 'wide', 'stud', 'disc', 'sheave', 'groove'].includes(key) || !near(c, 32)) continue;
+    if (!['yellow8', 'eight', 'wide', 'stud', 'disc', 'sheave', 'groove'].includes(key) || !near(c, 32)) continue;
     let best = null;
     for (const q of along) { const d = q.p.clone().sub(c), h = d.dot(a), off = Math.hypot(h, d.addScaledVector(a, -h).length() - R); if (!best || off < best.off) best = { off, d: d.clone(), t: q.t }; }
     if (best.off > 0.4 * k) continue;                                                // (no rope on it)
@@ -1019,7 +1023,7 @@ function bendWheels(low, high, what, hits) {
       if (close.some(([x, y, z]) => ray.intersectTriangle(x, y, z, false, hit) && hit.distanceTo(from) <= len)) { hits.add(`${what}: steelwork in a big wheel`); break; }
     }
   }
-  assert.equal(big, low.profileP.bendB.bar.maxBend ? 0 : bow ? 2 : 3, `${what}: every big wheel with a rope on it`); assert.ok(wheels > (bow ? 8 : 10), `${what}: ${wheels} wheels checked`);
+  assert.equal(big, split ? 1 : low.profileP.bendB.bar.maxBend ? 0 : bow ? 2 : 3, `${what}: every big wheel with a rope on it`); assert.ok(wheels > (split ? 4 : bow ? 8 : 10), `${what}: ${wheels} wheels checked`);
 }
 // the room riders take on their track: across it and up it, every half metre along the points; true where steel stands in it
 function riderBlocked(tris, pts) {
@@ -1040,7 +1044,7 @@ function trackPoints(path, from, to) {
   return out;
 }
 function struck(lifts, near, n, move, lines = POMA_LINES(), skip = []) {
-  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = steelOf(lifts, near), bare = tris.slice(), hits = new Set();     // (bare: no wheels; a clamp rides through a sheave's groove)
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), tris = steelOf(lifts, near).filter((t) => !skip.includes('mat') || t.some((v) => v.y - Terrain.height(v.x, v.z) > 0.8 * scaleOf(lifts[0]))), bare = tris.slice(), hits = new Set();     // (bare: no wheels; a clamp rides through a sheave's groove. skip 'mat': what lies on the snow, where a bar may brush it on a hillside)
   // (the arms do run round the upright wheels' rims)
   for (const l of lifts) for (const { key, mesh, items } of l.spin) if (l.T.model === 'tbar' ? key !== 'bull' && key !== 'pin' && !skip.includes(key) : ['flat', 'disc', 'eight'].includes(key)) for (const it of items) trisOf(tris, near, mesh.geometry, inWorld(mesh, it.base));
   assert.ok(tris.length > 1000);
@@ -1198,7 +1202,8 @@ test('T-bars pass every type of T-bar curve pylon without touching it, and both 
     for (const kind of kinds) {
       if (Math.abs(turn) * 57.3 > Lifts.maxBend(low.T, kind)) continue;
       Lifts.setBend(low, kind); const what = `${kind}, turn ${turn}, ${steeper ? 'steeper' : 'flatter'}`; assert.deepEqual([low, high].map((l) => Lifts.bendStyle(l)), [kind, kind]);
-      for (const [A, B] of [[low.ropeUp, high.ropeUp], [high.downPath, low.downPath]]) {
+      const split = !!BAR_BENDS[kind].split;              // (its return rope goes its own way)
+      for (const [A, B] of [[low.ropeUp, high.ropeUp], ...(split ? [] : [[high.downPath, low.downPath]])]) {
         const p = [...A.pts, ...B.pts].map(V), u = A.pts.length, d = [];
         assert.ok(p[u - 1].distanceTo(p[u]) < 0.01, `${what}: the ropes meet`); p.splice(u, 1);
         for (let i = 1; i < p.length; i++) if (near(p[i], 30) && p[i].distanceTo(p[i - 1]) > 0.02 * scaleOf(low)) d.push(p[i].clone().sub(p[i - 1]));
@@ -1212,7 +1217,7 @@ test('T-bars pass every type of T-bar curve pylon without touching it, and both 
         for (const o of front) if (Math.hypot(p.x - o.x, p.z - o.z) < 1.4 * k) gap = Math.min(gap, p.y - o.y);
         for (let j = i + 40; j < back.length; j++) if (Math.hypot(p.x - back[j].x, p.z - back[j].z) < 1.4 * k) gap = Math.min(gap, Math.abs(p.y - back[j].y));
       });
-      assert.ok(gap > 5.3 * k, `${what}: a bar ${gap.toFixed(2)} m from the other rope`);
+      assert.ok(split || gap > 5.3 * k, `${what}: a bar ${gap.toFixed(2)} m from the other rope`);
       // a whirl's guide wheels start by its own wheels, where the pylon holds them; only a down rope that
       // sags away from the pylon stays level past the other wheel first
       const Q = high.profileP.bendA;
@@ -2235,6 +2240,125 @@ test("a saved T-bar with lattice-truss pylons, no longer offered, gets the latti
   const [x] = Net.lifts, money = Game.money;
   assert.equal(money, data.money); assert.equal(Lifts.pylonType(x), 'tbarSlimMast'); assert.equal(x.customTowers[0].type, 'tbarSlimMast');
   assert.ok(!x.T.pylons.includes('lattice'));
+});
+
+test('a split T-bar: the way down is one straight rope of its own, paid for, its strip cleared, clear of the riders and the steel', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  for (const turn of [0.35, -0.35, 0.5]) {
+    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
+    let [low, high] = bentBar(turn, (l, h) => ![l, h].some((x) => x.issues.some((m) => /^Too steep/.test(m))));
+    const money = Game.money, cost = [low.cost, high.cost], what = `turn ${turn}`, k = scaleOf(low);
+    assert.equal(Lifts.setBend(low, 'split'), true);
+    const extra = low.cost + high.cost - cost[0] - cost[1];
+    assert.ok(extra > 0 && low.retTowers + high.retTowers >= 2, `${what}: ${extra} for ${low.retTowers + high.retTowers} pylons`);
+    assert.ok(Math.abs(money - Game.money - extra) < 0.01, `${what}: paid`);
+    assert.equal(Lifts.stationStyle(low), 'legs');
+    assert.deepEqual(low.issues.concat(high.issues).filter((m) => /way down/.test(m)), [], what);
+    const down = dense([...high.downPath.pts, ...low.downPath.pts].map((p) => new THREE.Vector3(p.x, p.y, p.z))), A = down[0], B = down[down.length - 1], L = Math.hypot(B.x - A.x, B.z - A.z);
+    assert.ok(Math.hypot(high.downPath.pts.at(-1).x - low.downPath.pts[0].x, high.downPath.pts.at(-1).z - low.downPath.pts[0].z) < 0.01, `${what}: the rope meets`);
+    for (const p of down) assert.ok(Math.abs((p.x - A.x) * (B.z - A.z) - (p.z - A.z) * (B.x - A.x)) / L < 0.05, `${what}: the way down is straight`);
+    for (const x of [low, high]) assert.equal(Terrain.treesNear(x.retLine, 1.5 * k / 0.4).length, 0, `${what}: trees on the way down`);
+    // the empty bars: never over the riders' track, never in the snow or the steel
+    const open = down.filter((p) => Math.hypot(p.x - A.x, p.z - A.z) > 6 && Math.hypot(p.x - B.x, p.z - B.z) > 6);
+    const up = dense([...low.ropeUp.pts, ...high.ropeUp.pts].map((p) => new THREE.Vector3(p.x, p.y, p.z)));
+    for (const p of open) {
+      assert.ok(!up.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 2.8 * k), `${what}: an empty bar over the riders`);
+      assert.ok(p.y - Terrain.height(p.x, p.z) > 5.4 * k, `${what}: an empty bar in the snow`);
+    }
+    const tris = steelOf([low, high], () => true), ray = new THREE.Ray(), hit = new THREE.Vector3(), nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L;
+    for (const p of open) {
+      const y = p.y - 5 * k, from = new THREE.Vector3(p.x - nx * 1.4 * k, y, p.z - nz * 1.4 * k), dir = new THREE.Vector3(nx, 0, nz);
+      ray.set(from, dir);
+      assert.ok(!tris.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(from) <= 2.8 * k), `${what}: an empty bar in the steel at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`);
+    }
+    for (const x of [low, high]) assert.ok(!riderBlocked(tris, trackPoints(x.upPath, 6, x.upPath.length - 6)), `${what}: steel on the riders' track`);
+    // the hangers on both ropes pass every mast and both portals
+    low.opt.open = high.opt.open = true;
+    const stands = [low, high].flatMap((x) => x.profileP.prof.slice(1, -1).map((q) => ({ x: x.a.x + x.dir.ux * q.s, z: x.a.z + x.dir.uz * q.s })));
+    for (const x of [low, high]) for (const p of x.retLine) stands.push(p);
+    for (const [n, o] of [[low.a, -1], [high.b, 1]]) for (const m of [0, 6 * k]) { const d = o < 0 ? low.dir : high.dir; stands.push({ x: n.x + o * d.ux * m, z: n.z + o * d.uz * m }); }      // both stations: the column, and the stand under the wheel
+    const by = (p) => stands.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < 4);
+    const hits = struck([low, high], by, Math.ceil(150 / k), (x, i) => { x.dist = 1000 + i * 0.16 * k; }, TBAR_LINES(), ['spoked', 'sheave', 'groove', 'mat']);
+    assert.deepEqual([...hits], [], `${what}: the hangers`);
+    // saved and loaded as it is, and nothing charged again
+    const a = copy(Game.serialize()), before = [low.cost, high.cost, low.retTowers, high.retTowers];
+    boot(a);
+    [low, high] = Net.lifts.filter((l) => l.type === 'tbar');
+    assert.deepEqual([low.cost, high.cost, low.retTowers, high.retTowers], before, what);
+    assert.equal(Game.money, a.money, what);
+    // and back: the money comes back with it
+    Game.money = 1e9;
+    assert.equal(Lifts.setBend(low, 'whirl'), true);
+    assert.ok(Math.abs(Game.money - 1e9 - extra) < 0.01 && !low.retLine && !low.retTowers, `${what}: given back`);
+  }
+  // without the money for it, nothing changes
+  boot(copy(save)); Game.money = 1e9;
+  const [low] = bentBar(0.35), was = Lifts.bendStyle(low);
+  Game.money = 100;
+  assert.equal(Lifts.setBend(low, 'split'), false);
+  assert.deepEqual([Lifts.bendStyle(low), Game.money, !!low.retLine], [was, 100, false]);
+});
+
+test('a split T-bar with two bends the same way, to the right and to the left: one straight way down, and a section taken off gives its share back', () => {
+  for (const way of [1, -1]) {
+    const { Lifts } = vm.runInThisContext('({ Lifts })');
+    const save = sample().save; save.lifts = []; save.runs = [];
+    boot(copy(save)); Game.money = 1e9;
+    const P = (m) => ({ x: m.x, z: m.z, node: m });
+    let line = null;
+    for (let turn = 0.3; !line && turn < 0.4; turn += 0.03) {
+      boot(copy(save)); Game.money = 1e9;
+      const [low, high] = bentBar(way * turn, (l, h) => {
+        const at = Math.atan2(h.dir.uz, h.dir.ux) + way * turn, q = Net.liftPlan('tbar', P(h.b), { x: h.b.x + Math.cos(at) * 250, z: h.b.z + Math.sin(at) * 250 });
+        return q.ok && !!q.joinWith;
+      });
+      const at = Math.atan2(high.dir.uz, high.dir.ux) + way * turn, top = Net.buildLift(Net.liftPlan('tbar', P(high.b), { x: high.b.x + Math.cos(at) * 250, z: high.b.z + Math.sin(at) * 250 }));
+      line = [low, high, top];
+    }
+    const [low, , top] = line;
+    assert.equal(Net.lineOf(low).length, 3);
+    assert.deepEqual(Lifts.bendWays([low.a, ...line.map((x) => x.b)]), [way, way]);      // (1: to the right)
+    const cost = line.reduce((v, x) => v + x.cost, 0), money = Game.money;
+    assert.equal(Lifts.setBend(low, 'split'), true);
+    assert.ok(Math.abs(line.reduce((v, x) => v + x.cost, 0) - cost - (money - Game.money)) < 0.01, 'paid');
+    const down = [...line].reverse().flatMap((x) => x.downPath.pts), A = down[0], B = down[down.length - 1], L = Math.hypot(B.x - A.x, B.z - A.z);
+    for (const p of down) assert.ok(Math.abs((p.x - A.x) * (B.z - A.z) - (p.z - A.z) * (B.x - A.x)) / L < 0.05, 'the way down is straight');
+    for (const [a, b] of [[line[2], line[1]], [line[1], line[0]]]) assert.ok(Math.hypot(a.downPath.pts.at(-1).x - b.downPath.pts[0].x, a.downPath.pts.at(-1).z - b.downPath.pts[0].z) < 0.01, 'the rope meets');
+    const drawn = () => { let n = 0; for (const x of line) x.vis.traverse((o) => { if (o.geometry) n += o.geometry.attributes.position.count; }); return n; };
+    const bare = drawn();
+    const redraw = () => { Net.version++; Net.drawRuns(); };
+    Net.runs.push({ planned: false, dense: down, width: 20 });
+    redraw();
+    assert.ok(drawn() > bare, 'a piste beside the way down puts pads on its pylons');
+    Net.runs.pop();
+    redraw();
+    assert.equal(drawn(), bare, 'and they go when the piste does');
+    Net.remove(top);
+    for (const x of Net.lineOf(low)) assert.ok(Math.abs((x.retPaid || 0) - (x.retCost || 0)) < 0.01, 'what is paid follows what stands');
+    assert.equal(Lifts.sides(low.T, [1, -1], 'split').mixed, true, 'bends both ways are refused');
+  }
+});
+
+test('a split T-bar: the player places and takes away pylons under the empty rope, pays and gets the money back, and they are saved', () => {
+  const { Lifts } = vm.runInThisContext('({ Lifts })'), save = sample().save; save.lifts = []; save.runs = [];
+  boot(copy(save)); Game.money = 1e9;
+  const [low] = bentBar(0.35);
+  assert.equal(Lifts.setBend(low, 'split'), true);
+  const all = () => Net.lineOf(low).reduce((v, x) => v + x.retTowers, 0), down = () => Net.lineOf(low).flatMap((x) => x.retLine);
+  const L = Math.hypot(down().at(-1).x - down()[0].x, down().at(-1).z - down()[0].z), n = all(), money = Game.money;
+  Net.toggleDownPylon(low, L * 0.4);
+  assert.equal(Net.head(low).opt.ret.length, 1);
+  assert.ok(all() >= n && Game.money <= money, `${all()} pylons of ${n}`);
+  const placed = all(), paid = money - Game.money;
+  boot(copy(Game.serialize()));
+  const again = Net.lifts[0];
+  assert.deepEqual(Net.head(again).opt.ret, [+(L * 0.4).toFixed(1)], 'saved');
+  assert.equal(Net.lineOf(again).reduce((v, x) => v + x.retTowers, 0), placed, 'and built again');
+  const m1 = Game.money;
+  Net.toggleDownPylon(again, L * 0.4 + 3);
+  assert.deepEqual(Net.head(again).opt.ret, []);
+  assert.equal(Net.lineOf(again).reduce((v, x) => v + x.retTowers, 0), n);
+  assert.ok(Math.abs(Game.money - m1 - paid) < 0.01, 'paid back');
 });
 
 test('a run joined back at an idle junction keeps how worn and snowed on it was, and stays natural', () => {

@@ -398,7 +398,7 @@ html, body { overscroll-behavior: none; }
   #hintbar button { padding: 10px 16px; font-size: 14px; }
   #toasts { top: calc(var(--top) + 52px); bottom: auto; }
   .dawn #toasts { top: 56px; }
-  #pylon-panel > p.dim { display: none; }
+  #pylon-panel > p.dim:not(#pp-ret-note) { display: none; }
   /* the pylon editor: its panel above, the side view below, and the mountain between them */
   .pylons #hintbar, .pd-head .wide { display: none; }
   .pylons #pylon-panel { max-height: 32vh; }

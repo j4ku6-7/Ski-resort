@@ -616,7 +616,8 @@ float tN(vec3 p) {
   // the entrance, two timber storeys with balconies right across the front, a broad saddle roof under snow.
   lodge(n) {
     const g = new THREE.Group(), P = new Parts(), F = new THREE.Matrix4(), B = (k, ...a) => this.box(P, k, F, ...a), W = 46, D = 30;
-    let lo = 0; for (let x = -W / 2 - 2; x <= W / 2 + 2; x += 10) for (let z = -D / 2 - 2; z <= D / 2 + 6; z += 10) lo = Math.min(lo, Terrain.height(n.x + x, n.z + z) - n.y);
+    const at = (x, z) => Terrain.height(n.x + x, n.z + z) - n.y;
+    let lo = 0; for (let x = -24; x <= 24; x += 4) for (let z = -16; z <= 20; z += 4) lo = Math.min(lo, at(x, z));
     B('stone', W + 1, 2.2 - lo + 1, D + 1, 0, (2.2 + lo - 1) / 2, 0);
     B('plaster', W, 5, D, 0, 4.6, 0); B('wood', W + 0.3, 5.5, D + 0.3, 0, 9.8, 0); B('wood', W + 0.3, 5.2, D + 0.3, 0, 15.1, 0);
     for (const y of [7.1, 12.5]) B('dark', W + 0.8, 0.4, D + 0.8, 0, y, 0);
@@ -635,7 +636,7 @@ float tN(vec3 p) {
     for (const dir of [0, 2]) { for (const x of [-7, 0, 7]) this.window(P, F, dir, D / 2, x, 20.3, 2, 2.4, 'shutter'); this.window(P, F, dir, D / 2, 0, 24.3, 1.4, 1.3); }
     this.balcony(P, F, 0, D / 2, -11, 11, 18.2, 2);
     for (const [x, z] of [[11, -8], [-12, 5]]) { B('stone', 2, 7, 2, x, top - 3.4, z); B('concrete', 2.6, 0.35, 2.6, x, top + 0.2, z); B('snow', 2.3, 0.35, 2.3, x, top + 0.5, z); }
-    for (const s of [-1, 1]) { this.bar(P, 'trim', F, [s * 17, 1, D / 2 + 8], [s * 17, 15, D / 2 + 8], 0.12); B(s > 0 ? 'red' : 'pisteBlue', 0.06, 4.6, 1.7, s * 17, 12, D / 2 + 9); B('trim', 0.07, 1.5, 1.7, s * 17, 12, D / 2 + 9); }   // flags
+    for (const s of [-1, 1]) { const y = at(s * 17, D / 2 + 8); this.bar(P, 'trim', F, [s * 17, y - 1, D / 2 + 8], [s * 17, y + 14, D / 2 + 8], 0.3); B(s > 0 ? 'red' : 'pisteBlue', 0.06, 4.6, 1.7, s * 17, y + 11, D / 2 + 9); B('trim', 0.07, 1.5, 1.7, s * 17, y + 11, D / 2 + 9); }   // flags, their poles in the ground
     return this.finish(P, g);
   },
 

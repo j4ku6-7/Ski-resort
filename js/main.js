@@ -1000,7 +1000,8 @@ const App = {
     else if (t === 'station') hint = `<b>Middle drop-off</b>: ${this.touch ? 'tap the snow' : 'point'} beside the track of a T-bar or Poma, on the side where riders should let go`;
     else if (t === 'pylons' && this.edit) {
       const e = this.edit;
-      hint = e.hover != null ? 'Drag to move this pylon along the line · click to select it'
+      hint = e.ret != null ? 'Click to place a pylon under the empty rope here, or to take away one you placed'
+        : e.hover != null ? 'Drag to move this pylon along the line · click to select it'
         : e.ghost != null ? `Click to add a pylon here (${money(Lifts.towerPrice(e.l.T, e.l.T.towerH, Lifts.pylonType(e.l)))})`
         : 'Point at the lift line to add a pylon · drag pylons to move them · <b>+ / −</b> height (Shift = 5 m) · <b>Del</b> removes · <b>Enter</b> done';
     }
@@ -1144,6 +1145,7 @@ const App = {
       return;
     } else if (t === 'pylons' && this.edit) {
       const e = this.edit;
+      if (e.ret != null) { this.toggleReturnPylon(e.ret); return; }
       if (e.hover != null) { this.selectPylon(e.hover); return; }
       else if (e.ghost != null) {
         e.towers.push({ s: e.ghost, h: e.l.T.towerH });
@@ -2443,7 +2445,7 @@ const App = {
     this.edit = {
       l, origCustom: l.customTowers ? l.customTowers.map((t) => ({ ...t })) : null, origWedges: l.wedges,
       origValue: Lifts.towersValue(T, start, Lifts.pylonType(l)), towers: start, sel: null, hover: null, ghost: null, profScale: null,
-      wasOpen: l.opt.open || !!l.awaitInspection,
+      wasOpen: l.opt.open || !!l.awaitInspection, origRet: Net.head(l).opt.ret || [],
     };
     this.closeLiftPanel();
     this.profScale = null;
@@ -2463,17 +2465,38 @@ const App = {
     this.updatePreview();
   },
 
+  // where on a split lift's empty rope the pointer is (metres along it from the bottom), if it is on that one rather than the riders'
+  onDownRope(l) {
+    if (!Lifts.isSplit(l) || !this.ray || !this.mouse) return null;
+    const secs = Net.whole(l), V = (p) => new THREE.Vector3(p.x, p.y, p.z), on = new THREE.Vector3();
+    const near = (pts) => { let best = null; for (let i = 1; i < pts.length; i++) { const d = this.ray.distanceSqToSegment(V(pts[i - 1]), V(pts[i]), null, on); if (!best || d < best.d) best = { d, p: on.clone() }; } return best; };
+    const down = secs.flatMap((x) => x.retLine || []), dn = near(down), up = near(secs.flatMap((x) => x.ropeUp.pts));
+    if (!dn || dn.d >= up.d || Math.sqrt(dn.d) > Math.max(4, this.camera.position.distanceTo(dn.p) * 0.02)) return null;
+    const A = down[0], B = down[down.length - 1], L = Math.hypot(B.x - A.x, B.z - A.z), s = ((dn.p.x - A.x) * (B.x - A.x) + (dn.p.z - A.z) * (B.z - A.z)) / L;
+    return s > 15 && s < L - 15 ? s : null;              // (not at the portals)
+  },
+
+  toggleReturnPylon(s) {
+    const e = this.edit, price = Lifts.towerPrice(e.l.T, e.l.T.towerH, 'tbarSlimMast'), had = (Net.head(e.l).opt.ret || []).some((v) => Math.abs(v - s) < 12), money0 = Game.money;
+    if (!had && !e.l.planned && price > Game.money) return UI.toast(`Not enough money for a return pylon (${money(price)}).`);
+    Net.toggleDownPylon(e.l, s); e.ret = null;
+    this.drawPylonOverlay(); this.refreshPylonPanel();
+    const d = money0 - Game.money;
+    UI.toast(`Return pylon ${had ? 'taken away' : 'placed'}${d ? ` (${money(Math.abs(d))} ${d > 0 ? 'paid' : 'back'})` : ''}.`);
+  },
+
   hoverPylons(hit) {
     const e = this.edit, l = e.l, d = l.dir, hl = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
     let hov = null, ghost = null;
     this.editS = null;
+    e.ret = this.onDownRope(l);
     // pointing at the rope or a pylon itself counts too: seen from the side, the ground behind it is far off the line
     if (this.mouse && this.ray) {
       const o = this.ray.origin, v = this.ray.direction, t = ((l.a.x - o.x) * d.px + (l.a.z - o.z) * d.pz) / (v.x * d.px + v.z * d.pz), q = { x: o.x + v.x * t, z: o.z + v.z * t };
       const at = (q.x - l.a.x) * d.ux + (q.z - l.a.z) * d.uz, y = o.y + v.y * t, pr = l.profileP.prof, k = pr.findIndex((p, i) => i && p.s >= at);
       if (t > 0 && at > 0 && k > 0 && y > Terrain.height(q.x, q.z) - 2 && y < l.profileP.cableY(pr[k - 1], pr[k], at) + 12) hit = q;
     }
-    if (hit) {
+    if (hit && e.ret == null) {
       const rx = hit.x - l.a.x, rz = hit.z - l.a.z, s = rx * d.ux + rz * d.uz, perp = Math.abs(rx * d.px + rz * d.pz);
       this.editS = s;
       const [lo, hi] = Lifts.pylonRange(l);
@@ -2557,6 +2580,8 @@ const App = {
     const e = this.edit, l = e.l, T = l.T;
     $('#pp-title').textContent = `${l.name} · ${T.name} pylons${l.planned ? ' (plan)' : ''}`;
     const secs = Net.whole(l), k = secs.indexOf(l);       // a bent line: one stretch between curve pylons at a time
+    $('#pp-ret-note').hidden = !Lifts.isSplit(l);
+    $('#pp-type').parentNode.hidden = Lifts.isSplit(l);
     $('#pp-part').hidden = secs.length < 2;
     if (secs.length > 1) {
       $('#pp-part-of').textContent = `Stretch ${k + 1} of ${secs.length} · ${k === 0 ? 'bottom station' : 'curve pylon'} → ${k === secs.length - 1 ? 'top station' : 'curve pylon'}`;
@@ -2582,7 +2607,7 @@ const App = {
       $('#pp-type').innerHTML = `<option value="">Lift default (${Lifts.pylonName(T, Lifts.pylonType(l))})</option>` +
         (T.pylons || []).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)} · up to ${Math.round(Lifts.maxPylonH(T, k) * Lifts.hScale(T))} m</option>`).join('');
       $('#pp-type').value = sel.type || '';
-      const inf = this.pylonInfo(e.sel), tr = inf && inf.t;
+            const inf = this.pylonInfo(e.sel), tr = inf && inf.t;
       const middle = tr && tr.linked && inf.pi > tr.i && inf.pi < tr.j;
       r.disabled = !!middle;
       $('#pp-h-note').textContent = middle ? 'This pylon sits inside a linked sheave train; its head follows the rope curve.' : '';
@@ -2858,7 +2883,9 @@ const App = {
     this.edit = null;
     const l = e.l;
     l.customTowers = e.origCustom; l.wedges = e.origWedges;
+    const head = Net.head(l);
     Net.group.remove(l.vis); Lifts.dispose(l.vis); Lifts.build(l); Net.group.add(l.vis);
+    if ((head.opt.ret || []) !== e.origRet) { head.opt.ret = e.origRet; for (const x of Net.whole(head)) Net.rebuildLift(x); }      // (paid back)
     if (e.wasOpen && !l.awaitInspection) Net.setLiftOpen(l, true);
     this.drawPylonOverlay();
     $('#pylon-panel').hidden = true;
@@ -3020,7 +3047,7 @@ const App = {
     const ps = $('#lp-pylon');
     ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)}</option>`).join('');
     ps.value = Lifts.pylonType(l);
-    $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
+    $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length || Lifts.isSplit(l);      // (a split lift's pylons come in one kind)
     const be = $('#lp-bend');
     $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && (Net.lineOf(l).length > 1 || T.model === 'tbar'));   // (a straight T-bar too: it decides which ways it may bend)
     const turns = T.bends ? Lifts.sharpest(Net.linePoints(Net.head(l))) : 0;                     // a type that can't turn that far is greyed out
@@ -3147,7 +3174,7 @@ const App = {
       const pts = Net.linePoints(Net.head(L())), most = Lifts.maxBend(L().T, e.target.value);
       if (Lifts.sharpest(pts) > most + 0.5) this.toast(`That curve pylon takes bends of up to ${most}°; this lift turns ${Math.round(Lifts.sharpest(pts))}°`);
       else if (Lifts.sides(L().T, Lifts.bendWays(pts), e.target.value).mixed) this.toast('This lift bends both ways, which that curve pylon can\'t do');
-      else Lifts.setBend(L(), e.target.value);
+      else if (!Lifts.setBend(L(), e.target.value)) this.toast('Not enough money for the separate way down');
       Save.write(); this.refreshLiftPanel();
     };
     $('#lp-cabins').onchange = (e) => {
