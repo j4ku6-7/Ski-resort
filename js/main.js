@@ -236,6 +236,9 @@ const App = {
   init() {
     this.bindImport();
     this.bindCloud();
+    for (const b of document.querySelectorAll('.garage-open')) b.onclick = () => this.garage(true);
+    addEventListener('message', (e) => { const f = $('#garage').firstChild; if (f && e.source === f.contentWindow && e.data === 'close-garage') this.garage(false); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#garage').firstChild) { e.stopImmediatePropagation(); this.garage(false); } });      // (before the game's own keys)
     this.renderResorts({});
     this.syncCloud();
   },
@@ -684,8 +687,6 @@ const App = {
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
     const leave = async (to) => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname + to); };
-    for (const b of document.querySelectorAll('.garage-open')) b.onclick = () => this.garage(true);
-    addEventListener('message', (e) => { const f = $('#garage').firstChild; if (f && e.source === f.contentWindow && e.data === 'close-garage') this.garage(false); });
     $('#to-menu').onclick = () => leave('');
     $('#update').onclick = () => leave(`?go=${Game.map.key}&renewed`);       // (the same resort, in the new version)
     $('#export-save').onclick = () => {
@@ -718,7 +719,7 @@ const App = {
     $('#plans-build-all').onclick = () => this.buildAllPlans();
 
     addEventListener('keydown', (e) => {
-      if ($('#garage').firstChild) { if (e.key === 'Escape') this.garage(false); return; }
+      if ($('#garage').firstChild) return;
       if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
       if (this.tool === 'avalanche' && this.guard && this.guard.plan && (e.key === '+' || e.key === '=' || e.key === '-')) { this.damHeight(e.key === '-' ? -DAM.step : DAM.step); e.preventDefault(); return; }
       if (this.tool === 'pylons' && this.edit) {

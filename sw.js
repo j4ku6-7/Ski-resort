@@ -2,7 +2,7 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-AmwBI1X98qdm9H+RWZdyh05vBKvXnPu/OKkekYKflc4=',
+  'index.html': 'sha256-TOzyGPSGVvrzUEoQ0tFnYgg0/+X52LYVLXr8Bbnkpww=',
   'garage.html': 'sha256-EYaEtRanis6L5lyhex5FbZWvgOP6X0jFcH7yEJU0MIU=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
@@ -31,7 +31,7 @@ const FILES = {
   'js/snow.js': 'sha256-eHLgY2H05s6eExiuG2Tk9e46JnxhSLK1GCzraJyUUHo=',
   'js/avalanche.js': 'sha256-fU4Z+GXBAciGfIX1Vsyt7jTpKSZP8itR1vTcZc0RyEE=',
   'js/game.js': 'sha256-6IR44UDnnJqoYqPs3J7V4RDF1tUkmjzo5OKzvz18cRM=',
-  'js/main.js': 'sha256-mzNAk/7flJZU65WxB5vfpBt1IicAD4PoW3/2TkrCnxI=',
+  'js/main.js': 'sha256-vjf9JG7gqRWFoM4M5+IGqH4n6vi/xClkquvoA2pnEEs=',
   'css/garage.css': 'sha256-yTeq7GtHn34ujC1H6b5G9YQ4gSkiQLebRBAJgACF57c=',
   'js/garage.js': 'sha256-zaK1MqVb1eTqkhrYFD4vwtjSpObidcVEr4UY3CYihs0=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
