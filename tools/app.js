@@ -5,8 +5,8 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join(root, f));
 
 function stamped() {
-  const page = [...read('index.html').toString().matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
-  const files = new Set(['index.html', ...page, ...JSON.parse(read('manifest.webmanifest')).icons.map((i) => i.src)]);
+  const page = ['index.html', 'garage.html'].flatMap((f) => [...read(f).toString().matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]));
+  const files = new Set(['index.html', 'garage.html', ...page, ...JSON.parse(read('manifest.webmanifest')).icons.map((i) => i.src)]);
   const list = [...files].map((f) => `  '${f}': 'sha256-${crypto.createHash('sha256').update(read(f)).digest('base64')}',\n`).join('');
   return read('sw.js').toString().replace(/const FILES = \{[^}]*\}/, () => `const FILES = {\n${list}}`);
 }

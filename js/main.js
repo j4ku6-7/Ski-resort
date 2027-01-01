@@ -684,6 +684,8 @@ const App = {
     $('#retry').onclick = () => { Save.clear(Game.map.key); location.search = '?new=' + Game.map.key; };
     $('#over-menu').onclick = () => location.replace(location.pathname);
     const leave = async (to) => { Save.write(); await Cloud.flush(Game.map.key); location.replace(location.pathname + to); };
+    for (const b of document.querySelectorAll('.garage-open')) b.onclick = () => this.garage(true);
+    addEventListener('message', (e) => { const f = $('#garage').firstChild; if (f && e.source === f.contentWindow && e.data === 'close-garage') this.garage(false); });
     $('#to-menu').onclick = () => leave('');
     $('#update').onclick = () => leave(`?go=${Game.map.key}&renewed`);       // (the same resort, in the new version)
     $('#export-save').onclick = () => {
@@ -716,6 +718,7 @@ const App = {
     $('#plans-build-all').onclick = () => this.buildAllPlans();
 
     addEventListener('keydown', (e) => {
+      if ($('#garage').firstChild) { if (e.key === 'Escape') this.garage(false); return; }
       if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
       if (this.tool === 'avalanche' && this.guard && this.guard.plan && (e.key === '+' || e.key === '=' || e.key === '-')) { this.damHeight(e.key === '-' ? -DAM.step : DAM.step); e.preventDefault(); return; }
       if (this.tool === 'pylons' && this.edit) {
@@ -830,6 +833,16 @@ const App = {
 
   // a speed button's game speed: "real" runs the clock at real time (1x is TIME_SCALE times faster)
   speedOf(b) { return Groom.mine && +b.dataset.speed === 1 ? Groom.mine.pace / TIME_SCALE : b.dataset.speed === 'real' ? 1 / TIME_SCALE : b.dataset.speed === 'slow' ? 5 / TIME_SCALE : +b.dataset.speed; },
+  // the garage, a page of its own (js/garage.js) over the game, which holds still meanwhile
+  garage(on) {
+    const box = $('#garage');
+    if (on === !!box.firstChild) return;
+    box.hidden = !on;
+    if (!on) { box.replaceChildren(); if (this.beforeGarage === false) this.setSpeed(Game.speed); return; }
+    this.beforeGarage = $('#hud').hidden ? null : Game.paused;
+    if (this.beforeGarage === false) this.setSpeed(0);
+    const f = document.createElement('iframe'); f.src = 'garage.html'; f.title = 'Garage'; f.onload = () => f.contentWindow.focus(); box.append(f);
+  },
   setSpeed(s) {
     if (s === 0) Game.paused = true; else { Game.paused = false; Game.speed = s; }
     for (const b of document.querySelectorAll('[data-speed]')) {
@@ -2581,7 +2594,6 @@ const App = {
     $('#pp-title').textContent = `${l.name} · ${T.name} pylons${l.planned ? ' (plan)' : ''}`;
     const secs = Net.whole(l), k = secs.indexOf(l);       // a bent line: one stretch between curve pylons at a time
     $('#pp-ret-note').hidden = !Lifts.isSplit(l);
-    $('#pp-type').parentNode.hidden = Lifts.isSplit(l);
     $('#pp-part').hidden = secs.length < 2;
     if (secs.length > 1) {
       $('#pp-part-of').textContent = `Stretch ${k + 1} of ${secs.length} · ${k === 0 ? 'bottom station' : 'curve pylon'} → ${k === secs.length - 1 ? 'top station' : 'curve pylon'}`;
@@ -2605,7 +2617,7 @@ const App = {
       const r = $('#pp-h'); r.min = this.minPylon(T); r.max = maxH; r.value = sel.h;
       $('#pp-h-v').textContent = `${Math.round(sel.h * Lifts.hScale(T))} m · ${money(Lifts.towerPrice(T, sel.h, style))}`;
       $('#pp-type').innerHTML = `<option value="">Lift default (${Lifts.pylonName(T, Lifts.pylonType(l))})</option>` +
-        (T.pylons || []).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)} · up to ${Math.round(Lifts.maxPylonH(T, k) * Lifts.hScale(T))} m</option>`).join('');
+        Lifts.pylonsOf(l).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)} · up to ${Math.round(Lifts.maxPylonH(T, k) * Lifts.hScale(T))} m</option>`).join('');
       $('#pp-type').value = sel.type || '';
             const inf = this.pylonInfo(e.sel), tr = inf && inf.t;
       const middle = tr && tr.linked && inf.pi > tr.i && inf.pi < tr.j;
@@ -3045,9 +3057,9 @@ const App = {
       cs.value = Lifts.cabins(l);
     }
     const ps = $('#lp-pylon');
-    ps.innerHTML = (T.pylons || []).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)}</option>`).join('');
+    ps.innerHTML = Lifts.pylonsOf(l).filter((k) => !PYLONS[k].perPylon).map((k) => `<option value="${k}">${Lifts.pylonName(T, k)}</option>`).join('');
     ps.value = Lifts.pylonType(l);
-    $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length || Lifts.isSplit(l);      // (a split lift's pylons come in one kind)
+    $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     const be = $('#lp-bend');
     $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && (Net.lineOf(l).length > 1 || T.model === 'tbar'));   // (a straight T-bar too: it decides which ways it may bend)
     const turns = T.bends ? Lifts.sharpest(Net.linePoints(Net.head(l))) : 0;                     // a type that can't turn that far is greyed out
@@ -3448,7 +3460,8 @@ const App = {
     Looks.watchSpeed(dt, this.sun.castShadow, this.renderer); Terrain.treeDetail(this.camera.position); Lifts.eye = this.camera.position;
     if (this.tool === 'avalanche') Wind.learn();
     Wind.draw(dt, this.camera, innerWidth, innerHeight);
-    this.renderer.render(this.scene, this.camera); Terrain.drawn();
+    if (!$('#garage').firstChild) this.renderer.render(this.scene, this.camera);
+    Terrain.drawn();
     Labels.update(this.camera, innerWidth, innerHeight);
     if ((this.hudTimer -= dt) <= 0) { this.hudTimer = 0.25; this.updateHud(); }
   },

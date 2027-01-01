@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Garage · Ski Resort</title>
+<link rel="stylesheet" href="css/garage.css">
+</head>
+<body>
+<canvas id="gar-canvas"></canvas>
+<header><b>🚡 Garage</b>
+  <nav id="gar-tabs"><button data-tab="pylons">Pylons</button><button data-tab="curves">Curve pylons</button><button data-tab="cars">Chairs &amp; cabins</button></nav>
+  <button id="gar-close" aria-label="Close" title="Close (Esc)">✕</button></header>
+<section id="gar-pick"><select id="gar-group" aria-label="Lift type"></select><div id="gar-list"></div></section>
+<section id="gar-info"></section>
+<script>
+// this page never saves and never talks to the save server
+Storage.prototype.setItem = Storage.prototype.removeItem = () => {}; window.fetch = () => Promise.reject(new Error('the garage is offline'));
+window.UI = { toast() {}, daySummary() {}, gameOver() {}, chip: String };
+</script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/BufferGeometryUtils.js"></script>
+<script src="js/looks.js"></script>
+<script src="js/terrain.js"></script>
+<script src="js/labels.js"></script>
+<script src="js/lifts.js"></script>
+<script src="js/piste.js"></script>
+<script src="js/groom.js"></script>
+<script src="js/wind.js"></script>
+<script src="js/snow.js"></script>
+<script src="js/avalanche.js"></script>
+<script src="js/game.js"></script>
+<script src="js/garage.js"></script>
+</body>
+</html>

@@ -3420,7 +3420,7 @@ const Game = {
           }
         });
       } else if (T.kind === 'surface') {
-        Lifts.turnWheels(l, l.dist);
+        Lifts.turnWheels(l, l.dist); Lifts.moveBlocks(l);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
         const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : 'surfRod', k = Lifts.scale(T), cs = CS * k, pole = T.model === 'poma' ? 0 : TBAR_POLE * k, box = (T.model === 'poma' ? POMA_POLE : 1) * cs;   // where the rod comes out of the spring box
@@ -3467,9 +3467,10 @@ const Game = {
             const top = r.d < 0, e = top ? 1 : -1, t = top ? r.d + (4 + Math.PI * (T.dual ? T.ropes[1] / 2 : T.gauge)) * us : over;
             const A = (top ? up : down).at(top ? up.length : down.length, this._pa || (this._pa = {})), B = (top ? down : up).at(0, this._pb || (this._pb = {}));
             const rx = (A.x - B.x) / 2, rz = (A.z - B.z) / 2, R = Math.hypot(rx, rz) || 1, th = clamp((t - 2 * us) / R, 0, Math.PI);
-            const past = Math.max(0, t - 2 * us - Math.PI * R), s = Math.min(t, 2 * us) - past + R * Math.sin(th), c = Math.cos(th), sn = Math.sin(th);
+            const tilt = (top && l.topTilt) || 0;                                       // (the top wheel lies in its ropes' plane)
+            const past = Math.max(0, t - 2 * us - Math.PI * R), s = Math.min(t, 2 * us) - past + (R * Math.sin(th)) / Math.hypot(1, tilt), c = Math.cos(th), sn = Math.sin(th);
             const w = c + (l.stock.length && !top ? (0.36 * past * past) / (R * us) : 0);              // (off the rope, onto the magazine's rail)
-            const g = { x: (A.x + B.x) / 2 + rx * w + e * ux * s, y: A.y + (B.y - A.y) * (th / Math.PI), z: (A.z + B.z) / 2 + rz * w + e * uz * s };
+            const g = { x: (A.x + B.x) / 2 + rx * w + e * ux * s, y: A.y + (B.y - A.y) * (th / Math.PI) + tilt * s, z: (A.z + B.z) / 2 + rz * w + e * uz * s };
             hang(g, this._qs.setFromAxisAngle(UP, Math.atan2(e * ux * c - (rx / R) * sn, e * uz * c - (rz / R) * sn)), low(g));
           }
         } else {                                       // T-bars: up with the riders, round the bullwheels and back down on the rope
