@@ -3062,7 +3062,7 @@ const App = {
     ps.value = Lifts.pylonType(l);
     $('#lp-pylon-row').hidden = $('#lp-pylon-note').hidden = !T.pylons.length;
     const be = $('#lp-bend');
-    $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && (Net.lineOf(l).length > 1 || T.model === 'tbar'));   // (a straight T-bar too: it decides which ways it may bend)
+    $('#lp-bend-row').hidden = $('#lp-bend-note').hidden = !(T.bends && !T.twin && (Net.lineOf(l).length > 1 || T.model === 'tbar'));   // (a straight T-bar too: it decides which ways it may bend)
     const turns = T.bends ? Lifts.sharpest(Net.linePoints(Net.head(l))) : 0;                     // a type that can't turn that far is greyed out
     be.innerHTML = Object.entries(Lifts.bendsOf(T)).map(([k, b]) => `<option value="${k}"${turns > Lifts.maxBend(T, k) + 0.5 ? ' disabled' : ''}>${b.name}${turns > Lifts.maxBend(T, k) + 0.5 ? ` (up to ${Lifts.maxBend(T, k)}°)` : ''}</option>`).join('');
     be.value = Lifts.bendStyle(l);

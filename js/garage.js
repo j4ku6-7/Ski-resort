@@ -12,7 +12,7 @@ const Garage = {
     const pylons = [], curves = [], cars = new Map(), kind = (T) => (T.kind === 'surface' ? 'Surface lifts' : T.kind === 'tram' ? 'Tramways' : T.enclosed ? 'Gondolas' : 'Chairs');
     for (const [type, T] of Object.entries(LIFT_TYPES)) {
       const row = (pylon, split) => ({ id: `${type}/${pylon}`, kind: 'pylon', type, pylon, split, name: Lifts.pylonName(T, pylon), desc: PYLONS[pylon].desc, sub: split ? 'way up of a split lift' : `up to ${Math.round(Lifts.maxPylonH(T, pylon) * Lifts.hScale(T))} m` });
-      const rows = [...T.pylons.map((k) => row(k)), ...(T.model === 'tbar' ? SPLIT_PYLONS.map((k) => row(k, true)) : [])];
+      const rows = [...T.pylons.map((k) => row(k)), ...(T.model === 'tbar' && !T.twin ? SPLIT_PYLONS.map((k) => row(k, true)) : [])];
       if (rows.length) pylons.push({ name: T.name, items: rows });
       if (T.bends) curves.push({ name: T.name, items: Object.entries(Lifts.bendsOf(T)).map(([k, b]) => ({ id: `${type}/bend/${k}`, kind: 'curve', type, bend: k, name: b.name, desc: b.desc, sub: `turns up to ${Lifts.maxBend(T, k)}°` })) });
       if (!T.model) continue;
@@ -106,7 +106,7 @@ if (document.getElementById && document.getElementById('gar-canvas')) {
   const renderer = new THREE.WebGLRenderer({ canvas: $('#gar-canvas'), antialias: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.autoClear = false; Looks.exposure(renderer);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.3, 3000), controls = new THREE.OrbitControls(camera, renderer.domElement), stage = new THREE.Scene();
-  Object.assign(controls, { enableDamping: true, dampingFactor: 0.12, enablePan: false, maxPolarAngle: Math.PI * 0.6, autoRotateSpeed: 1.2 });
+  Object.assign(controls, { enableDamping: true, dampingFactor: 0.12, enablePan: false, autoRotateSpeed: 1.2 });
   controls.addEventListener('start', () => { controls.autoRotate = false; });
   Garage.world();
   const env = Looks.environment(renderer);
@@ -132,7 +132,7 @@ if (document.getElementById && document.getElementById('gar-canvas')) {
     cut = [[u, v.half[0]], [w, v.half[1]]].flatMap(([d, h]) => [new THREE.Plane(d.clone(), h - d.dot(c)), new THREE.Plane(d.clone().negate(), h + d.dot(c))]);
     floor.position.set(c.x, y - 0.13, c.z); floor.scale.set(R, 1, R);
     // the camera: far enough to see all its height, and its width on a narrow phone, leaving room for the boxes
-    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), D = Math.max((v.top * 0.72) / tan, (R * (item.kind === 'curve' ? 0.6 : 0.95)) / (tan * Math.max(0.3, camera.aspect)), 5);
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), D = Math.max((v.top * 0.72) / tan + (item.kind === 'curve' ? R * 0.75 : 0), (R * (item.kind === 'curve' ? 0.6 : 0.95)) / (tan * Math.max(0.3, camera.aspect)), 5);
     controls.target.set(c.x, y + v.top * 0.48, c.z);
     camera.position.set(c.x - u.x * D * 0.8 + w.x * D * 0.55, y + v.top * 0.48 + D * 0.18, c.z - u.z * D * 0.8 + w.z * D * 0.55);
     controls.minDistance = D * 0.2; controls.maxDistance = D * 2.5; controls.autoRotate = true;
@@ -165,7 +165,9 @@ if (document.getElementById && document.getElementById('gar-canvas')) {
   addEventListener('resize', size); controls.addEventListener('change', () => { dirty = true; });
   size(); list();
   const frame = () => {
-    requestAnimationFrame(frame); controls.update();
+    requestAnimationFrame(frame);
+    const up = controls.target.y - floor.position.y - 0.6;      // the camera stays above the ground, however near or far it is
+    controls.maxPolarAngle = Math.acos(clamp(-up / camera.position.distanceTo(controls.target), -1, 0)); controls.update();
     if (!dirty) return;                                   // (nothing moved: no battery spent)
     dirty = false; renderer.clear();
     renderer.clippingPlanes = []; renderer.render(stage, camera);

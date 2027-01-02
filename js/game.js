@@ -75,7 +75,7 @@ const WEATHER = {
            next: { sun: 0.3, cloud: 0.25, snow: 0.3, storm: 0.15 } },
 };
 const pickWeather = (next) => { let u = Math.random(); for (const [k, p] of Object.entries(next)) { u -= p; if (u <= 0) return k; } return 'sun'; };
-const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0), ABOUT = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0), ALONG = new THREE.Vector3(0, 0, 1), ABOUT = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 const PEOPLE = () => 2.5 * Lifts.real;  // how big people are drawn: at real size (the models are 2.5 units to the metre)
 const FREE_MAX_G = 1.0;                // freeride lines take pitches up to 45°, never cliffs
 
@@ -118,6 +118,7 @@ class Path {
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
     const a = pts[lo], b = pts[hi], seg = cum[hi] - cum[lo] || 1, t = (d - cum[lo]) / seg;
     out.x = a.x + (b.x - a.x) * t; out.y = a.y + (b.y - a.y) * t; out.z = a.z + (b.z - a.z) * t;
+    if (a.roll != null) out.roll = a.roll + (b.roll - a.roll) * t;      // (a two-rope T-bar's, see Lifts.twinLine)
     out.deck = !!(a.deck || b.deck);                 // on a bridge
     out.dx = (b.x - a.x) / seg; out.dy = (b.y - a.y) / seg; out.dz = (b.z - a.z) / seg;
     return out;
@@ -3423,12 +3424,14 @@ const Game = {
         Lifts.turnWheels(l, l.dist); Lifts.moveBlocks(l);
         // spring box on the rope; going up its rod is pulled out down to the rider's hips, coming back
         // it is reeled in, with the T / platter just under the box
-        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : 'surfRod', k = Lifts.scale(T), cs = CS * k, pole = T.model === 'poma' ? 0 : TBAR_POLE * k, box = (T.model === 'poma' ? POMA_POLE : 1) * cs;   // where the rod comes out of the spring box
+        const sp = v * Lifts.interval(l), Lr = l.ropeUp.length, end = T.model + 'End', rod = T.model === 'poma' ? 'pomaRod' : 'surfRod', k = Lifts.scale(T), cs = CS * k, pole = T.model === 'poma' ? 0 : (T.twin ? TWIN_POLE : TBAR_POLE) * k, box = (T.model === 'poma' ? POMA_POLE : T.twin ? TWIN_BOX : 1) * cs;   // where the rod comes out of the spring box
         // with swapped cables the hangers are turned about, their arms being on the other side of the rope
         const flip = l.profileP.swap, over = (q) => (flip ? this._qf.copy(q).multiply(ABOUT) : q);
         const round = (p, q) => over(l.T.bends && l.line ? this._qw.setFromAxisAngle(UP, Math.atan2(p.dx, p.dz)) : q);      // it turns with the rope round a bend
+        // a two-rope T-bar's clamp turns with its ropes, on the hinge its bar hangs plumb from
+        const clamps = (p, q) => { if (T.twin) putCar('tbar2Clamp', p.x, p.y - TWIN * k, p.z, this._qp.copy(q).multiply(this._qr.setFromAxisAngle(ALONG, p.roll)), 1, k); };
         const hang = (p, q, lenY) => {
-          putCar(body, p.x, p.y, p.z, q, 1, k);
+          putCar(body, p.x, p.y, p.z, q, 1, k); clamps(p, q);
           const top = p.y - box, len = Math.max(pole || 0.4 * k, top - lenY);
           if (pole) putCar('surfRodO', p.x, top - len + pole, p.z, q, pole / cs, k);
           if (len - pole > 0.01) putCar(rod, p.x, top, p.z, q, (len - pole) / cs, k);
@@ -3445,7 +3448,7 @@ const Game = {
           const q0 = round(g, l.quat), out = box - hung, v = this._tv.set(x - g.x, y - g.y + hung, z - g.z), len = Math.max(out + (pole || 0.4 * k), v.length()); v.normalize();
           const tx = g.x + v.x * out, ty = g.y - hung + v.y * out, tz = g.z + v.z * out, c = len - out - pole, px = tx + v.x * c, py = ty + v.y * c, pz = tz + v.z * c;      // c: the cable a T-bar has out of its box; (px, py, pz): where its pole starts
           const q = this._qt.copy(q0).multiply(this._qp.setFromUnitVectors(DOWN, v.applyQuaternion(this._qi.copy(q0).invert())));
-          putCar(body, g.x, g.y, g.z, hung ? q0 : q, 1, k);
+          putCar(body, g.x, g.y, g.z, hung ? q0 : q, 1, k); clamps(g, q0);
           if (c > 0.01) putCar(rod, tx, ty, tz, q, c / cs, k);
           if (pole) putCar('surfRodO', px, py, pz, q, pole / cs, k);
           putCar(end, x, y, z, qe, 1, k);

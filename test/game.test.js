@@ -1248,6 +1248,91 @@ test('T-bars pass every type of T-bar curve pylon without touching it, and both 
   assert.deepEqual([...hits], []);
 });
 
+// what the empty bars of a two-rope T-bar touch as they swing about their clamps at the station round c: 10 degrees along the rope, 6 in towards
+// the wheel's axle, and 6 outwards, as far as the guide rail lets them (the rail itself does not count: they lean on it)
+function swung(lifts, c, l, n, move) {
+  const k = scaleOf(l), { tbar2, tbarEnd } = Game.carMeshes, near = (p) => Math.hypot(p.x - c.x, p.z - c.z) < 24 * k, ray = new THREE.Ray(), hit = new THREE.Vector3(), M = new THREE.Matrix4(), E = new THREE.Matrix4(), hits = new Set(), V = (x, y, m) => new THREE.Vector3(x, y, 0).applyMatrix4(m);
+  const tris = steelOf(lifts, near).filter((t) => t.some((v) => v.y - Terrain.height(v.x, v.z) > 0.8 * k)), o = c === l.b ? 6 * k : -6 * k, axle = { x: c.x + l.dir.ux * o, z: c.z + l.dir.uz * o };
+  for (const { key, mesh, items } of l.spin) if (key === 'dish' || key === 'bowl') for (const it of items) trisOf(tris, near, mesh.geometry, inWorld(mesh, it.base));
+  let passed = 0;
+  for (let i = 0; i < n; i += 2) {
+    for (const s of lifts) move(s, i);
+    Game.render();
+    for (let j = 0; j < tbar2.count; j++) {
+      tbar2.getMatrixAt(j, M); tbarEnd.getMatrixAt(j, E);
+      const h = V(0, 0, M), T = V(0, 0, E); if (!near(h) || Math.hypot(T.x - h.x, T.z - h.z) > 0.3 * k) continue;      // (one that pulls a rider slants)
+      passed++;
+      const X = new THREE.Vector3(1, 0, 0).transformDirection(M), Z = new THREE.Vector3(0, 0, 1).transformDirection(M), out = Math.sign(X.x * (h.x - axle.x) + X.z * (h.z - axle.z)) || 1, rail = h.y - 2.9 * k;
+      for (const [way, axis, deg] of [['along', X, 10], ['along', X, -10], ['out', Z, 6 * out], ['in', Z, -6 * out]]) for (const u of [0.5, 1]) for (const [part, A, B] of [['T', V(-1.38, 0, E), V(1.38, 0, E)], ['arm', V(0, -0.4, M), V(0, -4.45, M)], ['rod', V(0, -4.45, M), T]]) {
+        const [p, q] = [A, B].map((v) => v.clone().sub(h).applyAxisAngle(axis, (u * deg * Math.PI) / 180).add(h)), len = p.distanceTo(q); ray.set(p, q.clone().sub(p).normalize());
+        if (closeTo(tris, p, q).some((t) => ray.intersectTriangle(...t, false, hit) && hit.distanceTo(p) <= len && !(way === 'out' && part === 'arm' && Math.abs(hit.y - rail) < 0.35 * k))) hits.add(`${part} swinging ${way}`);
+      }
+    }
+  }
+  assert.ok(passed > 40, `${passed} bars swung`);
+  return hits;
+}
+test('a two-rope T-bar bends left and right on one line, and its bars pass its pylons, curves and stations without touching them', () => {
+  const { Lifts } = vm.runInThisContext('({ Lifts })'), save = sample().save, hits = new Set(), V = (p) => new THREE.Vector3(p.x, p.y, p.z); save.lifts = []; save.runs = [];
+  const LINES = () => { const { tbar2, tbar2Clamp, surfRod, surfRodO, tbarEnd } = Game.carMeshes; return [[tbarEnd, 'T', -1.38, 0, 1.38, 0], [tbar2, 'arm', 0, -0.4, 0, -3.45], [tbar2, 'spring box', 0, -3.45, 0, -4.45], [tbar2, 'spring box', -0.5, -3.9, 0.2, -3.9], [tbar2Clamp, 'clamp', -0.25, 0.3, 0.25, 0.3], ...[surfRod, surfRodO].map((im) => [im, 'rod', 0, 0, 0, -2.5])]; };
+  for (const [first, second] of [[0.3, -0.3], [-0.6, 0.6], [0.77, -0.15]]) {
+    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.speed = 1 / 300;
+    const n = Net.nodes.find((x) => x.base), P = (m) => ({ x: m.x, z: m.z, node: m }), to = (p, b, D) => ({ x: p.x + Math.cos(b) * D, z: p.z + Math.sin(b) * D });
+    let secs = null;
+    for (const D of [250, 180, 320]) for (let a = 0; a < 6.28 && !secs; a += 0.1) {
+      const built = []; let from = n, way = a;
+      for (const turn of [0, first, second]) { if (built.length) way = Math.atan2(from.z - built.at(-1).a.z, from.x - built.at(-1).a.x); way += turn; const p = Net.liftPlan('tbar2', P(from), to(from, way, D)); if (!p.ok || !!built.length !== !!p.joinWith) break; built.push(Net.buildLift(p)); from = built.at(-1).b; }
+      if (built.length === 3 && built.every((l) => !l.issues.some((m) => /^Too steep/.test(m)))) secs = built; else for (const l of built.reverse()) if (Net.lifts.includes(l)) Net.remove(l);
+    }
+    assert.ok(secs, `no place for turns ${first}, ${second}`); const k = scaleOf(secs[0]), what = `turns ${first}, ${second}`;
+    assert.ok(secs.every((l) => !l.profileP.swap), `${what}: nothing is swapped`);
+    for (const l of secs) l.opt.open = true;
+    // both ropes, and the clamps' way, go on from one section to the next and round the stations without a kink
+    for (const [A, B] of [[0, 1], [1, 2]]) for (const [p, q] of [[secs[A].ropeUp, secs[B].ropeUp], [secs[B].downPath, secs[A].downPath]]) {
+      assert.ok(V(p.pts.at(-1)).distanceTo(V(q.pts[0])) < 0.02, `${what}: the ways meet`); assert.ok(Math.abs(p.pts.at(-1).roll - q.pts[0].roll) < 0.01, `${what}: the clamps are turned alike`);
+      const pts = [...p.pts, ...q.pts.slice(1)].map(V).filter((v, i, all) => !i || v.distanceTo(all[i - 1]) > 0.02 * k), d = pts.slice(1).map((v, i) => v.clone().sub(pts[i]));
+      for (let i = 1; i < d.length; i++) if (Math.hypot(pts[i].x - secs[A].b.x, pts[i].z - secs[A].b.z) < 30 * k && d[i].angleTo(d[i - 1]) > 0.14) hits.add(`${what}: a kink of ${d[i].angleTo(d[i - 1]).toFixed(2)}`);
+    }
+    for (const [l, e] of [[secs[0], 'bot'], [secs[2], 'top']]) { const w = l.loops[e], [A, B] = e === 'top' ? [l.ropeUp, l.downPath] : [l.downPath, l.ropeUp]; assert.ok(V(A.pts.at(-1)).distanceTo(V(w[0])) < 0.02 && V(B.pts[0]).distanceTo(V(w.at(-1))) < 0.02, `${what}: on round the ${e} wheels`); }
+    const move = (l, i) => { l.dist = 1000 + i * 0.16 * k; }, N = Math.ceil(80 / k), spots = [['curve', secs[0].b], ['curve', secs[1].b]];
+    for (const l of secs) l.profileP.prof.slice(1, -1).forEach((p) => spots.push(['pylon', { x: l.a.x + l.dir.ux * p.s, z: l.a.z + l.dir.uz * p.s }]));
+    for (const [name, c] of spots) {
+      const near = (p) => Math.hypot(p.x - c.x, p.z - c.z) < (name === 'curve' ? 22 : 9) * k;
+      for (const part of struck(secs, near, N, move, LINES())) hits.add(`${what}, ${name}: ${part}`);
+      if (riderBlocked(steelOf(secs, near), secs.flatMap((l) => trackPoints(l.upPath, 0, l.upPath.length - 0.5)).filter((q) => near(q.p)))) hits.add(`${what}, ${name}: steel on the riders' track`);
+    }
+    if (first === 0.3) for (const style of Object.keys(Lifts.stylesOf(secs[0].T))) {
+      Lifts.setStyle(secs[0], style);
+      for (const [name, c] of [['bottom', secs[0].a], ['top', secs[2].b]]) for (const part of struck(secs, (p) => Math.hypot(p.x - c.x, p.z - c.z) < 24 * k, N, move, LINES(), ['mat'])) hits.add(`${style} ${name}: ${part}`);
+    }
+    for (const [name, c, l] of [['bottom', secs[0].a, secs[0]], ['top', secs[2].b, secs[2]]]) for (const part of swung(secs, c, l, N, move)) hits.add(`${what}, ${name}: ${part}`);
+    boot(copy(Game.serialize())); assert.deepEqual(Net.lifts.map((l) => l.type), ['tbar2', 'tbar2', 'tbar2'], 'after loading');
+  }
+  assert.deepEqual([...hits], []);
+});
+
+test('riders get on a two-rope T-bar at the bottom, ride it up through a left and a right bend, and get off at the top', () => {
+  const save = sample().save; save.lifts = []; save.runs = [];
+  for (const [first, second] of [[0.3, -0.3], [-0.3, 0.3]]) {
+    boot(copy(save)); Game.money = 1e9; Game.time = 10 * 3600; Game.gale = () => 5; Game.skiers = []; Game.spawn = () => {};
+    const n = Net.nodes.find((x) => x.base), P = (m) => ({ x: m.x, z: m.z, node: m }), to = (p, b, D) => ({ x: p.x + Math.cos(b) * D, z: p.z + Math.sin(b) * D });
+    let secs = null;
+    for (const D of [180, 250, 320]) for (let a = 0; a < 6.28 && !secs; a += 0.1) {
+      const built = []; let from = n, way = a;
+      for (const turn of [0, first, second]) { if (built.length) way = Math.atan2(from.z - built.at(-1).a.z, from.x - built.at(-1).a.x); way += turn; const p = Net.liftPlan('tbar2', P(from), to(from, way, D)); if (!p.ok || !!built.length !== !!p.joinWith) break; built.push(Net.buildLift(p)); from = built.at(-1).b; }
+      if (built.length === 3) { Net.gradeTrack(built[0]); if (built.every((l) => Lifts.running(l))) secs = built; }
+      if (!secs) for (const l of built.reverse()) if (Net.lifts.includes(l)) Net.remove(l);
+    }
+    assert.ok(secs, `no line with turns ${first}, ${second} runs`);
+    assert.ok(Net.lineOf(secs[0]).length === 3 && secs.every((l) => Lifts.stationStyle(l) === 'kupfer'), 'one line, with its own stations');
+    const riders = Array.from({ length: 8 }, () => ({ state: 'queue', skill: 1, happy: 80, edge: secs[0] })), total = secs.reduce((s, l) => s + l.upPath.length, 0), seen = new Set();
+    secs[0].queue.push(...riders);
+    for (let i = 0; i < total / Lifts.speed(secs[0]) + 90; i++) { Game.step(1); for (const l of secs) for (const c of l.carriers) for (const r of c.riders) if (r) seen.add(`${secs.indexOf(l)} ${riders.indexOf(r)}`); }
+    assert.equal(seen.size, 24, 'every rider on a bar in all three sections');
+    assert.ok(riders.every((r) => r.state === 'atNode' && r.node === secs[2].b), `all at the top: ${riders.map((r) => r.state)}`);
+  }
+});
+
 test('on broken ground no strut of a T-bar curve pylon stands in its wheels', () => {
   vm.runInThisContext(read('data/hintertux.js'), { filename: 'data/hintertux.js' });
   const map = window.SKI_MAPS.hintertux, save = sample().save, scene = new THREE.Scene(); save.lifts = []; save.runs = [];

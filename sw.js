@@ -2,7 +2,7 @@
 // game starts without a network. `node tools/app.js` writes the list below. A changed file changes this script, which is how
 // a browser notices a new version; it then fetches the changed files only.
 const FILES = {
-  'index.html': 'sha256-TOzyGPSGVvrzUEoQ0tFnYgg0/+X52LYVLXr8Bbnkpww=',
+  'index.html': 'sha256-+iH1zFhG262XORLzvXfnupli3b6DNA1bPav+uiVfFbo=',
   'garage.html': 'sha256-EYaEtRanis6L5lyhex5FbZWvgOP6X0jFcH7yEJU0MIU=',
   'manifest.webmanifest': 'sha256-npBDXK6Ii6GMkKeIBHFGJP8CPlnCSFhdGRU9RypWlP0=',
   'icons/icon-192.png': 'sha256-11WYaHsBSz2Ml6mJxI39Dg+xnVp4FRF69KqS7e/GeD8=',
@@ -24,16 +24,16 @@ const FILES = {
   'js/looks.js': 'sha256-2X2bdmn7H3xt6UwxRukksxAyxNu8MMekD1NC/r1bOhM=',
   'js/terrain.js': 'sha256-4pcV1bq7W2Z9QpEZCHfmIDEgn+O/s8DEzC1+DXnbUoA=',
   'js/labels.js': 'sha256-1VOFxA5Pxi+IG4jbvpoA12nIHT1BSRx9YKSsrBrtJ3I=',
-  'js/lifts.js': 'sha256-eGkZGIUfJfQLWggf2PqbC4GRcq6eKElKkbX+XmQogNY=',
+  'js/lifts.js': 'sha256-DMyHyOt76DsM41BPWuvUHupTpPGya+zc2eKxBsl0Mew=',
   'js/piste.js': 'sha256-nr47NAZXy+LkC/8GqWdWys2kU0j3pSXgFpjYyfGb1VM=',
   'js/groom.js': 'sha256-3PsNJ9ej6iSQ/WN9AzUJ6TmR0D9laL6kryvqWEHGed4=',
   'js/wind.js': 'sha256-FV3r5StY4hH0u/TvUPMON/A2qJFFKzMxdX1/h2vbglQ=',
   'js/snow.js': 'sha256-eHLgY2H05s6eExiuG2Tk9e46JnxhSLK1GCzraJyUUHo=',
   'js/avalanche.js': 'sha256-fU4Z+GXBAciGfIX1Vsyt7jTpKSZP8itR1vTcZc0RyEE=',
-  'js/game.js': 'sha256-6IR44UDnnJqoYqPs3J7V4RDF1tUkmjzo5OKzvz18cRM=',
-  'js/main.js': 'sha256-vjf9JG7gqRWFoM4M5+IGqH4n6vi/xClkquvoA2pnEEs=',
+  'js/game.js': 'sha256-IzCTPYvBzJ0J3DHZJI/en8WAtF9V5GZwtx15jpfZchU=',
+  'js/main.js': 'sha256-D1EEj4Je8QtVtZ8RfZHEpoTl7y2muGresSmJIyB66mY=',
   'css/garage.css': 'sha256-yTeq7GtHn34ujC1H6b5G9YQ4gSkiQLebRBAJgACF57c=',
-  'js/garage.js': 'sha256-zaK1MqVb1eTqkhrYFD4vwtjSpObidcVEr4UY3CYihs0=',
+  'js/garage.js': 'sha256-mMYnMyh5DnNakTm9QXEknVpujm4551xGAEEuDWJ6lRE=',
   'icons/icon-512.png': 'sha256-WgaQEl1U/nesum5kABmramBlQWmQbPvEGMSzmoWhpBU=',
 };
 const url = (f) => `${f}?${FILES[f]}`, open = () => caches.open('ski-resort');
